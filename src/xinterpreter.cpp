@@ -35,23 +35,37 @@
 #include "rtools.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
 
 namespace xeus_r {
+namespace {
 
-namespace
+struct execution_result
 {
-    struct execution_result
-    {
-        bool error = false;
-        bool has_result = false;
+    bool error = false;
+    bool has_result = false;
 
-        std::string evalue;
-        std::string ename;
-        std::vector<std::string> traceback;
+    std::string evalue;
+    std::string ename;
+    std::vector<std::string> traceback;
 
-        nl::json data;
-        nl::json metadata;
-    };
+    nl::json data;
+    nl::json metadata;
+};
+
+void report_console_error(
+    const char* callback,
+    const char* message
+    ) noexcept
+{
+    std::fprintf(
+        stderr,
+        "xeus-r: %s: %s\n",
+        callback,
+        message
+    );
+
+}
 }    
 
 static interpreter* p_interpreter = nullptr;
@@ -60,20 +74,81 @@ interpreter* get_interpreter() {
     return p_interpreter;
 }
 
-void WriteConsoleEx(const char* buf, int buflen, int otype)
+void WriteConsoleEx(
+    const char* buf,
+    int buflen,
+    int otype
+) noexcept
 {
-    p_interpreter->write_console(
-        std::string(buf, buflen),
-        otype
+    if (buf == nullptr || buflen <= 0) {
+        return;
+    }
+
+    try {
+        if (p_interpreter != nullptr) {
+            p_interpreter->write_console(
+                std::string(buf, buflen),
+                otype
+            );
+
+            return;
+        }
+
+    } catch (const std::exception& e) {
+        report_console_error(
+            "WriteConsoleEx",
+            e.what()
+        );
+
+    } catch (...) {
+        report_console_error(
+            "WriteConsoleEx",
+            "Unknown C++ exception"
+        );
+    }
+
+    std::fwrite(
+        buf,
+        1,
+        static_cast<std::size_t>(buflen),
+        stderr
     );
+
+    std::fflush(stderr);
 }
 
-void capture_WriteConsoleEx(const char *buf, int buflen, int otype) {
-    std::string output(buf, buflen);
-    if (otype == 1) {
-        // do nothing
-    } else {
-        p_interpreter->capture_stream << output;
+void capture_WriteConsoleEx(
+    const char* buf,
+    int buflen,
+    int otype
+) noexcept
+{
+    if (
+        otype == 1 ||
+        buf == nullptr ||
+        buflen <= 0 ||
+        p_interpreter == nullptr
+    ) {
+        return;
+    }
+
+    try {
+        p_interpreter->capture_stream.write(
+            buf,
+            static_cast<std::streamsize>(buflen)
+        );
+
+    } catch (const std::exception& e) {
+        report_console_error(
+            "capture_WriteConsoleEx",
+            e.what()
+        );
+
+    } catch (...) {
+        report_console_error(
+            "capture_WriteConsoleEx",
+            "Unknown C++ exception"
+        );
     }
 }
 
@@ -82,31 +157,56 @@ int ReadConsole(
     unsigned char* buffer,
     int length,
     int /*addtohistory*/
-)
+) noexcept
 {
-    if (length < 2)
-    {
-        if (length == 1)
-        {
-            buffer[0] = '\0';
-        }
-
+    if (buffer == nullptr || length <= 0) {
         return 0;
     }
 
-    std::string response = p_interpreter->read_console(prompt);
+    buffer[0] = '\0';
 
-    std::size_t size = std::min(
-        response.size(),
-        static_cast<std::size_t>(length - 2)
-    );
+    if (length < 2 || p_interpreter == nullptr) {
+        return 0;
+    }
 
-    std::copy_n(response.data(), size, buffer);
+    try {
+        std::string response =
+            p_interpreter->read_console(
+                prompt == nullptr ? "" : prompt
+            );
 
-    buffer[size] = '\n';
-    buffer[size + 1] = '\0';
+        std::size_t size = std::min(
+            response.size(),
+            static_cast<std::size_t>(length - 2)
+        );
 
-    return 1;
+        std::copy_n(
+            response.data(),
+            size,
+            buffer
+        );
+
+        buffer[size] = '\n';
+        buffer[size + 1] = '\0';
+
+        return 1;
+
+    } catch (const std::exception& e) {
+        report_console_error(
+            "ReadConsole",
+            e.what()
+        );
+
+    } catch (...) {
+        report_console_error(
+            "ReadConsole",
+            "Unknown C++ exception"
+        );
+    }
+
+    buffer[0] = '\0';
+
+    return 0;
 }
 
 interpreter::interpreter(int argc, char* argv[], session& session) 
@@ -139,7 +239,10 @@ interpreter::interpreter(int argc, char* argv[], session& session)
     p_interpreter = this;
 }
 
-void interpreter::write_console(std::string output, int otype)
+void interpreter::write_console(
+    std::string output,
+    int otype
+)
 {
     m_session.post_kernel(
         [this, output = std::move(output), otype]() {
@@ -151,10 +254,15 @@ void interpreter::write_console(std::string output, int otype)
     );
 }
 
-std::string interpreter::read_console(const std::string& prompt)
+std::string interpreter::read_console(
+    const std::string& prompt
+)
 {
     return m_session.invoke_kernel([prompt]() {
-        return xeus::blocking_input_request(prompt, false);
+        return xeus::blocking_input_request(
+            prompt,
+            false
+        );
     });
 }
 
