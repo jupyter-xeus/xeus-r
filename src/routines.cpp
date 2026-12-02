@@ -585,8 +585,18 @@ SEXP Comm__open(
         CHAR(STRING_ELT(js_data, 0))
     );
 
-    get_comm(xp_comm).open(
-        metadata, data, to_buffer_sequence(r_buffers)
+    auto buffers = to_buffer_sequence(r_buffers);
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            metadata = std::move(metadata),
+            data = std::move(data),
+            buffers = std::move(buffers)
+        ]() mutable {
+            comm->open(metadata, data, std::move(buffers));
+        }
     );
 
     return R_NilValue;
@@ -606,8 +616,18 @@ SEXP Comm__close(
         CHAR(STRING_ELT(js_data, 0))
     );
 
-    get_comm(xp_comm).close(
-        metadata, data, to_buffer_sequence(r_buffers)
+    auto buffers = to_buffer_sequence(r_buffers);
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            metadata = std::move(metadata),
+            data = std::move(data),
+            buffers = std::move(buffers)
+        ]() mutable {
+            comm->close(metadata, data, std::move(buffers));
+        }
     );
 
     return R_NilValue;
@@ -627,8 +647,18 @@ SEXP Comm__send(
         CHAR(STRING_ELT(js_data, 0))
     );
 
-    get_comm(xp_comm).send(
-        metadata, data, to_buffer_sequence(r_buffers)
+    auto buffers = to_buffer_sequence(r_buffers);
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            metadata = std::move(metadata),
+            data = std::move(data),
+            buffers = std::move(buffers)
+        ]() mutable {
+            comm->send(metadata, data, std::move(buffers));
+        }
     );
 
     return R_NilValue;
