@@ -349,48 +349,93 @@ enum comm_handler_index {
 
 class comm_handle {
 public:
-    explicit comm_handle(std::unique_ptr<xeus::xcomm> comm)
-        : m_comm(std::move(comm))
+    comm_handle(
+        xeus_r::session& session,
+        std::unique_ptr<xeus::xcomm> comm
+    )
+        : m_session(session),
+          m_comm(std::move(comm))
     {
     }
 
-    xeus::xcomm& get() noexcept
-    {
+    comm_handle(const comm_handle&) = delete;
+    comm_handle& operator=(const comm_handle&) = delete;
+
+    xeus::xcomm& get() noexcept {
         return *m_comm;
     }
 
+    void dispose() {
+        if (!m_comm) {
+            return;
+        }
+
+        auto* comm = m_comm.get();
+
+        m_session.defer_kernel([comm]() {
+            delete comm;
+        });
+
+        m_comm.release();
+    }
+
 private:
+    xeus_r::session& m_session;
     std::unique_ptr<xeus::xcomm> m_comm;
 };
 
-void comm_finalizer(SEXP xp)
-{
+void comm_finalizer(SEXP xp) {
     auto* handle = static_cast<comm_handle*>(
         R_ExternalPtrAddr(xp)
     );
 
+    if (handle == nullptr) {
+        return;
+    }
+
+    try {
+        handle->dispose();
+    } catch (...) {
+        // Retain ownership if scheduling failed.
+        return;
+    }
+
     R_ClearExternalPtr(xp);
+
     delete handle;
 }
 
-SEXP make_comm_external_ptr(std::unique_ptr<xeus::xcomm> comm)
-{
+SEXP make_comm_external_ptr(
+    std::unique_ptr<xeus::xcomm> comm
+) {
     SEXP handlers = PROTECT(
         Rf_allocVector(VECSXP, HANDLER_COUNT)
     );
 
     SEXP xp = PROTECT(
-        R_MakeExternalPtr(nullptr, R_NilValue, handlers)
+        R_MakeExternalPtr(
+            nullptr,
+            R_NilValue,
+            handlers
+        )
     );
 
-    R_RegisterCFinalizerEx(xp, comm_finalizer, FALSE);
+    R_RegisterCFinalizerEx(
+        xp,
+        comm_finalizer,
+        FALSE
+    );
 
     R_SetExternalPtrAddr(
         xp,
-        new comm_handle(std::move(comm))
+        new comm_handle(
+            get_interpreter()->get_session(),
+            std::move(comm)
+        )
     );
 
     UNPROTECT(2);
+
     return xp;
 }
 
