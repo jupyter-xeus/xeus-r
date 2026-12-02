@@ -38,6 +38,22 @@
 
 namespace xeus_r {
 
+namespace
+{
+    struct execution_result
+    {
+        bool error = false;
+        bool has_result = false;
+
+        std::string evalue;
+        std::string ename;
+        std::vector<std::string> traceback;
+
+        nl::json data;
+        nl::json metadata;
+    };
+}    
+
 static interpreter* p_interpreter = nullptr;
 
 interpreter* get_interpreter() {
@@ -73,7 +89,8 @@ int ReadConsole(const char *prompt, unsigned char *buffer, int length, int /*add
     return 1;
 }
 
-interpreter::interpreter(int argc, char* argv[])
+interpreter::interpreter(int argc, char* argv[], session& session) 
+    : m_session(session)
 {
     // When building with Emscripten, pass --no-readline to disable
     // readline support, as r-base is not compiled with readline
@@ -112,110 +129,146 @@ void interpreter::execute_request_impl(
 )
 {
     if (config.store_history) {
-        const_cast<xeus::xhistory_manager&>(get_history_manager()).store_inputs(0, execution_count, code);
+        const_cast<xeus::xhistory_manager&>(
+            get_history_manager()
+        ).store_inputs(0, execution_count, code);
     }
 
-    SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
-    SEXP execution_counter_ = PROTECT(Rf_ScalarInteger(execution_count));
-    SEXP silent_ = PROTECT(Rf_ScalarLogical(config.silent));
-    SEXP result = PROTECT(r::invoke_hera_fn("execute", code_, execution_counter_, silent_));
+    auto reply = m_session.invoke([&]() {
+        execution_result reply;
 
-    if (Rf_inherits(result, "error_reply")) {
-        std::string evalue = CHAR(STRING_ELT(VECTOR_ELT(result, 0), 0));
-        std::string ename = CHAR(STRING_ELT(VECTOR_ELT(result, 1), 0));
+        SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
+        SEXP execution_counter_ = PROTECT(Rf_ScalarInteger(execution_count));
+        SEXP silent_ = PROTECT(Rf_ScalarLogical(config.silent));
+        SEXP result = PROTECT(r::invoke_hera_fn(
+            "execute", code_, execution_counter_, silent_
+        ));
 
-        std::vector<std::string> trace_back;
-        if (XLENGTH(result) > 2) {
-            SEXP trace_back_ = VECTOR_ELT(result, 2);
-            auto n = XLENGTH(trace_back_);
-            for (decltype(n) i = 0; i < n; i++) {
-                trace_back.push_back(CHAR(STRING_ELT(trace_back_, i)));
+        if (Rf_inherits(result, "error_reply")) {
+            reply.error = true;
+            reply.evalue = CHAR(STRING_ELT(VECTOR_ELT(result, 0), 0));
+            reply.ename = CHAR(STRING_ELT(VECTOR_ELT(result, 1), 0));
+
+            if (XLENGTH(result) > 2) {
+                SEXP traceback_ = VECTOR_ELT(result, 2);
+                auto n = XLENGTH(traceback_);
+
+                for (decltype(n) i = 0; i < n; i++) {
+                    reply.traceback.emplace_back(
+                        CHAR(STRING_ELT(traceback_, i))
+                    );
+                }
             }
-        }
+        } else if (Rf_inherits(result, "execution_result")) {
+            reply.has_result = true;
 
-        publish_execution_error(evalue, ename, trace_back);
-
-        cb(xeus::create_error_reply(evalue, ename, std::move(trace_back)));
-    } else {
-        if (Rf_inherits(result, "execution_result")) {
             SEXP data_ = VECTOR_ELT(result, 0);
             SEXP metadata_ = VECTOR_ELT(result, 1);
-            auto data = nl::json::parse(CHAR(STRING_ELT(data_, 0)));
-            auto metadata = nl::json::parse(CHAR(STRING_ELT(metadata_, 0)));
-            publish_execution_result(execution_count, data, metadata);
+
+            reply.data = nl::json::parse(
+                CHAR(STRING_ELT(data_, 0))
+            );
+
+            reply.metadata = nl::json::parse(
+                CHAR(STRING_ELT(metadata_, 0))
+            );
         }
 
-        cb(xeus::create_successful_reply(/*payload, user_expressions*/));
-    } 
-    
-    UNPROTECT(4);
+        UNPROTECT(4);
+
+        return reply;
+    });
+
+    if (reply.error) {
+        publish_execution_error(
+            reply.evalue,
+            reply.ename,
+            reply.traceback
+        );
+
+        cb(xeus::create_error_reply(
+            reply.evalue,
+            reply.ename,
+            std::move(reply.traceback)
+        ));
+    } else {
+        if (reply.has_result) {
+            publish_execution_result(
+                execution_count,
+                reply.data,
+                reply.metadata
+            );
+        }
+
+        cb(xeus::create_successful_reply());
+    }
 }
 
 void interpreter::configure_impl()
 {
-    SEXP sym_library       = Rf_install("require");
-    SEXP str_hera          = PROTECT(Rf_mkString("hera"));
-    SEXP sym_quietly       = Rf_install("quietly");
-    SEXP call_library_hera = PROTECT(xeus_r::r::r_call(sym_library, str_hera, /* quietly = */ Rf_ScalarLogical(TRUE)));
-    SET_TAG(CDDR(call_library_hera), sym_quietly);
-    SEXP out = PROTECT(Rf_eval(call_library_hera, R_GlobalEnv));
-    if (LOGICAL_ELT(out, 0) == FALSE) {
-        // TODO: suicide the kernel because hera is not installed
-    }
+    m_session.invoke([this]() {
+        SEXP sym_library       = Rf_install("require");
+        SEXP str_hera          = PROTECT(Rf_mkString("hera"));
+        SEXP sym_quietly       = Rf_install("quietly");
+        SEXP call_library_hera = PROTECT(xeus_r::r::r_call(sym_library, str_hera, /* quietly = */ Rf_ScalarLogical(TRUE)));
+        SET_TAG(CDDR(call_library_hera), sym_quietly);
+        SEXP out = PROTECT(Rf_eval(call_library_hera, R_GlobalEnv));
+        if (LOGICAL_ELT(out, 0) == FALSE) {
+            // TODO: suicide the kernel because hera is not installed
+        }
 
-    UNPROTECT(3);
+        UNPROTECT(3);
+    });
 }
 
-nl::json interpreter::is_complete_request_impl(const std::string& code_)
+nl::json interpreter::is_complete_request_impl(
+    const std::string& code_
+)
 {
-    // initially code holds the string, but then it is being
-    // replaced by incomplete, invalid or complete either in the
-    // body handler or the error handler
-    SEXP code = PROTECT(Rf_mkString(code_.c_str()));
+    return m_session.invoke([&]() {
+        SEXP code = PROTECT(Rf_mkString(code_.c_str()));
 
-    // we can't simply use an R callback because the R parse(text =)
-    // approach does not distinguish between invalid code and
-    // incomplete: they both just throw an error
-    R_tryCatchError(
-        [](void* void_code) { // body
-            ParseStatus status;
-            SEXP code = reinterpret_cast<SEXP>(void_code);
+        R_tryCatchError(
+            [](void* void_code) {
+                ParseStatus status;
+                SEXP code = reinterpret_cast<SEXP>(void_code);
 
-            R_ParseVector(code, -1, &status, R_NilValue);
+                R_ParseVector(code, -1, &status, R_NilValue);
 
-            switch(status) {
-                case PARSE_INCOMPLETE:
-                    SET_STRING_ELT(code, 0, Rf_mkChar("incomplete"));
-                    break;
+                switch (status) {
+                    case PARSE_INCOMPLETE:
+                        SET_STRING_ELT(code, 0, Rf_mkChar("incomplete"));
+                        break;
 
-                case PARSE_ERROR:
-                    SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
-                    break;
+                    case PARSE_ERROR:
+                        SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
+                        break;
 
-                default:
-                    SET_STRING_ELT(code, 0, Rf_mkChar("complete"));
-            }
+                    default:
+                        SET_STRING_ELT(code, 0, Rf_mkChar("complete"));
+                }
 
-            return R_NilValue;
-        },
-        reinterpret_cast<void*>(code),
+                return R_NilValue;
+            },
+            reinterpret_cast<void*>(code),
 
-        [](SEXP, void* void_code) { // handler
-            // some parse error cases are not propagated to PARSE_ERROR
-            // but rather throw an error, so we need to catch it
-            // and set the result to invalid
-            SEXP code = reinterpret_cast<SEXP>(void_code);
-            SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
+            [](SEXP, void* void_code) {
+                SEXP code = reinterpret_cast<SEXP>(void_code);
+                SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
 
-            return R_NilValue;
-        },
-        reinterpret_cast<void*>(code)
-    );
+                return R_NilValue;
+            },
+            reinterpret_cast<void*>(code)
+        );
 
-    // eventually we just have to extract the string from code (which has been replaced)
-    auto result = xeus::create_is_complete_reply(CHAR(STRING_ELT(code, 0)), "");
-    UNPROTECT(1);
-    return result;
+        auto result = xeus::create_is_complete_reply(
+            CHAR(STRING_ELT(code, 0)), ""
+        );
+
+        UNPROTECT(1);
+
+        return result;
+    });
 }
 
 nl::json json_from_character_vector(SEXP x) {
@@ -228,49 +281,72 @@ nl::json json_from_character_vector(SEXP x) {
     return nl::json(vec);
 }
 
-nl::json interpreter::complete_request_impl(const std::string& code, int cursor_pos)
+nl::json interpreter::complete_request_impl(
+    const std::string& code,
+    int cursor_pos
+)
 {
-    SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
-    SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
+    return m_session.invoke([&]() {
+        SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
+        SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
 
-    SEXP result = PROTECT(r::invoke_hera_fn("complete", code_, cursor_pos_));
+        SEXP result = PROTECT(
+            r::invoke_hera_fn("complete", code_, cursor_pos_)
+        );
 
-    auto matches = json_from_character_vector(VECTOR_ELT(result, 0));
-    int cursor_start = INTEGER_ELT(VECTOR_ELT(result, 1), 0);
-    int cursor_end = INTEGER_ELT(VECTOR_ELT(result, 1), 1);
+        auto matches = json_from_character_vector(VECTOR_ELT(result, 0));
+        int cursor_start = INTEGER_ELT(VECTOR_ELT(result, 1), 0);
+        int cursor_end = INTEGER_ELT(VECTOR_ELT(result, 1), 1);
 
-    auto reply = xeus::create_complete_reply(
-        matches, cursor_start, cursor_end
-    );
+        auto reply = xeus::create_complete_reply(
+            matches, cursor_start, cursor_end
+        );
 
-    UNPROTECT(3); // result, cursor_pos_, code_
-    return reply;
+        UNPROTECT(3);
+
+        return reply;
+    });
 }
 
-nl::json interpreter::inspect_request_impl(const std::string& code, int cursor_pos, int /*detail_level*/)
+nl::json interpreter::inspect_request_impl(
+    const std::string& code,
+    int cursor_pos,
+    int /*detail_level*/
+)
 {
-    SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
-    SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
+    return m_session.invoke([&]() {
+        SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
+        SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
 
-    SEXP result = PROTECT(r::invoke_hera_fn("inspect", code_, cursor_pos_));
-    bool found = LOGICAL_ELT(VECTOR_ELT(result, 0), 0);
-    if (!found) {
+        SEXP result = PROTECT(
+            r::invoke_hera_fn("inspect", code_, cursor_pos_)
+        );
+
+        bool found = LOGICAL_ELT(VECTOR_ELT(result, 0), 0);
+
+        if (!found) {
+            UNPROTECT(3);
+            return xeus::create_inspect_reply(false);
+        }
+
+        auto data = nl::json::parse(
+            CHAR(STRING_ELT(VECTOR_ELT(result, 1), 0))
+        );
+
         UNPROTECT(3);
-        return xeus::create_inspect_reply(false);
-    }
 
-    auto data = nl::json::parse(CHAR(STRING_ELT(VECTOR_ELT(result, 1), 0)));
-
-    UNPROTECT(3); // result, code_, cursor_pos_
-    return xeus::create_inspect_reply(found, data);
+        return xeus::create_inspect_reply(found, data);
+    });
 }
 
 nl::json interpreter::shutdown_request_impl(bool /*restart*/)
 {
-    Rf_endEmbeddedR(0);
+    m_session.invoke([]() {
+        Rf_endEmbeddedR(0);
+    });
+
     return xeus::create_shutdown_reply(false);
 }
-
 nl::json interpreter::interrupt_request_impl()
 {
     return xeus::create_interrupt_reply();

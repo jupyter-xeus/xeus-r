@@ -33,6 +33,7 @@
 
 #include "xeus-r/xinterpreter.hpp"
 #include "xeus-r/xeus_r_config.hpp"
+#include "xeus-r/xsession.hpp"
 
 #if defined(__GNUC__) && !defined(XEUS_R_EMSCRIPTEN_WASM_BUILD)
 void handler(int sig)
@@ -93,7 +94,10 @@ int main(int argc, char* argv[])
 
     std::unique_ptr<xeus::xcontext> context = xeus::make_zmq_context();
 
-    auto interpreter = std::unique_ptr<xeus_r::interpreter>(new xeus_r::interpreter(argc, argv));
+    xeus_r::session session;
+    auto interpreter = std::make_unique<xeus_r::interpreter>(
+        argc, argv, session
+    );
 
     auto hist = xeus::make_in_memory_history_manager();
 
