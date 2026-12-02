@@ -7,6 +7,8 @@
 
 #include <Rembedded.h>
 #include <Rinternals.h>
+#include <R_ext/Rdynload.h>
+#include <R_ext/Parse.h>
 
 #include "xeus-r/xr_safe.hpp"
 
@@ -459,6 +461,201 @@ void test_safe_call_recovery()
     );
 }
 
+SEXP native_zero()
+{
+    return Rf_ScalarInteger(42);
+}
+
+SEXP native_identity(SEXP x)
+{
+    return x;
+}
+
+SEXP native_add(SEXP x, SEXP y)
+{
+    return Rf_ScalarInteger(
+        Rf_asInteger(x) + Rf_asInteger(y)
+    );
+}
+
+SEXP native_throw(SEXP /*x*/)
+{
+    throw std::runtime_error(
+        "Expected native exception"
+    );
+}
+
+static_assert(
+    std::is_same_v<
+        decltype(r::safe_native_call<&native_zero>),
+        SEXP (*const)()
+    >
+);
+
+static_assert(
+    std::is_same_v<
+        decltype(r::safe_native_call<&native_identity>),
+        SEXP (*const)(SEXP)
+    >
+);
+
+static_assert(
+    std::is_same_v<
+        decltype(r::safe_native_call<&native_add>),
+        SEXP (*const)(SEXP, SEXP)
+    >
+);
+
+void test_native_trampoline()
+{
+    r::safe_execute([]() {
+        SEXP x = PROTECT(Rf_ScalarInteger(20));
+        SEXP y = PROTECT(Rf_ScalarInteger(22));
+
+        SEXP zero = PROTECT(
+            r::safe_native_call<&native_zero>()
+        );
+
+        SEXP identity = PROTECT(
+            r::safe_native_call<&native_identity>(x)
+        );
+
+        SEXP sum = PROTECT(
+            r::safe_native_call<&native_add>(x, y)
+        );
+
+        bool valid =
+            Rf_asInteger(zero) == 42 &&
+            identity == x &&
+            Rf_asInteger(sum) == 42;
+
+        UNPROTECT(5);
+
+        check(valid, "Unexpected native trampoline result");
+    });
+}
+
+void test_native_trampoline_exception()
+{
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() {
+            r::safe_native_call<&native_throw>(
+                R_NilValue
+            );
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(
+        caught,
+        "Native exception was not converted to R error"
+    );
+
+    test_native_trampoline();
+}
+
+#if defined(__clang__)
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
+#elif defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wcast-function-type"
+#endif
+
+void test_registered_native_trampoline()
+{
+    static const R_CallMethodDef methods[] = {
+        {
+            "test_native_add",
+            (DL_FUNC) r::safe_native_call<&native_add>,
+            2
+        },
+        {
+            "test_native_throw",
+            (DL_FUNC) r::safe_native_call<&native_throw>,
+            1
+        },
+        {nullptr, nullptr, 0}
+    };
+
+    r::safe_execute([]() {
+        R_registerRoutines(
+            R_getEmbeddingDllInfo(),
+            nullptr,
+            methods,
+            nullptr,
+            nullptr
+        );
+    });
+
+    int result = r::safe_execute([]() {
+        ParseStatus status;
+
+        SEXP code = PROTECT(Rf_mkString(
+            ".Call('test_native_add', 20L, 22L)"
+        ));
+
+        SEXP expr = PROTECT(
+            R_ParseVector(code, -1, &status, R_NilValue)
+        );
+
+        if (status != PARSE_OK) {
+            UNPROTECT(2);
+            throw std::runtime_error("Parsing failed");
+        }
+
+        SEXP value = PROTECT(
+            Rf_eval(VECTOR_ELT(expr, 0), R_GlobalEnv)
+        );
+
+        int result = Rf_asInteger(value);
+
+        UNPROTECT(3);
+
+        return result;
+    });
+
+    check(result == 42, "Registered native call failed");
+
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() {
+            ParseStatus status;
+
+            SEXP code = PROTECT(Rf_mkString(
+                ".Call('test_native_throw', NULL)"
+            ));
+
+            SEXP expr = PROTECT(
+                R_ParseVector(code, -1, &status, R_NilValue)
+            );
+
+            if (status != PARSE_OK) {
+                UNPROTECT(2);
+                throw std::runtime_error("Parsing failed");
+            }
+
+            Rf_eval(VECTOR_ELT(expr, 0), R_GlobalEnv);
+
+            UNPROTECT(2);
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(caught, "Registered native exception escaped");
+}
+
+#if defined(__clang__)
+    #pragma clang diagnostic pop
+#elif defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
+
 }
 
 int main()
@@ -581,6 +778,21 @@ int main()
         run_test(
             "test_safe_call_recovery",
             test_safe_call_recovery
+        );
+
+        run_test(
+            "test_native_trampoline",
+            test_native_trampoline
+        );
+
+        run_test(
+            "test_native_trampoline_exception",
+            test_native_trampoline_exception
+        );
+
+        run_test(
+            "test_registered_native_trampoline",
+            test_registered_native_trampoline
         );
 
     } catch (const std::exception& e) {

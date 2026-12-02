@@ -1008,7 +1008,10 @@ SEXP Message__get_buffers(SEXP xptr_msg) {
 
 }
 
-#ifdef __GNUC__
+#if defined(__clang__)
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
+#elif defined(__GNUC__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wcast-function-type"
 #endif
@@ -1056,7 +1059,9 @@ void register_r_routines() {
 
     R_registerRoutines(info, NULL, callMethods, NULL, NULL);
 }
-#ifdef __GNUC__
+#if defined(__clang__)
+    #pragma clang diagnostic pop
+#elif defined(__GNUC__)
     #pragma GCC diagnostic pop
 #endif
 
