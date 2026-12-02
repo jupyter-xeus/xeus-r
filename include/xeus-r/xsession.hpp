@@ -12,6 +12,7 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
+#include <stdexcept>
 
 #include "xeus_r_config.hpp"
 
@@ -38,9 +39,7 @@ namespace xeus_r
 
                 if (m_stopping)
                 {
-                    throw std::runtime_error(
-                        "R session is stopping"
-                    );
+                    throw std::runtime_error("Session is stopping");
                 }
 
                 m_tasks.emplace(std::forward<F>(f));
@@ -56,12 +55,22 @@ namespace xeus_r
 
             if (is_session_thread())
             {
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+
+                    if (m_stopping)
+                    {
+                        throw std::runtime_error("Session is stopping");
+                    }
+                }
+
                 return std::forward<F>(f)();
             }
 
-            auto task = std::make_shared<
-                std::packaged_task<result_type()>
-            >(std::forward<F>(f));
+            auto task =
+                std::make_shared<std::packaged_task<result_type()>>(
+                    std::forward<F>(f)
+                );
 
             auto future = task->get_future();
 
@@ -70,7 +79,7 @@ namespace xeus_r
             });
 
             return future.get();
-        }
+}
 
     private:
         std::thread::id m_thread_id;
