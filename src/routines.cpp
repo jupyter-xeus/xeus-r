@@ -340,6 +340,12 @@ SEXP xeusr_log(SEXP level_, SEXP msg_) {
 
 namespace {
 
+enum comm_handler_index {
+    MESSAGE_HANDLER = 0,
+    CLOSE_HANDLER = 1,
+    HANDLER_COUNT = 2
+};
+
 class comm_handle {
 public:
     explicit comm_handle(std::unique_ptr<xeus::xcomm> comm)
@@ -368,8 +374,12 @@ void comm_finalizer(SEXP xp)
 
 SEXP make_comm_external_ptr(std::unique_ptr<xeus::xcomm> comm)
 {
+    SEXP handlers = PROTECT(
+        Rf_allocVector(VECSXP, HANDLER_COUNT)
+    );
+
     SEXP xp = PROTECT(
-        R_MakeExternalPtr(nullptr, R_NilValue, R_NilValue)
+        R_MakeExternalPtr(nullptr, R_NilValue, handlers)
     );
 
     R_RegisterCFinalizerEx(xp, comm_finalizer, FALSE);
@@ -379,7 +389,7 @@ SEXP make_comm_external_ptr(std::unique_ptr<xeus::xcomm> comm)
         new comm_handle(std::move(comm))
     );
 
-    UNPROTECT(1);
+    UNPROTECT(2);
     return xp;
 }
 
@@ -649,19 +659,31 @@ private:
     SEXP m_handler;
 };
 
+SEXP Comm__on_message(SEXP xp_comm, SEXP handler)
+{
+    get_comm(xp_comm).on_message(
+        Comm_Message_handler(handler)
+    );
+
+    SET_VECTOR_ELT(
+        R_ExternalPtrProtected(xp_comm),
+        MESSAGE_HANDLER,
+        handler
+    );
+
+    return R_NilValue;
+}
+
 SEXP Comm__on_close(SEXP xp_comm, SEXP handler)
 {
     get_comm(xp_comm).on_close(
         Comm_Message_handler(handler)
     );
 
-    return R_NilValue;
-}
-
-SEXP Comm__on_message(SEXP xp_comm, SEXP handler)
-{
-    get_comm(xp_comm).on_message(
-        Comm_Message_handler(handler)
+    SET_VECTOR_ELT(
+        R_ExternalPtrProtected(xp_comm),
+        CLOSE_HANDLER,
+        handler
     );
 
     return R_NilValue;
