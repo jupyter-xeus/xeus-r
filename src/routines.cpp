@@ -23,6 +23,7 @@
 #include <string>
 #include <utility>
 #include <memory>
+#include <vector>
 
 namespace xeus_r {
 namespace routines {
@@ -454,8 +455,18 @@ SEXP CommManager__register_target(SEXP name_) {
         UNPROTECT(4);
     };
 
-    get_interpreter()->comm_manager().register_comm_target(
-        name, callback
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().invoke_kernel(
+        [
+            interpreter,
+            name = std::move(name),
+            callback = std::move(callback)
+        ]() {
+            interpreter->comm_manager().register_comm_target(
+                name, callback
+            );
+        }
     );
 
     return R_NilValue;
@@ -464,7 +475,16 @@ SEXP CommManager__register_target(SEXP name_) {
 SEXP CommManager__unregister_target(SEXP name_) {
     std::string name = CHAR(STRING_ELT(name_, 0));
 
-    xeus_r::get_interpreter()->comm_manager().unregister_comm_target(name);
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().invoke_kernel(
+        [interpreter, name = std::move(name)]() {
+            interpreter->comm_manager().unregister_comm_target(
+                name
+            );
+        }
+    );
+
     return R_NilValue;
 }
 
@@ -472,20 +492,37 @@ SEXP CommManager__new_comm(
     SEXP target_name_,
     SEXP s_description
 ) {
-    auto target = get_interpreter()->comm_manager().target(
-        CHAR(STRING_ELT(target_name_, 0))
+    std::string target_name = CHAR(
+        STRING_ELT(target_name_, 0)
     );
 
-    if (target == nullptr) {
+    auto* interpreter = get_interpreter();
+
+    auto comm = interpreter->get_session().invoke_kernel(
+        [
+            interpreter,
+            target_name = std::move(target_name)
+        ]() -> std::unique_ptr<xeus::xcomm> {
+            auto target = interpreter->comm_manager().target(
+                target_name
+            );
+
+            if (target == nullptr) {
+                return nullptr;
+            }
+
+            return std::make_unique<xeus::xcomm>(
+                target, xeus::new_xguid()
+            );
+        }
+    );
+
+    if (!comm) {
         return R_NilValue;
     }
 
-    auto id = xeus::new_xguid();
-
     SEXP xp_comm = PROTECT(
-        make_comm_external_ptr(
-            std::make_unique<xeus::xcomm>(target, id)
-        )
+        make_comm_external_ptr(std::move(comm))
     );
 
     SEXP r6_comm = PROTECT(
@@ -498,45 +535,82 @@ SEXP CommManager__new_comm(
 }
 
 SEXP CommManager__get_comm_info(SEXP target_name_) {
-    auto comms = get_interpreter()->comm_manager().comms();
-    
     bool keep_all = Rf_isNull(target_name_);
-    std::string target_name(keep_all ? "" : CHAR(STRING_ELT(target_name_, 0)));
-    
-    size_t comms_size = comms.size(); 
-    size_t size = 0;
-    if (keep_all) {
-        size = comms_size;
-    } else {
-        auto comm_it = comms.begin();
-        for (size_t i = 0; i < comms_size; i++, ++comm_it) {
-            if (target_name == comm_it->second->target().name()) {
-                size++;
+
+    std::string target_name(
+        keep_all ? "" : CHAR(STRING_ELT(target_name_, 0))
+    );
+
+    auto* interpreter = get_interpreter();
+
+    auto comms = interpreter->get_session().invoke_kernel(
+        [
+            interpreter,
+            keep_all,
+            target_name = std::move(target_name)
+        ]() {
+            std::vector<
+                std::pair<std::string, std::string>
+            > result;
+
+            const auto& comms =
+                interpreter->comm_manager().comms();
+
+            result.reserve(comms.size());
+
+            for (const auto& entry : comms) {
+                const auto& name =
+                    entry.second->target().name();
+
+                if (keep_all || target_name == name) {
+                    result.emplace_back(entry.first, name);
+                }
             }
+
+            return result;
         }
+    );
+
+    R_xlen_t size = static_cast<R_xlen_t>(comms.size());
+
+    SEXP info = PROTECT(
+        Rf_allocVector(VECSXP, size)
+    );
+
+    SEXP info_names = PROTECT(
+        Rf_allocVector(STRSXP, size)
+    );
+
+    SEXP str_target_name = PROTECT(
+        Rf_mkString("target_name")
+    );
+
+    for (R_xlen_t i = 0; i < size; ++i) {
+        const auto& entry = comms[i];
+
+        SEXP x = PROTECT(
+            Rf_allocVector(STRSXP, 1)
+        );
+
+        Rf_namesgets(x, str_target_name);
+
+        SET_STRING_ELT(
+            x, 0, Rf_mkChar(entry.second.c_str())
+        );
+
+        SET_VECTOR_ELT(info, i, x);
+
+        UNPROTECT(1);
+
+        SET_STRING_ELT(
+            info_names, i, Rf_mkChar(entry.first.c_str())
+        );
     }
 
-    SEXP info = PROTECT(Rf_allocVector(VECSXP, size));
-    SEXP info_names = PROTECT(Rf_allocVector(STRSXP, size));
-    SEXP str_target_name = PROTECT(Rf_mkString("target_name"));
-    auto comm_it = comms.begin();
-    
-    for (size_t i = 0; comm_it != comms.end(); ++comm_it) {
-        auto* comm = comm_it->second;
-        if (keep_all || target_name == comm->target().name()) {
-            SEXP x = PROTECT(Rf_allocVector(STRSXP, 1));
-            Rf_namesgets(x, str_target_name);
-            SET_STRING_ELT(x, 0, Rf_mkChar(comm_it->second->target().name().c_str()));
-            
-            SET_VECTOR_ELT(info, i, x);
-            UNPROTECT(1);
-
-            SET_STRING_ELT(info_names, i, Rf_mkChar(comm_it->first.c_str()));
-            i++;
-        }
-    }
     Rf_namesgets(info, info_names);
+
     UNPROTECT(3);
+
     return info;
 }
 
