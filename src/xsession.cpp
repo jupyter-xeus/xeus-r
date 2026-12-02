@@ -1,4 +1,3 @@
-
 #include "xeus-r/xsession.hpp"
 
 namespace xeus_r
@@ -11,6 +10,52 @@ namespace xeus_r
     bool session::is_session_thread() const noexcept
     {
         return std::this_thread::get_id() == m_thread_id;
+    }
+
+    bool session::is_kernel_thread() const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+
+        return std::this_thread::get_id() == m_kernel_thread_id;
+    }
+
+    void session::bind_kernel_thread()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+
+        if (m_stopping)
+        {
+            throw std::runtime_error("Session is stopping");
+        }
+
+        auto thread_id = std::this_thread::get_id();
+
+        if (m_kernel_thread_id != std::thread::id{}
+            && m_kernel_thread_id != thread_id)
+        {
+            throw std::logic_error(
+                "Kernel thread is already bound"
+            );
+        }
+
+        m_kernel_thread_id = thread_id;
+    }
+
+    void session::check_running()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+
+        if (m_stopping)
+        {
+            throw std::runtime_error("Session is stopping");
+        }
+    }
+
+    void session::finish_kernel_wait()
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+
+        m_kernel_waiting = false;
     }
 
     void session::run()
@@ -54,5 +99,6 @@ namespace xeus_r
         }
 
         m_cv.notify_all();
+        m_kernel_cv.notify_all();
     }
 }
