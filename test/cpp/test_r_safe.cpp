@@ -358,6 +358,107 @@ void test_safe_execute_result_exception()
     check(caught, "C++ exception was not propagated");
 }
 
+void test_safe_call()
+{
+    r::safe_execute([]() {
+        SEXP result = PROTECT(
+            r::safe_call([]() -> SEXP {
+                return Rf_ScalarInteger(42);
+            })
+        );
+
+        int value = Rf_asInteger(result);
+
+        UNPROTECT(1);
+
+        check(value == 42, "Unexpected safe_call result");
+    });
+}
+
+void test_safe_call_exception()
+{
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() {
+            r::safe_call([]() -> SEXP {
+                throw std::runtime_error(
+                    "Expected C++ exception"
+                );
+            });
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(caught, "C++ exception was not converted to R error");
+}
+
+void test_safe_call_unknown_exception()
+{
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() {
+            r::safe_call([]() -> SEXP {
+                throw 42;
+            });
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(caught, "Unknown C++ exception was not converted");
+}
+
+void test_safe_call_unwinding()
+{
+    bool destroyed = false;
+    bool caught = false;
+
+    struct guard {
+        bool& destroyed;
+
+        ~guard() {
+            destroyed = true;
+        }
+    };
+
+    try {
+        r::safe_execute([&]() {
+            r::safe_call([&]() -> SEXP {
+                guard g{destroyed};
+
+                throw std::runtime_error(
+                    "Expected C++ exception"
+                );
+            });
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(caught, "R error was not caught");
+
+    check(
+        destroyed,
+        "C++ destructor was not executed"
+    );
+}
+
+void test_safe_call_recovery()
+{
+    for (int i = 0; i < 100; ++i) {
+        test_safe_call_exception();
+        test_safe_call();
+    }
+
+    check(
+        evaluate_sum() == 42,
+        "R evaluation failed after safe_call errors"
+    );
+}
+
 }
 
 int main()
@@ -455,6 +556,31 @@ int main()
         run_test(
             "test_safe_execute_result_exception",
             test_safe_execute_result_exception
+        );
+
+        run_test(
+            "test_safe_call",
+            test_safe_call
+        );
+
+        run_test(
+            "test_safe_call_exception",
+            test_safe_call_exception
+        );
+
+        run_test(
+            "test_safe_call_unknown_exception",
+            test_safe_call_unknown_exception
+        );
+
+        run_test(
+            "test_safe_call_unwinding",
+            test_safe_call_unwinding
+        );
+
+        run_test(
+            "test_safe_call_recovery",
+            test_safe_call_recovery
         );
 
     } catch (const std::exception& e) {
