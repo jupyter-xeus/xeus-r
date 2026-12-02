@@ -410,52 +410,69 @@ xeus::xcomm& get_comm(SEXP xp)
 }
 
 SEXP CommManager__register_target(SEXP name_) {
-    using namespace xeus_r;
-
     std::string name = CHAR(STRING_ELT(name_, 0));
 
-    auto callback = [](xeus::xcomm&& comm, xeus::xmessage request) {
-        // comm
-        SEXP xp_comm = PROTECT(
-            make_comm_external_ptr(
-                std::make_unique<xeus::xcomm>(std::move(comm))
-            )
-        );
-
-        SEXP r6_comm = PROTECT(
-            r::new_hera_r6("Comm", xp_comm)
-        );
-
-        // request
-        auto ptr_request = new xeus::xmessage(std::move(request));
-
-        SEXP xptr_request = PROTECT(R_MakeExternalPtr(
-            reinterpret_cast<void*>(ptr_request),
-            R_NilValue,
-            R_NilValue
-        ));
-
-        R_RegisterCFinalizerEx(xptr_request, [](SEXP xp) {
-            delete reinterpret_cast<xeus::xmessage*>(
-                R_ExternalPtrAddr(xp)
-            );
-        }, FALSE);
-
-        SEXP r6_request = PROTECT(
-            r::new_hera_r6("Message", xptr_request)
-        );
-
-        // callback
-        r::invoke_hera_fn(
-            ".CommManager__register_target_callback",
-            r6_comm,
-            r6_request
-        );
-
-        UNPROTECT(4);
-    };
-
     auto* interpreter = get_interpreter();
+
+    auto callback = [interpreter](
+        xeus::xcomm&& comm,
+        xeus::xmessage request
+    ) {
+        interpreter->get_session().invoke(
+            [
+                comm = std::make_unique<xeus::xcomm>(
+                    std::move(comm)
+                ),
+                request = std::move(request)
+            ]() mutable {
+                // comm
+                SEXP xp_comm = PROTECT(
+                    make_comm_external_ptr(std::move(comm))
+                );
+
+                SEXP r6_comm = PROTECT(
+                    r::new_hera_r6("Comm", xp_comm)
+                );
+
+                // request
+                auto ptr_request = new xeus::xmessage(
+                    std::move(request)
+                );
+
+                SEXP xptr_request = PROTECT(
+                    R_MakeExternalPtr(
+                        ptr_request,
+                        R_NilValue,
+                        R_NilValue
+                    )
+                );
+
+                R_RegisterCFinalizerEx(
+                    xptr_request,
+                    [](SEXP xp) {
+                        delete static_cast<xeus::xmessage*>(
+                            R_ExternalPtrAddr(xp)
+                        );
+                        R_ClearExternalPtr(xp);
+                    },
+                    FALSE
+                );
+
+                SEXP r6_request = PROTECT(
+                    r::new_hera_r6("Message", xptr_request)
+                );
+
+                // callback
+                r::invoke_hera_fn(
+                    ".CommManager__register_target_callback",
+                    r6_comm,
+                    r6_request
+                );
+
+                UNPROTECT(4);
+            }
+        );
+    };
 
     interpreter->get_session().invoke_kernel(
         [
@@ -740,23 +757,56 @@ SEXP Comm__send(
 
 class Comm_Message_handler {
 public:
-    Comm_Message_handler(SEXP handler) : m_handler(handler){}
+    explicit Comm_Message_handler(SEXP handler)
+        : m_handler(handler)
+    {
+    }
 
-    inline void operator()(xeus::xmessage message) {
-        auto ptr_message = new xeus::xmessage(std::move(message));
-        SEXP xptr_message = PROTECT(R_MakeExternalPtr(
-            reinterpret_cast<void*>(ptr_message), R_NilValue, R_NilValue
-        ));
-        R_RegisterCFinalizerEx(xptr_message, [](SEXP xp) {
-            delete reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xp));
-        }, FALSE);
-        
-        SEXP msg = PROTECT(r::new_hera_r6("Message", xptr_message));
-        SEXP call = PROTECT(r::r_call(m_handler, msg));
-        
-        Rf_eval(call, R_GlobalEnv);
-        
-        UNPROTECT(3);
+    void operator()(xeus::xmessage message)
+    {
+        auto* interpreter = get_interpreter();
+
+        interpreter->get_session().invoke(
+            [
+                handler = m_handler,
+                message = std::move(message)
+            ]() mutable {
+                auto ptr_message = new xeus::xmessage(
+                    std::move(message)
+                );
+
+                SEXP xptr_message = PROTECT(
+                    R_MakeExternalPtr(
+                        ptr_message,
+                        R_NilValue,
+                        R_NilValue
+                    )
+                );
+
+                R_RegisterCFinalizerEx(
+                    xptr_message,
+                    [](SEXP xp) {
+                        delete static_cast<xeus::xmessage*>(
+                            R_ExternalPtrAddr(xp)
+                        );
+                        R_ClearExternalPtr(xp);
+                    },
+                    FALSE
+                );
+
+                SEXP msg = PROTECT(
+                    r::new_hera_r6("Message", xptr_message)
+                );
+
+                SEXP call = PROTECT(
+                    r::r_call(handler, msg)
+                );
+
+                Rf_eval(call, R_GlobalEnv);
+
+                UNPROTECT(3);
+            }
+        );
     }
 
 private:
