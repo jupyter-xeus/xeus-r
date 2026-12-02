@@ -116,6 +116,32 @@ SEXP safe_call(F&& f)
     return R_NilValue;
 }
 
+namespace detail {
+
+template <auto Function>
+struct call_trampoline;
+
+template <class... Args, SEXP (*Function)(Args...)>
+struct call_trampoline<Function> {
+    static_assert(
+        (std::is_same_v<Args, SEXP> && ...),
+        "Native R routines must accept SEXP arguments"
+    );
+
+    static SEXP invoke(Args... args)
+    {
+        return safe_call([&]() -> SEXP {
+            return Function(args...);
+        });
+    }
+};
+
+} // namespace detail
+
+template <auto Function>
+constexpr auto safe_native_call =
+    &detail::call_trampoline<Function>::invoke;
+
 }
 }
 
