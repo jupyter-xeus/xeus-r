@@ -10,9 +10,42 @@
 
 #include "xeus-r/xr_safe.hpp"
 
+#include <thread>
+#include <vector>
+
+#include "xeus-r/xsession.hpp"
+
 namespace r = xeus_r::r;
 
 namespace {
+
+int evaluate_sum()
+{
+    int result = 0;
+
+    r::safe_execute([&]() {
+        SEXP call = PROTECT(
+            Rf_lang3(
+                Rf_install("+"),
+                R_NilValue,
+                R_NilValue
+            )
+        );
+
+        SETCADR(call, Rf_ScalarInteger(20));
+        SETCADDR(call, Rf_ScalarInteger(22));
+
+        SEXP value = PROTECT(
+            Rf_eval(call, R_BaseEnv)
+        );
+
+        result = Rf_asInteger(value);
+
+        UNPROTECT(2);
+    });
+
+    return result;
+}
 
 void check(bool condition, const char* message)
 {
@@ -72,30 +105,10 @@ void test_cpp_exception()
 
 void test_r_evaluation()
 {
-    int result = 0;
-
-    r::safe_execute([&]() {
-        SEXP call = PROTECT(
-            Rf_lang3(
-                Rf_install("+"),
-                R_NilValue,
-                R_NilValue
-            )
-        );
-
-        SETCADR(call, Rf_ScalarInteger(20));
-        SETCADDR(call, Rf_ScalarInteger(22));
-
-        SEXP value = PROTECT(
-            Rf_eval(call, R_GlobalEnv)
-        );
-
-        result = Rf_asInteger(value);
-
-        UNPROTECT(2);
-    });
-
-    check(result == 42, "Unexpected evaluation result");
+    check(
+        evaluate_sum() == 42,
+        "Unexpected evaluation result"
+    );
 }
 
 void test_recovery_after_error()
@@ -125,6 +138,162 @@ void test_nested_safe_execute()
 
     check(caught, "Nested R error was not caught");
     check(completed, "Outer execution did not resume");
+}
+
+void test_threaded_r_session()
+{
+    xeus_r::session session;
+
+    std::exception_ptr kernel_error;
+
+    std::thread kernel([&]() {
+        try {
+            session.bind_kernel_thread();
+
+            int result = session.invoke([&]() {
+                check(
+                    session.is_session_thread(),
+                    "R evaluation on the wrong thread"
+                );
+
+                check(
+                    !session.is_kernel_thread(),
+                    "R evaluation on the kernel thread"
+                );
+
+                return evaluate_sum();
+            });
+
+            check(result == 42, "Unexpected R result");
+
+        } catch (...) {
+            kernel_error = std::current_exception();
+        }
+
+        session.stop();
+    });
+
+    session.run();
+
+    kernel.join();
+
+    if (kernel_error) {
+        std::rethrow_exception(kernel_error);
+    }
+}
+
+void test_threaded_r_error()
+{
+    xeus_r::session session;
+
+    std::exception_ptr kernel_error;
+
+    std::thread kernel([&]() {
+        try {
+            session.bind_kernel_thread();
+
+            for (int i = 0; i < 100; ++i) {
+                bool caught = false;
+
+                try {
+                    session.invoke([]() {
+                        r::safe_execute([]() {
+                            Rf_error("Expected R error");
+                        });
+                    });
+                } catch (const r::evaluation_error&) {
+                    caught = true;
+                }
+
+                check(
+                    caught,
+                    "R error did not reach the kernel thread"
+                );
+
+                int result = session.invoke([]() {
+                    return evaluate_sum();
+                });
+
+                check(
+                    result == 42,
+                    "R evaluation failed after an error"
+                );
+            }
+
+        } catch (...) {
+            kernel_error = std::current_exception();
+        }
+
+        session.stop();
+    });
+
+    session.run();
+
+    kernel.join();
+
+    if (kernel_error) {
+        std::rethrow_exception(kernel_error);
+    }
+}
+
+void test_threaded_r_bidirectional()
+{
+    xeus_r::session session;
+
+    std::exception_ptr kernel_error;
+    std::vector<int> published;
+
+    std::thread kernel([&]() {
+        try {
+            session.bind_kernel_thread();
+
+            int result = session.invoke([&]() {
+                int value = evaluate_sum();
+
+                session.post_kernel([&, value]() {
+                    check(
+                        session.is_kernel_thread(),
+                        "Publication on the wrong thread"
+                    );
+
+                    published.push_back(value);
+                });
+
+                int response = session.invoke_kernel([&]() {
+                    check(
+                        session.is_kernel_thread(),
+                        "Callback on the wrong thread"
+                    );
+
+                    published.push_back(43);
+
+                    return 44;
+                });
+
+                return response;
+            });
+
+            check(result == 44, "Unexpected callback result");
+
+            check(
+                published == std::vector<int>{42, 43},
+                "Unexpected publication order"
+            );
+
+        } catch (...) {
+            kernel_error = std::current_exception();
+        }
+
+        session.stop();
+    });
+
+    session.run();
+
+    kernel.join();
+
+    if (kernel_error) {
+        std::rethrow_exception(kernel_error);
+    }
 }
 
 }
@@ -189,6 +358,21 @@ int main()
         run_test(
             "test_nested_safe_execute",
             test_nested_safe_execute
+        );
+
+        run_test(
+            "test_threaded_r_session",
+            test_threaded_r_session
+        );
+
+        run_test(
+            "test_threaded_r_error",
+            test_threaded_r_error
+        );
+
+        run_test(
+            "test_threaded_r_bidirectional",
+            test_threaded_r_bidirectional
         );
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

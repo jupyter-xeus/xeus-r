@@ -20,6 +20,7 @@ add_executable(test_r_safe test_r_safe.cpp)
 target_link_libraries(test_r_safe PRIVATE
     xeus-r
     ${R_LIBRARY_BASE}
+    Threads::Threads
 )
 
 target_compile_features(test_r_safe PRIVATE cxx_std_17)
