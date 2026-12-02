@@ -22,6 +22,7 @@
 
 #include <string>
 #include <utility>
+#include <memory>
 
 namespace xeus_r {
 namespace routines {
@@ -337,39 +338,116 @@ SEXP xeusr_log(SEXP level_, SEXP msg_) {
     return R_NilValue;
 }
 
+namespace {
+
+class comm_handle {
+public:
+    explicit comm_handle(std::unique_ptr<xeus::xcomm> comm)
+        : m_comm(std::move(comm))
+    {
+    }
+
+    xeus::xcomm& get() noexcept
+    {
+        return *m_comm;
+    }
+
+private:
+    std::unique_ptr<xeus::xcomm> m_comm;
+};
+
+void comm_finalizer(SEXP xp)
+{
+    auto* handle = static_cast<comm_handle*>(
+        R_ExternalPtrAddr(xp)
+    );
+
+    R_ClearExternalPtr(xp);
+    delete handle;
+}
+
+SEXP make_comm_external_ptr(std::unique_ptr<xeus::xcomm> comm)
+{
+    SEXP xp = PROTECT(
+        R_MakeExternalPtr(nullptr, R_NilValue, R_NilValue)
+    );
+
+    R_RegisterCFinalizerEx(xp, comm_finalizer, FALSE);
+
+    R_SetExternalPtrAddr(
+        xp,
+        new comm_handle(std::move(comm))
+    );
+
+    UNPROTECT(1);
+    return xp;
+}
+
+xeus::xcomm& get_comm(SEXP xp)
+{
+    auto* handle = static_cast<comm_handle*>(
+        R_ExternalPtrAddr(xp)
+    );
+
+    if (handle == nullptr) {
+        Rf_error("Invalid comm external pointer");
+    }
+
+    return handle->get();
+}
+
+}
+
 SEXP CommManager__register_target(SEXP name_) {
     using namespace xeus_r;
 
     std::string name = CHAR(STRING_ELT(name_, 0));
-    
-    auto callback = [name](xeus::xcomm&& comm, xeus::xmessage request) {
+
+    auto callback = [](xeus::xcomm&& comm, xeus::xmessage request) {
         // comm
-        auto ptr_comm = new xeus::xcomm(std::move(comm));
-        SEXP xp_comm = PROTECT(R_MakeExternalPtr(
-            reinterpret_cast<void*>(ptr_comm), R_NilValue, R_NilValue
-        ));
-        R_RegisterCFinalizerEx(xp_comm, [](SEXP xp) {
-            delete reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp));
-        }, FALSE);
-        SEXP r6_comm = PROTECT(r::new_hera_r6("Comm", xp_comm));
+        SEXP xp_comm = PROTECT(
+            make_comm_external_ptr(
+                std::make_unique<xeus::xcomm>(std::move(comm))
+            )
+        );
+
+        SEXP r6_comm = PROTECT(
+            r::new_hera_r6("Comm", xp_comm)
+        );
 
         // request
         auto ptr_request = new xeus::xmessage(std::move(request));
+
         SEXP xptr_request = PROTECT(R_MakeExternalPtr(
-            reinterpret_cast<void*>(ptr_request), R_NilValue, R_NilValue
+            reinterpret_cast<void*>(ptr_request),
+            R_NilValue,
+            R_NilValue
         ));
+
         R_RegisterCFinalizerEx(xptr_request, [](SEXP xp) {
-            delete reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xp));
+            delete reinterpret_cast<xeus::xmessage*>(
+                R_ExternalPtrAddr(xp)
+            );
         }, FALSE);
-        SEXP r6_request = PROTECT(r::new_hera_r6("Message", xptr_request));
+
+        SEXP r6_request = PROTECT(
+            r::new_hera_r6("Message", xptr_request)
+        );
 
         // callback
-        r::invoke_hera_fn(".CommManager__register_target_callback", r6_comm, r6_request);
+        r::invoke_hera_fn(
+            ".CommManager__register_target_callback",
+            r6_comm,
+            r6_request
+        );
 
         UNPROTECT(4);
     };
 
-    get_interpreter()->comm_manager().register_comm_target(name, callback);
+    get_interpreter()->comm_manager().register_comm_target(
+        name, callback
+    );
+
     return R_NilValue;
 }
 
@@ -380,21 +458,29 @@ SEXP CommManager__unregister_target(SEXP name_) {
     return R_NilValue;
 }
 
-SEXP CommManager__new_comm(SEXP target_name_, SEXP s_description) {
-    auto target = get_interpreter()->comm_manager().target(CHAR(STRING_ELT(target_name_, 0)));
+SEXP CommManager__new_comm(
+    SEXP target_name_,
+    SEXP s_description
+) {
+    auto target = get_interpreter()->comm_manager().target(
+        CHAR(STRING_ELT(target_name_, 0))
+    );
+
     if (target == nullptr) {
         return R_NilValue;
     }
 
     auto id = xeus::new_xguid();
-    auto comm = new xeus::xcomm(target, id);
-    SEXP xp_comm = PROTECT(R_MakeExternalPtr(
-        reinterpret_cast<void*>(comm), R_NilValue, R_NilValue
-    ));
-    R_RegisterCFinalizerEx(xp_comm, [](SEXP xp) {
-        delete reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp));
-    }, FALSE);
-    SEXP r6_comm = PROTECT(r::new_hera_r6("Comm", xp_comm, s_description));
+
+    SEXP xp_comm = PROTECT(
+        make_comm_external_ptr(
+            std::make_unique<xeus::xcomm>(target, id)
+        )
+    );
+
+    SEXP r6_comm = PROTECT(
+        r::new_hera_r6("Comm", xp_comm, s_description)
+    );
 
     UNPROTECT(2);
 
@@ -444,14 +530,18 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
     return info;
 }
 
-SEXP Comm__id(SEXP xp_comm) {
-    auto comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    return Rf_mkString(comm->id().c_str());
+SEXP Comm__id(SEXP xp_comm)
+{
+    return Rf_mkString(
+        get_comm(xp_comm).id().c_str()
+    );
 }
 
-SEXP Comm__target_name(SEXP xp_comm) {
-    auto comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    return Rf_mkString(comm->target().name().c_str());
+SEXP Comm__target_name(SEXP xp_comm)
+{
+    return Rf_mkString(
+        get_comm(xp_comm).target().name().c_str()
+    );
 }
 
 namespace {
@@ -471,32 +561,65 @@ xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
 }
 }
 
-SEXP Comm__open(SEXP xp_comm, SEXP js_metadata, SEXP js_data, SEXP r_buffers) {
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+SEXP Comm__open(
+    SEXP xp_comm,
+    SEXP js_metadata,
+    SEXP js_data,
+    SEXP r_buffers
+) {
+    auto metadata = nl::json::parse(
+        CHAR(STRING_ELT(js_metadata, 0))
+    );
 
-    auto* comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    comm->open(metadata, data, to_buffer_sequence(r_buffers));
+    auto data = nl::json::parse(
+        CHAR(STRING_ELT(js_data, 0))
+    );
+
+    get_comm(xp_comm).open(
+        metadata, data, to_buffer_sequence(r_buffers)
+    );
 
     return R_NilValue;
 }
 
-SEXP Comm__close(SEXP xp_comm, SEXP js_metadata, SEXP js_data, SEXP r_buffers) {
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+SEXP Comm__close(
+    SEXP xp_comm,
+    SEXP js_metadata,
+    SEXP js_data,
+    SEXP r_buffers
+) {
+    auto metadata = nl::json::parse(
+        CHAR(STRING_ELT(js_metadata, 0))
+    );
 
-    auto* comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    comm->close(metadata, data, to_buffer_sequence(r_buffers));
+    auto data = nl::json::parse(
+        CHAR(STRING_ELT(js_data, 0))
+    );
+
+    get_comm(xp_comm).close(
+        metadata, data, to_buffer_sequence(r_buffers)
+    );
 
     return R_NilValue;
 }
 
-SEXP Comm__send(SEXP xp_comm, SEXP js_metadata, SEXP js_data, SEXP r_buffers) {
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+SEXP Comm__send(
+    SEXP xp_comm,
+    SEXP js_metadata,
+    SEXP js_data,
+    SEXP r_buffers
+) {
+    auto metadata = nl::json::parse(
+        CHAR(STRING_ELT(js_metadata, 0))
+    );
 
-    auto* comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    comm->send(metadata, data, to_buffer_sequence(r_buffers));
+    auto data = nl::json::parse(
+        CHAR(STRING_ELT(js_data, 0))
+    );
+
+    get_comm(xp_comm).send(
+        metadata, data, to_buffer_sequence(r_buffers)
+    );
 
     return R_NilValue;
 }
@@ -526,13 +649,21 @@ private:
     SEXP m_handler;
 };
 
-SEXP Comm__on_close(SEXP xp_comm, SEXP handler) {
-    reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm))->on_close(Comm_Message_handler(handler));
+SEXP Comm__on_close(SEXP xp_comm, SEXP handler)
+{
+    get_comm(xp_comm).on_close(
+        Comm_Message_handler(handler)
+    );
+
     return R_NilValue;
 }
 
-SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
-    reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm))->on_message(Comm_Message_handler(handler));
+SEXP Comm__on_message(SEXP xp_comm, SEXP handler)
+{
+    get_comm(xp_comm).on_message(
+        Comm_Message_handler(handler)
+    );
+
     return R_NilValue;
 }
 
