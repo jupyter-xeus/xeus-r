@@ -101,4 +101,44 @@ namespace xeus_r
         m_cv.notify_all();
         m_kernel_cv.notify_all();
     }
+
+    void session::defer_kernel(std::function<void()> task)
+    {
+        if (is_kernel_thread()) {
+            task();
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+
+            m_deferred_kernel_tasks.emplace(std::move(task));
+        }
+    }
+
+    void session::drain_kernel()
+    {
+        if (!is_kernel_thread()) {
+            throw std::logic_error(
+                "session::drain_kernel() called from the wrong thread"
+            );
+        }
+
+        for (;;) {
+            std::function<void()> task;
+
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+
+                if (m_deferred_kernel_tasks.empty()) {
+                    return;
+                }
+
+                task = std::move(m_deferred_kernel_tasks.front());
+                m_deferred_kernel_tasks.pop();
+            }
+
+            task();
+        }
+    }   
 }
