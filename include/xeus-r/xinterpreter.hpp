@@ -35,7 +35,7 @@ namespace xeus_r
     public:
         interpreter() = delete;
         interpreter(int argc, char* argv[], session& session);
-        virtual ~interpreter() = default;
+        ~interpreter() override;
 
         std::stringstream capture_stream;
 
@@ -46,6 +46,9 @@ namespace xeus_r
         {
             return m_session;
         }
+
+        void shutdown_r();
+        
 
     protected:
 
@@ -85,6 +88,9 @@ namespace xeus_r
                 }
             );
         }
+
+        bool m_r_shutdown = false;
+
     };
 
     interpreter* get_interpreter();
