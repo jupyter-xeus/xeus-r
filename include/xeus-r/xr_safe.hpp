@@ -8,6 +8,8 @@
 #include <type_traits>
 #include <utility>
 
+#include <cstdio>
+#include <R_ext/Error.h>
 #include <Rinternals.h>
 
 namespace xeus_r {
@@ -82,6 +84,36 @@ auto safe_execute(F&& f) -> std::invoke_result_t<F>
 
         return std::move(result.value());
     }
+}
+
+template <class F>
+SEXP safe_call(F&& f)
+{
+    char message[4096] = {};
+
+    try {
+        return std::invoke(std::forward<F>(f));
+
+    } catch (const std::exception& e) {
+        std::snprintf(
+            message,
+            sizeof(message),
+            "%s",
+            e.what()
+        );
+
+    } catch (...) {
+        std::snprintf(
+            message,
+            sizeof(message),
+            "%s",
+            "Unknown C++ exception"
+        );
+    }
+
+    Rf_error("%s", message);
+
+    return R_NilValue;
 }
 
 }
