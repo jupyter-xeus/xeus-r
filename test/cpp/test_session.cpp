@@ -504,6 +504,62 @@ namespace
         session.stop();
         session.run();
     }
+
+    void test_deferred_kernel_dispatch()
+    {
+        xeus_r::session session;
+
+        std::promise<void> kernel_ready;
+        std::promise<void> task_ready;
+
+        auto kernel_ready_future = kernel_ready.get_future();
+        auto task_ready_future = task_ready.get_future();
+
+        bool executed = false;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            kernel_ready.set_value();
+
+            task_ready_future.get();
+
+            session.drain_kernel();
+
+            check(executed, "Deferred task was not executed");
+        });
+
+        kernel_ready_future.get();
+
+        session.defer_kernel([&]() {
+            check(
+                session.is_kernel_thread(),
+                "Deferred task executed on the wrong thread"
+            );
+
+            executed = true;
+        });
+
+        check(!executed, "Deferred task executed prematurely");
+
+        task_ready.set_value();
+
+        kernel.join();
+    }
+
+    void test_deferred_kernel_single_threaded()
+    {
+        xeus_r::session session;
+        session.bind_kernel_thread();
+
+        bool executed = false;
+
+        session.defer_kernel([&]() {
+            executed = true;
+        });
+
+        check(executed, "Deferred task was not executed inline");
+    }
 }
 
 template <class F>
@@ -527,6 +583,7 @@ int main()
     run_test("test_kernel_reentrancy", test_kernel_reentrancy);
     run_test("test_kernel_shutdown", test_kernel_shutdown);
     run_test("test_single_threaded_dispatch", test_single_threaded_dispatch);
-
+    run_test("test_deferred_kernel_dispatch", test_deferred_kernel_dispatch);
+    run_test("test_deferred_kernel_single_threaded", test_deferred_kernel_single_threaded);
     return 0;
 }
