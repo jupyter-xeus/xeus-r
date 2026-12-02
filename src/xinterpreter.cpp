@@ -239,6 +239,13 @@ interpreter::interpreter(int argc, char* argv[], session& session)
     p_interpreter = this;
 }
 
+interpreter::~interpreter()
+{
+    if (p_interpreter == this) {
+        p_interpreter = nullptr;
+    }
+}
+
 void interpreter::write_console(
     std::string output,
     int otype
@@ -266,6 +273,18 @@ std::string interpreter::read_console(
     });
 }
 
+void interpreter::shutdown_r()
+{
+    m_session.invoke([this]() {
+        if (m_r_shutdown) {
+            return;
+        }
+
+        m_r_shutdown = true;
+
+        Rf_endEmbeddedR(0);
+    });
+}
 void interpreter::execute_request_impl(
     send_reply_callback cb,
     int execution_count,
@@ -586,11 +605,11 @@ nl::json interpreter::inspect_request_impl(
     }
 }
 
-nl::json interpreter::shutdown_request_impl(bool /*restart*/)
+nl::json interpreter::shutdown_request_impl(
+    bool /*restart*/
+)
 {
-    m_session.invoke([]() {
-        Rf_endEmbeddedR(0);
-    });
+    shutdown_r();
 
     return xeus::create_shutdown_reply(false);
 }
