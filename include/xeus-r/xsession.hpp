@@ -94,15 +94,20 @@ namespace xeus_r
                 }
 
                 m_tasks.emplace([this, task]() {
+                    {
+                        std::lock_guard<std::mutex> lock(m_mutex);
+                        m_kernel_invocation_active = true;
+                    }
+
                     (*task)();
 
                     {
                         std::lock_guard<std::mutex> lock(m_mutex);
+                        m_kernel_invocation_active = false;
                     }
 
                     m_kernel_cv.notify_one();
                 });
-
                 m_kernel_waiting = true;
             }
 
@@ -126,6 +131,13 @@ namespace xeus_r
         template <class F>
         void post_kernel(F&& f)
         {
+            if (is_session_thread() && is_kernel_thread())
+            {
+                check_running();
+                std::forward<F>(f)();
+                return;
+            }
+
             if (!is_session_thread())
             {
                 throw std::logic_error(
@@ -136,15 +148,10 @@ namespace xeus_r
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
 
-                if (m_stopping)
+                if (!m_kernel_waiting || !m_kernel_invocation_active)
                 {
-                    throw std::runtime_error("Session is stopping");
-                }
-
-                if (!m_kernel_waiting)
-                {
-                    throw std::runtime_error(
-                        "Kernel thread is not waiting"
+                    throw std::logic_error(
+                        "No active kernel invocation"
                     );
                 }
 
@@ -198,12 +205,16 @@ namespace xeus_r
 
                     m_kernel_cv.wait(lock, [&]() {
                         return !m_kernel_tasks.empty()
-                            || future.wait_for(std::chrono::seconds(0))
-                                == std::future_status::ready;
+                            || (
+                                !m_kernel_invocation_active
+                                && future.wait_for(std::chrono::seconds(0))
+                                    == std::future_status::ready
+                            );
                     });
 
                     if (m_kernel_tasks.empty())
                     {
+                        m_kernel_waiting = false;
                         break;
                     }
 
@@ -243,6 +254,8 @@ namespace xeus_r
 
         bool m_stopping = false;
         bool m_kernel_waiting = false;
+
+        bool m_kernel_invocation_active = false;
     };
 }
 
