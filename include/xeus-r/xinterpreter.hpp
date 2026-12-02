@@ -23,6 +23,8 @@
 #include "xeus_r_config.hpp"
 #include "xeus/xinterpreter.hpp"
 
+#include "xsession.hpp"
+
 namespace nl = nlohmann;
 
 namespace xeus_r
@@ -31,7 +33,7 @@ namespace xeus_r
     {
     public:
         interpreter() = delete;
-        interpreter(int argc, char* argv[]);
+        interpreter(int argc, char* argv[], session& session);
         virtual ~interpreter() = default;
 
         std::stringstream capture_stream;
@@ -61,6 +63,9 @@ namespace xeus_r
         nl::json shutdown_request_impl(bool restart) override;
 
         nl::json interrupt_request_impl() override;
+
+    private:
+        session& m_session;
     };
 
     interpreter* get_interpreter();
