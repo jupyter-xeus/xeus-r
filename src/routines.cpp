@@ -629,16 +629,29 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
     return info;
 }
 
-SEXP Comm__id(SEXP xp_comm)
-{
-    return r::utf8_string(get_comm(xp_comm).id());
+SEXP Comm__id(SEXP xp_comm) {
+    auto* comm = &get_comm(xp_comm);
+
+    auto id = get_interpreter()->get_session().invoke_kernel(
+        [comm]() {
+            return std::string(comm->id().c_str());
+        }
+    );
+
+    return r::utf8_string(id);
 }
 
-SEXP Comm__target_name(SEXP xp_comm)
-{
-    return r::utf8_string(get_comm(xp_comm).target().name());
-}
+SEXP Comm__target_name(SEXP xp_comm) {
+    auto* comm = &get_comm(xp_comm);
 
+    auto name = get_interpreter()->get_session().invoke_kernel(
+        [comm]() {
+            return std::string(comm->target().name());
+        }
+    );
+
+    return r::utf8_string(name);
+}
 namespace {
 xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
     xeus::buffer_sequence out;
@@ -807,10 +820,13 @@ private:
     SEXP m_handler;
 };
 
-SEXP Comm__on_message(SEXP xp_comm, SEXP handler)
-{
-    get_comm(xp_comm).on_message(
-        Comm_Message_handler(handler)
+SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [comm, callback = Comm_Message_handler(handler)]() {
+            comm->on_message(callback);
+        }
     );
 
     SET_VECTOR_ELT(
@@ -822,10 +838,13 @@ SEXP Comm__on_message(SEXP xp_comm, SEXP handler)
     return R_NilValue;
 }
 
-SEXP Comm__on_close(SEXP xp_comm, SEXP handler)
-{
-    get_comm(xp_comm).on_close(
-        Comm_Message_handler(handler)
+SEXP Comm__on_close(SEXP xp_comm, SEXP handler) {
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [comm, callback = Comm_Message_handler(handler)]() {
+            comm->on_close(callback);
+        }
     );
 
     SET_VECTOR_ELT(
