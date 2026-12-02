@@ -1,9 +1,10 @@
-
 #ifndef XEUS_R_SESSION_HPP
 #define XEUS_R_SESSION_HPP
 
+#include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <exception>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -12,7 +13,6 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
-#include <stdexcept>
 
 #include "xeus_r_config.hpp"
 
@@ -29,7 +29,10 @@ namespace xeus_r
         void run();
         void stop();
 
+        void bind_kernel_thread();
+
         bool is_session_thread() const noexcept;
+        bool is_kernel_thread() const;
 
         template <class F>
         void post(F&& f)
@@ -55,15 +58,7 @@ namespace xeus_r
 
             if (is_session_thread())
             {
-                {
-                    std::lock_guard<std::mutex> lock(m_mutex);
-
-                    if (m_stopping)
-                    {
-                        throw std::runtime_error("Session is stopping");
-                    }
-                }
-
+                check_running();
                 return std::forward<F>(f)();
             }
 
@@ -74,22 +69,180 @@ namespace xeus_r
 
             auto future = task->get_future();
 
-            post([task]() {
+            if (!is_kernel_thread())
+            {
+                post([task]() {
+                    (*task)();
+                });
+
+                return future.get();
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+
+                if (m_stopping)
+                {
+                    throw std::runtime_error("Session is stopping");
+                }
+
+                if (m_kernel_waiting)
+                {
+                    throw std::runtime_error(
+                        "Nested kernel invocation is not supported"
+                    );
+                }
+
+                m_tasks.emplace([this, task]() {
+                    (*task)();
+
+                    {
+                        std::lock_guard<std::mutex> lock(m_mutex);
+                    }
+
+                    m_kernel_cv.notify_one();
+                });
+
+                m_kernel_waiting = true;
+            }
+
+            m_cv.notify_one();
+
+            try
+            {
+                wait_for_result(future);
+            }
+            catch (...)
+            {
+                finish_kernel_wait();
+                throw;
+            }
+
+            finish_kernel_wait();
+
+            return future.get();
+        }
+
+        template <class F>
+        void post_kernel(F&& f)
+        {
+            if (!is_session_thread())
+            {
+                throw std::logic_error(
+                    "session::post_kernel() called from the wrong thread"
+                );
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+
+                if (m_stopping)
+                {
+                    throw std::runtime_error("Session is stopping");
+                }
+
+                if (!m_kernel_waiting)
+                {
+                    throw std::runtime_error(
+                        "Kernel thread is not waiting"
+                    );
+                }
+
+                m_kernel_tasks.emplace(std::forward<F>(f));
+            }
+
+            m_kernel_cv.notify_one();
+        }
+
+        template <class F>
+        auto invoke_kernel(F&& f) -> std::invoke_result_t<F>
+        {
+            using result_type = std::invoke_result_t<F>;
+
+            if (is_kernel_thread())
+            {
+                check_running();
+                return std::forward<F>(f)();
+            }
+
+            auto task =
+                std::make_shared<std::packaged_task<result_type()>>(
+                    std::forward<F>(f)
+                );
+
+            auto future = task->get_future();
+
+            post_kernel([task]() {
                 (*task)();
             });
 
             return future.get();
-}
+        }
 
     private:
-        std::thread::id m_thread_id;
 
-        std::mutex m_mutex;
+        void check_running();
+        void finish_kernel_wait();
+
+        template <class T>
+        void wait_for_result(std::future<T>& future)
+        {
+            std::exception_ptr error;
+
+            for (;;)
+            {
+                std::function<void()> task;
+
+                {
+                    std::unique_lock<std::mutex> lock(m_mutex);
+
+                    m_kernel_cv.wait(lock, [&]() {
+                        return !m_kernel_tasks.empty()
+                            || future.wait_for(std::chrono::seconds(0))
+                                == std::future_status::ready;
+                    });
+
+                    if (m_kernel_tasks.empty())
+                    {
+                        break;
+                    }
+
+                    task = std::move(m_kernel_tasks.front());
+                    m_kernel_tasks.pop();
+                }
+
+                try
+                {
+                    task();
+                }
+                catch (...)
+                {
+                    if (!error)
+                    {
+                        error = std::current_exception();
+                    }
+                }
+            }
+
+            if (error)
+            {
+                std::rethrow_exception(error);
+            }
+        }
+
+        std::thread::id m_thread_id;
+        std::thread::id m_kernel_thread_id;
+
+        mutable std::mutex m_mutex;
+
         std::condition_variable m_cv;
+        std::condition_variable m_kernel_cv;
 
         std::queue<std::function<void()>> m_tasks;
+        std::queue<std::function<void()>> m_kernel_tasks;
 
         bool m_stopping = false;
+        bool m_kernel_waiting = false;
     };
 }
 
