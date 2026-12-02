@@ -347,15 +347,40 @@ enum comm_handler_index {
     HANDLER_COUNT = 2
 };
 
+class comm_callback_state {
+public:
+    void set_handlers(SEXP handlers) noexcept {
+        m_handlers = handlers;
+    }
+
+    SEXP get_handler(comm_handler_index index) const {
+        if (m_handlers == nullptr) {
+            return R_NilValue;
+        }
+
+        return VECTOR_ELT(m_handlers, index);
+    }
+
+    void invalidate() noexcept {
+        m_handlers = nullptr;
+    }
+
+private:
+    SEXP m_handlers = nullptr;
+};
+
 class comm_handle {
 public:
     comm_handle(
         xeus_r::session& session,
-        std::unique_ptr<xeus::xcomm> comm
+        std::unique_ptr<xeus::xcomm> comm,
+        SEXP handlers
     )
         : m_session(session),
-          m_comm(std::move(comm))
+          m_comm(std::move(comm)),
+          m_callbacks(std::make_shared<comm_callback_state>())
     {
+        m_callbacks->set_handlers(handlers);
     }
 
     comm_handle(const comm_handle&) = delete;
@@ -365,7 +390,13 @@ public:
         return *m_comm;
     }
 
+    std::shared_ptr<comm_callback_state> callbacks() const {
+        return m_callbacks;
+    }
+
     void dispose() {
+        m_callbacks->invalidate();
+
         if (!m_comm) {
             return;
         }
@@ -382,6 +413,7 @@ public:
 private:
     xeus_r::session& m_session;
     std::unique_ptr<xeus::xcomm> m_comm;
+    std::shared_ptr<comm_callback_state> m_callbacks;
 };
 
 void comm_finalizer(SEXP xp) {
@@ -430,7 +462,8 @@ SEXP make_comm_external_ptr(
         xp,
         new comm_handle(
             get_interpreter()->get_session(),
-            std::move(comm)
+            std::move(comm),
+            handlers
         )
     );
 
@@ -439,8 +472,7 @@ SEXP make_comm_external_ptr(
     return xp;
 }
 
-xeus::xcomm& get_comm(SEXP xp)
-{
+comm_handle& get_comm_handle(SEXP xp) {
     auto* handle = static_cast<comm_handle*>(
         R_ExternalPtrAddr(xp)
     );
@@ -449,7 +481,11 @@ xeus::xcomm& get_comm(SEXP xp)
         Rf_error("Invalid comm external pointer");
     }
 
-    return handle->get();
+    return *handle;
+}
+
+xeus::xcomm& get_comm(SEXP xp) {
+    return get_comm_handle(xp).get();
 }
 
 }
@@ -811,8 +847,12 @@ SEXP Comm__send(
 
 class Comm_Message_handler {
 public:
-    explicit Comm_Message_handler(SEXP handler)
-        : m_handler(handler)
+    Comm_Message_handler(
+        std::shared_ptr<comm_callback_state> callbacks,
+        comm_handler_index index
+    )
+        : m_callbacks(std::move(callbacks)),
+          m_index(index)
     {
     }
 
@@ -822,9 +862,18 @@ public:
 
         interpreter->get_session().invoke(
             [
-                handler = m_handler,
+                callbacks = m_callbacks,
+                index = m_index,
                 message = std::move(message)
             ]() mutable {
+                SEXP handler = callbacks->get_handler(index);
+
+                if (handler == R_NilValue) {
+                    return;
+                }
+
+                PROTECT(handler);
+
                 auto ptr_message = new xeus::xmessage(
                     std::move(message)
                 );
@@ -843,6 +892,7 @@ public:
                         delete static_cast<xeus::xmessage*>(
                             R_ExternalPtrAddr(xp)
                         );
+
                         R_ClearExternalPtr(xp);
                     },
                     FALSE
@@ -858,20 +908,28 @@ public:
 
                 Rf_eval(call, R_GlobalEnv);
 
-                UNPROTECT(3);
+                UNPROTECT(4);
             }
         );
     }
 
 private:
-    SEXP m_handler;
+    std::shared_ptr<comm_callback_state> m_callbacks;
+    comm_handler_index m_index;
 };
 
 SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
-    auto* comm = &get_comm(xp_comm);
+    auto& handle = get_comm_handle(xp_comm);
+    auto* comm = &handle.get();
 
     get_interpreter()->get_session().invoke_kernel(
-        [comm, callback = Comm_Message_handler(handler)]() {
+        [
+            comm,
+            callback = Comm_Message_handler(
+                handle.callbacks(),
+                MESSAGE_HANDLER
+            )
+        ]() {
             comm->on_message(callback);
         }
     );
@@ -886,10 +944,17 @@ SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
 }
 
 SEXP Comm__on_close(SEXP xp_comm, SEXP handler) {
-    auto* comm = &get_comm(xp_comm);
+    auto& handle = get_comm_handle(xp_comm);
+    auto* comm = &handle.get();
 
     get_interpreter()->get_session().invoke_kernel(
-        [comm, callback = Comm_Message_handler(handler)]() {
+        [
+            comm,
+            callback = Comm_Message_handler(
+                handle.callbacks(),
+                CLOSE_HANDLER
+            )
+        ]() {
             comm->on_close(callback);
         }
     );
