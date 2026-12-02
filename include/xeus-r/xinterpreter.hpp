@@ -38,6 +38,9 @@ namespace xeus_r
 
         std::stringstream capture_stream;
 
+        void write_console(std::string output, int otype);
+        std::string read_console(const std::string& prompt);
+
     protected:
 
         void configure_impl() override;
