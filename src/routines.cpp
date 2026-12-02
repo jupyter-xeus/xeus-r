@@ -20,6 +20,9 @@
 #include <optional>
 #endif
 
+#include <string>
+#include <utility>
+
 namespace xeus_r {
 namespace routines {
 
@@ -220,49 +223,99 @@ SEXP to_r_json(const nl::json& js) {
     return out;
 }
 
-SEXP kernel_info_request() {
-    auto info = xeus_r::get_interpreter()->kernel_info_request();
-    SEXP out = PROTECT(Rf_mkString(info.dump(4).c_str()));
-    Rf_classgets(out, Rf_mkString("json"));
-    UNPROTECT(1);
-    return out;
+SEXP kernel_info_request()
+{
+    auto* interpreter = get_interpreter();
+
+    auto info = interpreter->get_session().invoke_kernel(
+        [interpreter]() {
+            return interpreter->kernel_info_request();
+        }
+    );
+
+    return to_r_json(info);
 }
 
-SEXP publish_stream(SEXP name_, SEXP text_) {
-    auto name = CHAR(STRING_ELT(name_, 0));
-    auto text = CHAR(STRING_ELT(text_, 0));
+SEXP publish_stream(SEXP name_, SEXP text_)
+{
+    std::string name = CHAR(STRING_ELT(name_, 0));
+    std::string text = CHAR(STRING_ELT(text_, 0));
 
-    auto interpreter = xeus_r::get_interpreter();
-    interpreter->publish_stream(name, text);
+    auto* interpreter = get_interpreter();
 
-    return R_NilValue;
-}
-
-SEXP display_data(SEXP js_data, SEXP js_metadata){
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    
-    xeus_r::get_interpreter()->display_data(
-        std::move(data), std::move(metadata), /* transient = */ nl::json::object()
+    interpreter->get_session().post_kernel(
+        [
+            interpreter,
+            name = std::move(name),
+            text = std::move(text)
+        ]() {
+            interpreter->publish_stream(name, text);
+        }
     );
 
     return R_NilValue;
 }
 
-SEXP update_display_data(SEXP js_data, SEXP js_metadata){
+SEXP display_data(SEXP js_data, SEXP js_metadata)
+{
     auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
     auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    
-    xeus_r::get_interpreter()->update_display_data(
-        std::move(data), std::move(metadata), /* transient = */ nl::json::object()
+
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().post_kernel(
+        [
+            interpreter,
+            data = std::move(data),
+            metadata = std::move(metadata)
+        ]() mutable {
+            interpreter->display_data(
+                std::move(data),
+                std::move(metadata),
+                nl::json::object()
+            );
+        }
     );
 
     return R_NilValue;
 }
 
-SEXP clear_output(SEXP wait_) {
+SEXP update_display_data(SEXP js_data, SEXP js_metadata)
+{
+    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
+
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().post_kernel(
+        [
+            interpreter,
+            data = std::move(data),
+            metadata = std::move(metadata)
+        ]() mutable {
+            interpreter->update_display_data(
+                std::move(data),
+                std::move(metadata),
+                nl::json::object()
+            );
+        }
+    );
+
+    return R_NilValue;
+}
+
+SEXP clear_output(SEXP wait_)
+{
     bool wait = LOGICAL_ELT(wait_, 0) == TRUE;
-    xeus_r::get_interpreter()->clear_output(wait);
+
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().post_kernel(
+        [interpreter, wait]() {
+            interpreter->clear_output(wait);
+        }
+    );
+
     return R_NilValue;
 }
 
