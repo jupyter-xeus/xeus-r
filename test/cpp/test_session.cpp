@@ -360,30 +360,173 @@ namespace
         session.run();
         kernel.join();
     }
+
+    void test_kernel_invocation_ownership()
+    {
+        xeus_r::session session;
+
+        std::promise<void> rejected;
+        auto rejection = rejected.get_future();
+
+        session.post([&]() {
+            try
+            {
+                session.post_kernel([]() {});
+            }
+            catch (const std::logic_error&)
+            {
+                rejected.set_value();
+                return;
+            }
+
+            rejected.set_exception(
+                std::make_exception_ptr(
+                    std::runtime_error(
+                        "Unrelated task accepted for reverse dispatch"
+                    )
+                )
+            );
+        });
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            auto result = session.invoke([&]() {
+                return session.invoke_kernel([]() {
+                    return 42;
+                });
+            });
+
+            check(result == 42, "Kernel invocation failed");
+
+            rejection.get();
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_kernel_reentrancy()
+    {
+        xeus_r::session session;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            bool rejected = session.invoke([&]() {
+                return session.invoke_kernel([&]() {
+                    try
+                    {
+                        session.invoke([]() {});
+                    }
+                    catch (const std::runtime_error&)
+                    {
+                        return true;
+                    }
+
+                    return false;
+                });
+            });
+
+            check(rejected, "Nested kernel invocation accepted");
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_kernel_shutdown()
+    {
+        xeus_r::session session;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            auto result = session.invoke([&]() {
+                session.stop();
+
+                return session.invoke_kernel([]() {
+                    return 42;
+                });
+            });
+
+            check(result == 42, "Active invocation interrupted by shutdown");
+
+            bool rejected = false;
+
+            try
+            {
+                session.invoke([]() {});
+            }
+            catch (const std::runtime_error&)
+            {
+                rejected = true;
+            }
+
+            check(rejected, "Invocation accepted after shutdown");
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_single_threaded_dispatch()
+    {
+        xeus_r::session session;
+
+        session.bind_kernel_thread();
+
+        check(session.is_session_thread(), "Expected session thread");
+        check(session.is_kernel_thread(), "Expected kernel thread");
+
+        int value = 0;
+
+        session.invoke([&]() {
+            session.post_kernel([&]() {
+                value = 42;
+            });
+        });
+
+        check(value == 42, "Single-threaded post_kernel failed");
+
+        auto result = session.invoke([&]() {
+            return session.invoke_kernel([]() {
+                return 43;
+            });
+        });
+
+        check(result == 43, "Single-threaded invoke_kernel failed");
+
+        session.stop();
+        session.run();
+    }
+}
+
+template <class F>
+void run_test(const char* name, F&& f)
+{
+    std::cout << name << " ... " << std::flush;
+    std::forward<F>(f)();
+    std::cout << "passed\n";
 }
 
 int main()
 {
-    test_dispatch();
-    std::cout << "test_dispatch: passed" << std::endl;
-
-    test_concurrent_producers();
-    std::cout << "test_concurrent_producers: passed" << std::endl;
-
-    test_shutdown();
-    std::cout << "test_shutdown: passed" << std::endl;
-
-    test_bidirectional_dispatch();
-    std::cout << "test_bidirectional_dispatch: passed" << std::endl;
-
-    test_kernel_callback_order();
-    std::cout << "test_kernel_callback_order: passed" << std::endl;
-
-    test_kernel_exception();
-    std::cout << "test_kernel_exception: passed" << std::endl;
-
-    test_kernel_async_exception();
-    std::cout << "test_kernel_async_exception: passed" << std::endl;
+    run_test("test_dispatch", test_dispatch);
+    run_test("test_concurrent_producers", test_concurrent_producers);
+    run_test("test_shutdown", test_shutdown);
+    run_test("test_bidirectional_dispatch", test_bidirectional_dispatch);
+    run_test("test_kernel_callback_order", test_kernel_callback_order);
+    run_test("test_kernel_exception", test_kernel_exception);
+    run_test("test_kernel_async_exception", test_kernel_async_exception);
+    run_test("test_kernel_invocation_ownership", test_kernel_invocation_ownership);
+    run_test("test_kernel_reentrancy", test_kernel_reentrancy);
+    run_test("test_kernel_shutdown", test_kernel_shutdown);
+    run_test("test_single_threaded_dispatch", test_single_threaded_dispatch);
 
     return 0;
 }
