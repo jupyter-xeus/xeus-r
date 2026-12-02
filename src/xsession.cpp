@@ -124,6 +124,8 @@ namespace xeus_r
             );
         }
 
+        std::exception_ptr error;
+
         for (;;) {
             std::function<void()> task;
 
@@ -131,14 +133,27 @@ namespace xeus_r
                 std::lock_guard<std::mutex> lock(m_mutex);
 
                 if (m_deferred_kernel_tasks.empty()) {
-                    return;
+                    break;
                 }
 
-                task = std::move(m_deferred_kernel_tasks.front());
+                task = std::move(
+                    m_deferred_kernel_tasks.front()
+                );
+
                 m_deferred_kernel_tasks.pop();
             }
 
-            task();
+            try {
+                task();
+            } catch (...) {
+                if (!error) {
+                    error = std::current_exception();
+                }
+            }
         }
-    }   
+
+        if (error) {
+            std::rethrow_exception(error);
+        }
+    }
 }
