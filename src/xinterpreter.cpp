@@ -356,7 +356,7 @@ nl::json interpreter::is_complete_request_impl(
 
     } catch (const r::evaluation_error&) {
         return xeus::create_is_complete_reply(
-            "unknown", ""
+            "invalid", ""
         );
     }
 }
