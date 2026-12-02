@@ -147,11 +147,13 @@ endif ()
 set(XEUS_R_HEADERS
     include/xeus-r/xeus_r_config.hpp
     include/xeus-r/xinterpreter.hpp
+    include/xeus-r/xsession.hpp
 )
 
 set(XEUS_R_SRC
     src/xinterpreter.cpp
     src/routines.cpp
+    src/xsession.cpp
 )
 
 if(EMSCRIPTEN)
@@ -444,3 +446,9 @@ if(EMSCRIPTEN)
             "$<TARGET_FILE_DIR:xr>/xr.wasm"
             DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif ()
+
+include(CTest)
+
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
+    add_subdirectory(test/cpp)
+endif()
