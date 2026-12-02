@@ -7,6 +7,7 @@ target_include_directories(test_cpp11 PRIVATE
 
 target_link_libraries(test_cpp11 PRIVATE
     ${R_LIBRARY_BASE}
+    Threads::Threads
 )
 
 if(MSVC)
