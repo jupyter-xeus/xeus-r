@@ -3,6 +3,7 @@
 
 #include <exception>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -20,8 +21,10 @@ public:
     }
 };
 
+namespace detail {
+
 template <class F>
-void safe_execute(F&& f)
+void safe_execute_void(F&& f)
 {
     using function_type = std::remove_reference_t<F>;
 
@@ -51,6 +54,33 @@ void safe_execute(F&& f)
 
     if (!success) {
         throw evaluation_error();
+    }
+}
+
+}
+
+template <class F>
+auto safe_execute(F&& f) -> std::invoke_result_t<F>
+{
+    using result_type = std::invoke_result_t<F>;
+
+    if constexpr (std::is_void_v<result_type>) {
+        detail::safe_execute_void(std::forward<F>(f));
+    } else {
+        static_assert(
+            !std::is_reference_v<result_type>,
+            "safe_execute does not support reference results"
+        );
+
+        std::optional<result_type> result;
+
+        detail::safe_execute_void([&]() {
+            result.emplace(
+                std::invoke(std::forward<F>(f))
+            );
+        });
+
+        return std::move(result.value());
     }
 }
 

@@ -12,6 +12,8 @@
 
 #include <thread>
 #include <vector>
+#include <memory>
+#include <type_traits>
 
 #include "xeus-r/xsession.hpp"
 
@@ -21,9 +23,7 @@ namespace {
 
 int evaluate_sum()
 {
-    int result = 0;
-
-    r::safe_execute([&]() {
+    return r::safe_execute([]() {
         SEXP call = PROTECT(
             Rf_lang3(
                 Rf_install("+"),
@@ -39,12 +39,12 @@ int evaluate_sum()
             Rf_eval(call, R_BaseEnv)
         );
 
-        result = Rf_asInteger(value);
+        int result = Rf_asInteger(value);
 
         UNPROTECT(2);
-    });
 
-    return result;
+        return result;
+    });
 }
 
 void check(bool condition, const char* message)
@@ -296,6 +296,68 @@ void test_threaded_r_bidirectional()
     }
 }
 
+void test_safe_execute_result()
+{
+    auto result = r::safe_execute([]() {
+        return 42;
+    });
+
+    static_assert(
+        std::is_same_v<decltype(result), int>
+    );
+
+    check(result == 42, "Unexpected return value");
+}
+
+void test_safe_execute_move_only()
+{
+    auto result = r::safe_execute([]() {
+        return std::make_unique<int>(42);
+    });
+
+    check(
+        result && *result == 42,
+        "Unexpected move-only return value"
+    );
+}
+
+void test_safe_execute_result_error()
+{
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() -> int {
+            Rf_error("Expected R error");
+
+            return 0;
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(caught, "R error was not propagated");
+
+    check(
+        evaluate_sum() == 42,
+        "Evaluation failed after an error"
+    );
+}
+
+void test_safe_execute_result_exception()
+{
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() -> int {
+            throw std::runtime_error("Expected C++ error");
+        });
+    } catch (const std::runtime_error& e) {
+        caught = std::string(e.what()) == "Expected C++ error";
+    }
+
+    check(caught, "C++ exception was not propagated");
+}
+
 }
 
 int main()
@@ -374,6 +436,27 @@ int main()
             "test_threaded_r_bidirectional",
             test_threaded_r_bidirectional
         );
+
+        run_test(
+            "test_safe_execute_result",
+            test_safe_execute_result
+        );
+
+        run_test(
+            "test_safe_execute_move_only",
+            test_safe_execute_move_only
+        );
+
+        run_test(
+            "test_safe_execute_result_error",
+            test_safe_execute_result_error
+        );
+
+        run_test(
+            "test_safe_execute_result_exception",
+            test_safe_execute_result_exception
+        );
+
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         status = 1;
