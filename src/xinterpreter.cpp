@@ -172,50 +172,78 @@ void interpreter::execute_request_impl(
         ).store_inputs(0, execution_count, code);
     }
 
-    auto reply = m_session.invoke([&]() {
-        execution_result reply;
+    execution_result reply;
 
-        SEXP code_ = PROTECT(r::utf8_string(code));
-        SEXP execution_counter_ = PROTECT(Rf_ScalarInteger(execution_count));
-        SEXP silent_ = PROTECT(Rf_ScalarLogical(config.silent));
-        SEXP result = PROTECT(r::invoke_hera_fn(
-            "execute", code_, execution_counter_, silent_
-        ));
+    try {
+        reply = invoke_r([&]() {
+            execution_result result_reply;
 
-        if (Rf_inherits(result, "error_reply")) {
-            reply.error = true;
-            reply.evalue = r::as_utf8(STRING_ELT(VECTOR_ELT(result, 0), 0));
-            reply.ename = r::as_utf8(STRING_ELT(VECTOR_ELT(result, 1), 0));
+            SEXP code_ = PROTECT(
+                r::utf8_string(code)
+            );
 
-            if (XLENGTH(result) > 2) {
-                SEXP traceback_ = VECTOR_ELT(result, 2);
-                auto n = XLENGTH(traceback_);
+            SEXP execution_counter_ = PROTECT(
+                Rf_ScalarInteger(execution_count)
+            );
 
-                for (decltype(n) i = 0; i < n; i++) {
-                    reply.traceback.emplace_back(
-                        r::as_utf8(STRING_ELT(traceback_, i))
-                    );
+            SEXP silent_ = PROTECT(
+                Rf_ScalarLogical(config.silent)
+            );
+
+            SEXP result = PROTECT(
+                r::invoke_hera_fn(
+                    "execute",
+                    code_,
+                    execution_counter_,
+                    silent_
+                )
+            );
+
+            if (Rf_inherits(result, "error_reply")) {
+                result_reply.error = true;
+
+                result_reply.evalue = r::as_utf8(STRING_ELT(VECTOR_ELT(result, 0), 0));
+
+                result_reply.ename = r::as_utf8(STRING_ELT(VECTOR_ELT(result, 1), 0));
+
+                if (XLENGTH(result) > 2) {
+                    SEXP traceback_ = VECTOR_ELT(result, 2);
+                    auto n = XLENGTH(traceback_);
+
+                    for (decltype(n) i = 0; i < n; ++i) {
+                        result_reply.traceback.emplace_back(
+                            r::as_utf8(STRING_ELT(traceback_, i))
+                        );
+                    }
                 }
+
+            } else if (
+                Rf_inherits(result, "execution_result")
+            ) {
+                result_reply.has_result = true;
+
+                SEXP data_ = VECTOR_ELT(result, 0);
+                SEXP metadata_ = VECTOR_ELT(result, 1);
+
+                result_reply.data = nl::json::parse(
+                    r::as_utf8(STRING_ELT(data_, 0))
+                );
+
+                result_reply.metadata = nl::json::parse(
+                    r::as_utf8(STRING_ELT(metadata_, 0))
+                );
             }
-        } else if (Rf_inherits(result, "execution_result")) {
-            reply.has_result = true;
 
-            SEXP data_ = VECTOR_ELT(result, 0);
-            SEXP metadata_ = VECTOR_ELT(result, 1);
+            UNPROTECT(4);
 
-            reply.data = nl::json::parse(
-                r::as_utf8(STRING_ELT(data_, 0))
-            );
+            return result_reply;
+        });
 
-            reply.metadata = nl::json::parse(
-                r::as_utf8(STRING_ELT(metadata_, 0))
-            );
-        }
-
-        UNPROTECT(4);
-
-        return reply;
-    });
+    } catch (const r::evaluation_error& e) {
+        reply.error = true;
+        reply.ename = "REvaluationError";
+        reply.evalue = e.what();
+    }
 
     if (reply.error) {
         publish_execution_error(
@@ -229,6 +257,7 @@ void interpreter::execute_request_impl(
             reply.ename,
             std::move(reply.traceback)
         ));
+
     } else {
         if (reply.has_result) {
             publish_execution_result(
@@ -244,18 +273,41 @@ void interpreter::execute_request_impl(
 
 void interpreter::configure_impl()
 {
-    m_session.invoke([this]() {
-        SEXP sym_library       = Rf_install("require");
-        SEXP str_hera          = PROTECT(Rf_mkString("hera"));
-        SEXP sym_quietly       = Rf_install("quietly");
-        SEXP call_library_hera = PROTECT(xeus_r::r::r_call(sym_library, str_hera, /* quietly = */ Rf_ScalarLogical(TRUE)));
-        SET_TAG(CDDR(call_library_hera), sym_quietly);
-        SEXP out = PROTECT(Rf_eval(call_library_hera, R_GlobalEnv));
-        if (LOGICAL_ELT(out, 0) == FALSE) {
-            // TODO: suicide the kernel because hera is not installed
-        }
+    invoke_r([]() {
+        SEXP sym_library = Rf_install("require");
+        SEXP sym_quietly = Rf_install("quietly");
 
-        UNPROTECT(3);
+        SEXP str_hera = PROTECT(
+            Rf_mkString("hera")
+        );
+
+        SEXP quietly = PROTECT(
+            Rf_ScalarLogical(TRUE)
+        );
+
+        SEXP call_library_hera = PROTECT(
+            r::r_call(
+                sym_library,
+                str_hera,
+                quietly
+            )
+        );
+
+        SET_TAG(CDDR(call_library_hera), sym_quietly);
+
+        SEXP out = PROTECT(
+            Rf_eval(call_library_hera, R_GlobalEnv)
+        );
+
+        bool loaded = LOGICAL_ELT(out, 0) == TRUE;
+
+        UNPROTECT(4);
+
+        if (!loaded) {
+            throw std::runtime_error(
+                "Unable to load the hera package"
+            );
+        }
     });
 }
 
@@ -263,50 +315,46 @@ nl::json interpreter::is_complete_request_impl(
     const std::string& code_
 )
 {
-    return m_session.invoke([&]() {
-        SEXP code = PROTECT(r::utf8_string(code_));
+    try {
+        return invoke_r([&]() {
+            SEXP code = PROTECT(
+                r::utf8_string(code_)
+            );
 
-        R_tryCatchError(
-            [](void* void_code) {
-                ParseStatus status;
-                SEXP code = reinterpret_cast<SEXP>(void_code);
+            ParseStatus status;
 
-                R_ParseVector(code, -1, &status, R_NilValue);
+            R_ParseVector(
+                code,
+                -1,
+                &status,
+                R_NilValue
+            );
 
-                switch (status) {
-                    case PARSE_INCOMPLETE:
-                        SET_STRING_ELT(code, 0, Rf_mkChar("incomplete"));
-                        break;
+            UNPROTECT(1);
 
-                    case PARSE_ERROR:
-                        SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
-                        break;
+            switch (status) {
+                case PARSE_INCOMPLETE:
+                    return xeus::create_is_complete_reply(
+                        "incomplete", ""
+                    );
 
-                    default:
-                        SET_STRING_ELT(code, 0, Rf_mkChar("complete"));
-                }
+                case PARSE_ERROR:
+                    return xeus::create_is_complete_reply(
+                        "invalid", ""
+                    );
 
-                return R_NilValue;
-            },
-            reinterpret_cast<void*>(code),
+                default:
+                    return xeus::create_is_complete_reply(
+                        "complete", ""
+                    );
+            }
+        });
 
-            [](SEXP, void* void_code) {
-                SEXP code = reinterpret_cast<SEXP>(void_code);
-                SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
-
-                return R_NilValue;
-            },
-            reinterpret_cast<void*>(code)
+    } catch (const r::evaluation_error&) {
+        return xeus::create_is_complete_reply(
+            "unknown", ""
         );
-
-        auto result = xeus::create_is_complete_reply(
-            CHAR(STRING_ELT(code, 0)), ""
-        );
-
-        UNPROTECT(1);
-
-        return result;
-    });
+    }
 }
 
 nl::json json_from_character_vector(SEXP x)
@@ -326,26 +374,54 @@ nl::json interpreter::complete_request_impl(
     int cursor_pos
 )
 {
-    return m_session.invoke([&]() {
-        SEXP code_ = PROTECT(r::utf8_string(code));
-        SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
+    try {
+        return invoke_r([&]() {
+            SEXP code_ = PROTECT(
+                r::utf8_string(code)
+            );
 
-        SEXP result = PROTECT(
-            r::invoke_hera_fn("complete", code_, cursor_pos_)
+            SEXP cursor_pos_ = PROTECT(
+                Rf_ScalarInteger(cursor_pos)
+            );
+
+            SEXP result = PROTECT(
+                r::invoke_hera_fn(
+                    "complete",
+                    code_,
+                    cursor_pos_
+                )
+            );
+
+            auto matches = json_from_character_vector(
+                VECTOR_ELT(result, 0)
+            );
+
+            int cursor_start = INTEGER_ELT(
+                VECTOR_ELT(result, 1), 0
+            );
+
+            int cursor_end = INTEGER_ELT(
+                VECTOR_ELT(result, 1), 1
+            );
+
+            auto reply = xeus::create_complete_reply(
+                matches,
+                cursor_start,
+                cursor_end
+            );
+
+            UNPROTECT(3);
+
+            return reply;
+        });
+
+    } catch (const r::evaluation_error& e) {
+        return xeus::create_error_reply(
+            e.what(),
+            "REvaluationError",
+            {}
         );
-
-        auto matches = json_from_character_vector(VECTOR_ELT(result, 0));
-        int cursor_start = INTEGER_ELT(VECTOR_ELT(result, 1), 0);
-        int cursor_end = INTEGER_ELT(VECTOR_ELT(result, 1), 1);
-
-        auto reply = xeus::create_complete_reply(
-            matches, cursor_start, cursor_end
-        );
-
-        UNPROTECT(3);
-
-        return reply;
-    });
+    }
 }
 
 nl::json interpreter::inspect_request_impl(
@@ -354,29 +430,50 @@ nl::json interpreter::inspect_request_impl(
     int /*detail_level*/
 )
 {
-    return m_session.invoke([&]() {
-        SEXP code_ = PROTECT(r::utf8_string(code));
-        SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
+    try {
+        return invoke_r([&]() {
+            SEXP code_ = PROTECT(
+                r::utf8_string(code)
+            );
 
-        SEXP result = PROTECT(
-            r::invoke_hera_fn("inspect", code_, cursor_pos_)
-        );
+            SEXP cursor_pos_ = PROTECT(
+                Rf_ScalarInteger(cursor_pos)
+            );
 
-        bool found = LOGICAL_ELT(VECTOR_ELT(result, 0), 0);
+            SEXP result = PROTECT(
+                r::invoke_hera_fn(
+                    "inspect",
+                    code_,
+                    cursor_pos_
+                )
+            );
 
-        if (!found) {
+            bool found = LOGICAL_ELT(
+                VECTOR_ELT(result, 0), 0
+            );
+
+            if (!found) {
+                UNPROTECT(3);
+
+                return xeus::create_inspect_reply(false);
+            }
+
+            auto data = nl::json::parse(
+                r::as_utf8(STRING_ELT(VECTOR_ELT(result, 1), 0))
+            );
+
             UNPROTECT(3);
-            return xeus::create_inspect_reply(false);
-        }
 
-        auto data = nl::json::parse(
-            r::as_utf8(STRING_ELT(VECTOR_ELT(result, 1), 0))
+            return xeus::create_inspect_reply(found, data);
+        });
+
+    } catch (const r::evaluation_error& e) {
+        return xeus::create_error_reply(
+            e.what(),
+            "REvaluationError",
+            {}
         );
-
-        UNPROTECT(3);
-
-        return xeus::create_inspect_reply(found, data);
-    });
+    }
 }
 
 nl::json interpreter::shutdown_request_impl(bool /*restart*/)
