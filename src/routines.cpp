@@ -10,6 +10,7 @@
 #include "xeus/xmessage.hpp"
 #include "xeus/xcomm.hpp"
 #include "xeus/xlogger.hpp"
+#include "xeus-r/xr_safe.hpp"
 
 #ifdef EMSCRIPTEN
 #include "xeus-r/xinterpreter_wasm.hpp"
@@ -506,51 +507,54 @@ SEXP CommManager__register_target(SEXP name_) {
                 ),
                 request = std::move(request)
             ]() mutable {
-                // comm
-                SEXP xp_comm = PROTECT(
-                    make_comm_external_ptr(std::move(comm))
-                );
+                r::safe_execute([&]() {
+                    // comm
+                    SEXP xp_comm = PROTECT(
+                        make_comm_external_ptr(std::move(comm))
+                    );
 
-                SEXP r6_comm = PROTECT(
-                    r::new_hera_r6("Comm", xp_comm)
-                );
+                    SEXP r6_comm = PROTECT(
+                        r::new_hera_r6("Comm", xp_comm)
+                    );
 
-                // request
-                auto ptr_request = new xeus::xmessage(
-                    std::move(request)
-                );
+                    // request
+                    auto ptr_request = new xeus::xmessage(
+                        std::move(request)
+                    );
 
-                SEXP xptr_request = PROTECT(
-                    R_MakeExternalPtr(
-                        ptr_request,
-                        R_NilValue,
-                        R_NilValue
-                    )
-                );
+                    SEXP xptr_request = PROTECT(
+                        R_MakeExternalPtr(
+                            ptr_request,
+                            R_NilValue,
+                            R_NilValue
+                        )
+                    );
 
-                R_RegisterCFinalizerEx(
-                    xptr_request,
-                    [](SEXP xp) {
-                        delete static_cast<xeus::xmessage*>(
-                            R_ExternalPtrAddr(xp)
-                        );
-                        R_ClearExternalPtr(xp);
-                    },
-                    FALSE
-                );
+                    R_RegisterCFinalizerEx(
+                        xptr_request,
+                        [](SEXP xp) {
+                            delete static_cast<xeus::xmessage*>(
+                                R_ExternalPtrAddr(xp)
+                            );
 
-                SEXP r6_request = PROTECT(
-                    r::new_hera_r6("Message", xptr_request)
-                );
+                            R_ClearExternalPtr(xp);
+                        },
+                        FALSE
+                    );
 
-                // callback
-                r::invoke_hera_fn(
-                    ".CommManager__register_target_callback",
-                    r6_comm,
-                    r6_request
-                );
+                    SEXP r6_request = PROTECT(
+                        r::new_hera_r6("Message", xptr_request)
+                    );
 
-                UNPROTECT(4);
+                    // callback
+                    r::invoke_hera_fn(
+                        ".CommManager__register_target_callback",
+                        r6_comm,
+                        r6_request
+                    );
+
+                    UNPROTECT(4);
+                });
             }
         );
     };
@@ -866,49 +870,51 @@ public:
                 index = m_index,
                 message = std::move(message)
             ]() mutable {
-                SEXP handler = callbacks->get_handler(index);
+                r::safe_execute([&]() {
+                    SEXP handler = callbacks->get_handler(index);
 
-                if (handler == R_NilValue) {
-                    return;
-                }
+                    if (handler == R_NilValue) {
+                        return;
+                    }
 
-                PROTECT(handler);
+                    PROTECT(handler);
 
-                auto ptr_message = new xeus::xmessage(
-                    std::move(message)
-                );
+                    auto ptr_message = new xeus::xmessage(
+                        std::move(message)
+                    );
 
-                SEXP xptr_message = PROTECT(
-                    R_MakeExternalPtr(
-                        ptr_message,
-                        R_NilValue,
-                        R_NilValue
-                    )
-                );
+                    SEXP xptr_message = PROTECT(
+                        R_MakeExternalPtr(
+                            ptr_message,
+                            R_NilValue,
+                            R_NilValue
+                        )
+                    );
 
-                R_RegisterCFinalizerEx(
-                    xptr_message,
-                    [](SEXP xp) {
-                        delete static_cast<xeus::xmessage*>(
-                            R_ExternalPtrAddr(xp)
-                        );
+                    R_RegisterCFinalizerEx(
+                        xptr_message,
+                        [](SEXP xp) {
+                            delete static_cast<xeus::xmessage*>(
+                                R_ExternalPtrAddr(xp)
+                            );
 
-                        R_ClearExternalPtr(xp);
-                    },
-                    FALSE
-                );
+                            R_ClearExternalPtr(xp);
+                        },
+                        FALSE
+                    );
 
-                SEXP msg = PROTECT(
-                    r::new_hera_r6("Message", xptr_message)
-                );
+                    SEXP msg = PROTECT(
+                        r::new_hera_r6("Message", xptr_message)
+                    );
 
-                SEXP call = PROTECT(
-                    r::r_call(handler, msg)
-                );
+                    SEXP call = PROTECT(
+                        r::r_call(handler, msg)
+                    );
 
-                Rf_eval(call, R_GlobalEnv);
+                    Rf_eval(call, R_GlobalEnv);
 
-                UNPROTECT(4);
+                    UNPROTECT(4);
+                });
             }
         );
     }
