@@ -116,17 +116,27 @@ namespace xeus_r
 
             m_cv.notify_one();
 
-            try
-            {
+            std::exception_ptr error;
+
+            try {
                 wait_for_result(future);
-            }
-            catch (...)
-            {
-                finish_kernel_wait();
-                throw;
+            } catch (...) {
+                error = std::current_exception();
             }
 
             finish_kernel_wait();
+
+            try {
+                drain_kernel();
+            } catch (...) {
+                if (!error) {
+                    error = std::current_exception();
+                }
+            }
+
+            if (error) {
+                std::rethrow_exception(error);
+            }
 
             return future.get();
         }
