@@ -560,6 +560,147 @@ namespace
 
         check(executed, "Deferred task was not executed inline");
     }
+
+    void test_deferred_kernel_invocation()
+    {
+        xeus_r::session session;
+
+        std::vector<int> events;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            int result = session.invoke([&]() {
+                session.defer_kernel([&]() {
+                    check(
+                        session.is_kernel_thread(),
+                        "Deferred task on the wrong thread"
+                    );
+
+                    events.push_back(2);
+                });
+
+                session.post_kernel([&]() {
+                    events.push_back(1);
+                });
+
+                return 42;
+            });
+
+            check(result == 42, "Unexpected result");
+
+            check(
+                events == std::vector<int>{1, 2},
+                "Unexpected deferred task ordering"
+            );
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_deferred_kernel_invocation_error()
+    {
+        xeus_r::session session;
+
+        bool executed = false;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            bool caught = false;
+
+            try {
+                session.invoke([&]() {
+                    session.defer_kernel([&]() {
+                        check(
+                            session.is_kernel_thread(),
+                            "Deferred task on the wrong thread"
+                        );
+
+                        executed = true;
+                    });
+
+                    throw std::runtime_error(
+                        "Expected session error"
+                    );
+                });
+
+            } catch (const std::runtime_error& e) {
+                caught =
+                    std::string(e.what()) ==
+                    "Expected session error";
+            }
+
+            check(caught, "Session error was not propagated");
+
+            check(
+                executed,
+                "Deferred task was not executed after error"
+            );
+
+            check(
+                session.invoke([]() { return 42; }) == 42,
+                "Session failed to recover"
+            );
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_deferred_kernel_task_error()
+    {
+        xeus_r::session session;
+
+        bool executed = false;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            bool caught = false;
+
+            try {
+                session.invoke([&]() {
+                    session.defer_kernel([]() {
+                        throw std::runtime_error(
+                            "Expected deferred task error"
+                        );
+                    });
+
+                    session.defer_kernel([&]() {
+                        executed = true;
+                    });
+                });
+
+            } catch (const std::runtime_error& e) {
+                caught =
+                    std::string(e.what()) ==
+                    "Expected deferred task error";
+            }
+
+            check(caught, "Deferred task error was not propagated");
+
+            check(
+                executed,
+                "Remaining deferred task was not executed"
+            );
+
+            check(
+                session.invoke([]() { return 42; }) == 42,
+                "Session failed to recover"
+            );
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
 }
 
 template <class F>
@@ -585,5 +726,20 @@ int main()
     run_test("test_single_threaded_dispatch", test_single_threaded_dispatch);
     run_test("test_deferred_kernel_dispatch", test_deferred_kernel_dispatch);
     run_test("test_deferred_kernel_single_threaded", test_deferred_kernel_single_threaded);
+
+    run_test(
+        "test_deferred_kernel_invocation",
+        test_deferred_kernel_invocation
+    );
+
+    run_test(
+        "test_deferred_kernel_invocation_error",
+        test_deferred_kernel_invocation_error
+    );
+
+    run_test(
+        "test_deferred_kernel_task_error",
+        test_deferred_kernel_task_error
+    );
     return 0;
 }
