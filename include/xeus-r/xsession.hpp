@@ -34,6 +34,9 @@ namespace xeus_r
         bool is_session_thread() const noexcept;
         bool is_kernel_thread() const;
 
+        void defer_kernel(std::function<void()> task);
+        void drain_kernel();
+
         template <class F>
         void post(F&& f)
         {
@@ -256,6 +259,8 @@ namespace xeus_r
         bool m_kernel_waiting = false;
 
         bool m_kernel_invocation_active = false;
+
+        std::queue<std::function<void()>> m_deferred_kernel_tasks;
     };
 }
 
