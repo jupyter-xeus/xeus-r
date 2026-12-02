@@ -95,6 +95,8 @@ int main(int argc, char* argv[])
     std::unique_ptr<xeus::xcontext> context = xeus::make_zmq_context();
 
     xeus_r::session session;
+    session.bind_kernel_thread();
+    
     auto interpreter = std::make_unique<xeus_r::interpreter>(
         argc, argv, session
     );
