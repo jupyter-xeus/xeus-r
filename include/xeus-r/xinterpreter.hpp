@@ -41,6 +41,11 @@ namespace xeus_r
         void write_console(std::string output, int otype);
         std::string read_console(const std::string& prompt);
 
+        session& get_session() noexcept
+        {
+            return m_session;
+        }
+
     protected:
 
         void configure_impl() override;
