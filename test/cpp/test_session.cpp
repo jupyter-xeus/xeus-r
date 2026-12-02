@@ -206,6 +206,160 @@ namespace
             "Owner thread invoke() accepted after stop()"
         );
     }
+
+    void test_bidirectional_dispatch()
+    {
+        xeus_r::session session;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            check(
+                session.is_kernel_thread(),
+                "Kernel thread binding failed"
+            );
+
+            auto result = session.invoke([&]() {
+                check(
+                    session.is_session_thread(),
+                    "Expected session thread"
+                );
+
+                return session.invoke_kernel([&]() {
+                    check(
+                        session.is_kernel_thread(),
+                        "Expected kernel thread"
+                    );
+
+                    return 42;
+                });
+            });
+
+            check(result == 42, "Reverse dispatch failed");
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_kernel_callback_order()
+    {
+        xeus_r::session session;
+        std::vector<int> values;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            session.invoke([&]() {
+                for (int i = 0; i < 1000; ++i)
+                {
+                    session.post_kernel([&, i]() {
+                        check(
+                            session.is_kernel_thread(),
+                            "Expected kernel thread"
+                        );
+
+                        values.push_back(i);
+                    });
+                }
+            });
+
+            check(values.size() == 1000, "Missing callbacks");
+
+            for (int i = 0; i < 1000; ++i)
+            {
+                check(values[i] == i, "Incorrect callback order");
+            }
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_kernel_exception()
+    {
+        xeus_r::session session;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            auto result = session.invoke([&]() {
+                try
+                {
+                    session.invoke_kernel([]() {
+                        throw std::runtime_error("Kernel error");
+                    });
+                }
+                catch (const std::runtime_error& e)
+                {
+                    return std::string(e.what());
+                }
+
+                return std::string("No exception");
+            });
+
+            check(
+                result == "Kernel error",
+                "Kernel exception was not propagated"
+            );
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
+
+    void test_kernel_async_exception()
+    {
+        xeus_r::session session;
+
+        std::thread kernel([&]() {
+            session.bind_kernel_thread();
+
+            bool caught = false;
+            bool completed = false;
+
+            try
+            {
+                session.invoke([&]() {
+                    session.post_kernel([]() {
+                        throw std::runtime_error("Async kernel error");
+                    });
+
+                    // Must still be serviced despite the earlier exception.
+                    session.invoke_kernel([&]() {
+                        completed = true;
+                    });
+                });
+            }
+            catch (const std::runtime_error& e)
+            {
+                caught = std::string(e.what()) == "Async kernel error";
+            }
+
+            check(caught, "Async exception was not propagated");
+            check(completed, "Reverse dispatch stopped prematurely");
+
+            // Verify that the session remains usable.
+            auto result = session.invoke([&]() {
+                return session.invoke_kernel([]() {
+                    return 42;
+                });
+            });
+
+            check(result == 42, "Session did not recover");
+
+            session.stop();
+        });
+
+        session.run();
+        kernel.join();
+    }
 }
 
 int main()
@@ -218,6 +372,18 @@ int main()
 
     test_shutdown();
     std::cout << "test_shutdown: passed" << std::endl;
+
+    test_bidirectional_dispatch();
+    std::cout << "test_bidirectional_dispatch: passed" << std::endl;
+
+    test_kernel_callback_order();
+    std::cout << "test_kernel_callback_order: passed" << std::endl;
+
+    test_kernel_exception();
+    std::cout << "test_kernel_exception: passed" << std::endl;
+
+    test_kernel_async_exception();
+    std::cout << "test_kernel_async_exception: passed" << std::endl;
 
     return 0;
 }
