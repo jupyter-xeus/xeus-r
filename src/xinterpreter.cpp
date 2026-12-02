@@ -60,13 +60,12 @@ interpreter* get_interpreter() {
     return p_interpreter;
 }
 
-void WriteConsoleEx(const char *buf, int buflen, int otype) {
-    std::string output(buf, buflen);
-    if (otype == 1) {
-        p_interpreter->publish_stream("stderr", output);
-    } else {
-        p_interpreter->publish_stream("stdout", output);
-    }
+void WriteConsoleEx(const char* buf, int buflen, int otype)
+{
+    p_interpreter->write_console(
+        std::string(buf, buflen),
+        otype
+    );
 }
 
 void capture_WriteConsoleEx(const char *buf, int buflen, int otype) {
@@ -78,14 +77,35 @@ void capture_WriteConsoleEx(const char *buf, int buflen, int otype) {
     }
 }
 
-int ReadConsole(const char *prompt, unsigned char *buffer, int length, int /*addtohistory*/) {
-    std::string res = xeus::blocking_input_request(prompt, false);
-    
-    std::size_t size = std::min(res.size(), std::size_t(length));
-    std::copy(res.c_str(), res.c_str() + size , buffer);
-    buffer[size] = '\n';
+int ReadConsole(
+    const char* prompt,
+    unsigned char* buffer,
+    int length,
+    int /*addtohistory*/
+)
+{
+    if (length < 2)
+    {
+        if (length == 1)
+        {
+            buffer[0] = '\0';
+        }
 
-    // TODO: return 0 when xeus::blocking_input_request fails
+        return 0;
+    }
+
+    std::string response = p_interpreter->read_console(prompt);
+
+    std::size_t size = std::min(
+        response.size(),
+        static_cast<std::size_t>(length - 2)
+    );
+
+    std::copy_n(response.data(), size, buffer);
+
+    buffer[size] = '\n';
+    buffer[size + 1] = '\0';
+
     return 1;
 }
 
@@ -119,6 +139,24 @@ interpreter::interpreter(int argc, char* argv[], session& session)
     p_interpreter = this;
 }
 
+void interpreter::write_console(std::string output, int otype)
+{
+    m_session.post_kernel(
+        [this, output = std::move(output), otype]() {
+            publish_stream(
+                otype == 1 ? "stderr" : "stdout",
+                output
+            );
+        }
+    );
+}
+
+std::string interpreter::read_console(const std::string& prompt)
+{
+    return m_session.invoke_kernel([prompt]() {
+        return xeus::blocking_input_request(prompt, false);
+    });
+}
 
 void interpreter::execute_request_impl(
     send_reply_callback cb,
