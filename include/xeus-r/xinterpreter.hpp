@@ -24,7 +24,6 @@
 #include "xeus/xinterpreter.hpp"
 
 #include "xsession.hpp"
-#include "xeus-r/xr_safe.hpp"
 
 namespace nl = nlohmann;
 
@@ -80,15 +79,8 @@ namespace xeus_r
         session& m_session;
 
         template <class F>
-        auto invoke_r(F&& f) -> std::invoke_result_t<F>
-        {
-            return m_session.invoke(
-                [&f]() {
-                    return r::safe_execute(std::forward<F>(f));
-                }
-            );
-        }
-
+        auto invoke_r(F&& f) -> std::invoke_result_t<F>;
+        
         bool m_r_shutdown = false;
 
     };
