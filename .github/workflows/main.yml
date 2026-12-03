@@ -11,7 +11,43 @@ on:
     - cron: '0 2 * * *' # run at 2 AM UTC
 
 jobs:
+  ci-filter:
+    runs-on: ubuntu-latest
+
+    outputs:
+      windows: ${{ steps.filter.outputs.windows }}
+      unix: ${{ steps.filter.outputs.unix }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Determine CI targets
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          message="$(git log -1 --format=%B)"
+
+          windows=true
+          unix=true
+
+          if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "push" ]]; then
+            if [[ "$message" == *"[ci windows]"* ]]; then
+              unix=false
+            elif [[ "$message" == *"[ci unix]"* ]]; then
+              windows=false
+            fi
+          fi
+
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+          echo "unix=$unix" >> "$GITHUB_OUTPUT"
+
   unix:
+    needs: ci-filter
+    if: needs.ci-filter.outputs.unix == 'true'
 
     runs-on: ${{ matrix.os }}
 
@@ -51,6 +87,8 @@ jobs:
         run: pytest test/ --reruns 5
 
   win:
+    needs: ci-filter
+    if: needs.ci-filter.outputs.windows == 'true'
 
     runs-on: windows-2022
 
