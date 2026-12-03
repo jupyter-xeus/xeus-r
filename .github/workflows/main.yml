@@ -140,4 +140,4 @@ jobs:
         run: micromamba run -n xeus-r ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Python integration tests
-        run: micromamba run -n xeus-r pytest -sv test/test_xr_kernel.py
+        run: micromamba run -n xeus-r pytest -svx --tb=long test/test_xr_kernel.py
