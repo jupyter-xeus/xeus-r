@@ -176,7 +176,7 @@ void run_kernel(
     }
 }
 
-int main(int argc, char* argv[])
+int main(int argc, char* argv[]) try
 {
     if (xeus::should_print_version(argc, argv))
     {
@@ -252,4 +252,10 @@ int main(int argc, char* argv[])
     return 0;    
 
 
+} catch (const std::exception& e) {
+    std::cerr << "xr: " << e.what() << std::endl;
+    return EXIT_FAILURE;
+} catch (...) {
+    std::cerr << "xr: unknown exception" << std::endl;
+    return EXIT_FAILURE;
 }
