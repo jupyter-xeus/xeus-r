@@ -50,6 +50,97 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.assertIn("<html>", data["text/html"])
         self.assertIn("<h1>hello</h1>", data["text/html"])
 
+    def execute_comm_helper(self, code):
+        self.flush_channels()
+
+        msg_id = self.kc.execute(code)
+        messages = []
+
+        while True:
+            msg = self.kc.get_iopub_msg(timeout=30)
+
+            if msg["parent_header"].get("msg_id") != msg_id:
+                continue
+
+            messages.append(msg)
+
+            if (
+                msg["msg_type"] == "status"
+                and msg["content"]["execution_state"] == "idle"
+            ):
+                break
+
+        while True:
+            reply = self.kc.get_shell_msg(timeout=30)
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        return reply, messages
+
+    def test_comm_gc(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+            comm <- cm$new_comm("xeusr_gc_test")
+            comm_id <- comm$id
+            comm$open()
+
+            stopifnot(
+                comm_id %in% names(cm$get_comm_info())
+            )
+
+            rm(comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        # A separate request ensures that the server has
+        # crossed the deferred destruction boundary.
+        reply, _ = self.execute_comm_helper(code="""
+            stopifnot(
+                !comm_id %in% names(cm$get_comm_info())
+            )
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+    def test_comm_gc_stress(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+
+            comm_ids <- vapply(seq_len(100), function(i) {
+                comm <- cm$new_comm("xeusr_gc_stress")
+                comm$open()
+                comm$id
+            }, character(1))
+
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        reply, _ = self.execute_comm_helper(code="""
+            stopifnot(
+                !any(comm_ids %in% names(cm$get_comm_info()))
+            )
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+
 
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
