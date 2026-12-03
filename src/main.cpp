@@ -7,7 +7,9 @@
 ****************************************************************************/
 
 
-
+#include <exception>
+#include <memory>
+#include <thread>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -64,6 +66,101 @@ std::unique_ptr<xeus::xlogger> make_file_logger(xeus::xlogger::level log_level) 
     return xeus::make_file_logger(log_level, logfile);
 }
 
+void run_kernel(
+    xeus_r::session& session,
+    std::unique_ptr<xeus_r::interpreter> interpreter,
+    const std::string& connection_filename
+)
+{
+    session.bind_kernel_thread();
+
+    auto context = xeus::make_zmq_context();
+
+    auto* r_interpreter = interpreter.get();
+
+    auto start = [&](xeus::xkernel& kernel) {
+        std::exception_ptr error;
+
+        try {
+            kernel.start();
+        } catch (...) {
+            error = std::current_exception();
+        }
+
+        try {
+            r_interpreter->shutdown_r();
+        } catch (...) {
+            if (!error) {
+                error = std::current_exception();
+            }
+        }
+
+        try {
+            session.drain_kernel();
+        } catch (...) {
+            if (!error) {
+                error = std::current_exception();
+            }
+        }
+
+        if (error) {
+            std::rethrow_exception(error);
+        }
+    };
+
+    if (!connection_filename.empty())
+    {
+        auto config =
+            xeus::load_configuration(connection_filename);
+
+        auto hist =
+            xeus::make_in_memory_history_manager();
+
+        auto logger = xeus::make_console_logger(
+            xeus::xlogger::full,
+            make_file_logger(xeus::xlogger::full)
+        );
+
+        std::clog << "Instantiating kernel" << std::endl;
+
+        xeus::xkernel kernel(
+            config,
+            xeus::get_user_name(),
+            std::move(context),
+            std::move(interpreter),
+            xeus::make_xserver_default,
+            std::move(hist),
+            std::move(logger)
+        );
+
+        std::cout <<
+            "Starting xr kernel...\n\n"
+            "If you want to connect to this kernel "
+            "from another client, you can use the "
+            + connection_filename + " file."
+            << std::endl;
+
+        start(kernel);
+    }
+    else
+    {
+        xeus::xkernel kernel(
+            xeus::get_user_name(),
+            std::move(context),
+            std::move(interpreter),
+            xeus::make_xserver_default
+        );
+
+        const auto& config = kernel.get_config();
+
+        std::cout
+            << xeus::get_start_message(config)
+            << std::endl;
+
+        start(kernel);
+    }
+}
+
 int main(int argc, char* argv[])
 {
     if (xeus::should_print_version(argc, argv))
@@ -92,55 +189,52 @@ int main(int argc, char* argv[])
 #endif
     signal(SIGINT, stop_handler);
 
-    std::unique_ptr<xeus::xcontext> context = xeus::make_zmq_context();
-
     xeus_r::session session;
-    session.bind_kernel_thread();
-    
+
     auto interpreter = std::make_unique<xeus_r::interpreter>(
         argc, argv, session
     );
 
-    auto hist = xeus::make_in_memory_history_manager();
+    std::string connection_filename =
+        xeus::extract_filename(argc, argv);
 
-    auto logger = xeus::make_console_logger(xeus::xlogger::full, make_file_logger(xeus::xlogger::full));
+    #ifdef __EMSCRIPTEN__
 
-    std::string connection_filename = xeus::extract_filename(argc, argv);
+    run_kernel(
+        session,
+        std::move(interpreter),
+        connection_filename
+    );
 
-    if (!connection_filename.empty())
-    {
-        xeus::xconfiguration config = xeus::load_configuration(connection_filename);
+    #else
 
-        std::clog << "Instantiating kernel" << std::endl;
-        xeus::xkernel kernel(config,
-                             xeus::get_user_name(),
-                             std::move(context),
-                             std::move(interpreter),
-                             xeus::make_xserver_default,
-                             std::move(hist), 
-                             std::move(logger));
+    std::exception_ptr kernel_error;
 
-        std::cout <<
-            "Starting xr kernel...\n\n"
-            "If you want to connect to this kernel from an other client, you can use"
-            " the " + connection_filename + " file."
-            << std::endl;
+    std::thread kernel_thread([&]() {
+        try {
+            run_kernel(
+                session,
+                std::move(interpreter),
+                connection_filename
+            );
+        } catch (...) {
+            kernel_error = std::current_exception();
+        }
 
-        kernel.start();
-    }
-    else
-    {
-        xeus::xkernel kernel(xeus::get_user_name(),
-                             std::move(context),
-                             std::move(interpreter),
-                             xeus::make_xserver_default);
+        session.stop();
+    });
 
-        std::cout << "Getting config" << std::endl;
-        const auto& config = kernel.get_config();
-        std::cout << xeus::get_start_message(config) << std::endl;
+    session.run();
 
-        kernel.start();
+    kernel_thread.join();
+
+    if (kernel_error) {
+        std::rethrow_exception(kernel_error);
     }
 
-    return 0;
+    #endif
+
+    return 0;    
+
+
 }
