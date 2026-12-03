@@ -5,6 +5,7 @@
 
 #define R_NO_REMAP
 
+#include <R.h>
 #include <Rembedded.h>
 #include <Rinternals.h>
 #include <R_ext/Rdynload.h>
