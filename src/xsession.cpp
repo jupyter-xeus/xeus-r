@@ -104,18 +104,11 @@ namespace xeus_r
 
     void session::defer_kernel(std::function<void()> task)
     {
-        if (is_kernel_thread()) {
-            task();
-            return;
-        }
+        std::lock_guard<std::mutex> lock(m_mutex);
 
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-
-            m_deferred_kernel_tasks.emplace(std::move(task));
-        }
+        m_deferred_kernel_tasks.emplace(std::move(task));
     }
-
+    
     void session::drain_kernel()
     {
         if (!is_kernel_thread()) {
