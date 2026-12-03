@@ -843,7 +843,39 @@ int main()
         status = 1;
     }
 
+    static bool exit_finalizer_called = false;
+
+    SEXP xp = PROTECT(
+        R_MakeExternalPtr(nullptr, R_NilValue, R_NilValue)
+    );
+
+    R_RegisterCFinalizerEx(
+        xp,
+        [](SEXP) {
+            exit_finalizer_called = true;
+        },
+        TRUE
+    );
+
+    // Keep the external pointer reachable until shutdown.
+    Rf_defineVar(
+        Rf_install("xeusr_exit_finalizer_test"),
+        xp,
+        R_GlobalEnv
+    );
+
+    UNPROTECT(1);
+
     Rf_endEmbeddedR(0);
+
+    if (!exit_finalizer_called) {
+        std::cerr << "R exit finalizer was not called\n";
+        status = 1;
+    } else {
+        std::cout << "R exit finalizer was called\n";
+    }
+
+    return status;
 
     return status;
 }
