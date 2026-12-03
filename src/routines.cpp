@@ -520,7 +520,11 @@ SEXP CommManager__register_target(SEXP name_) {
     ) {
 
         if (unregistered_targets.count(name)) {
-            comm.close(
+            // Work around the uninitialized m_moved_from member in xeus 6.2.0.
+            // until https://github.com/jupyter-xeus/xeus/pull/469
+            xeus::xcomm rejected_comm(std::move(comm));
+
+            rejected_comm.close(
                 nl::json::object(),
                 nl::json::object(),
                 {}
