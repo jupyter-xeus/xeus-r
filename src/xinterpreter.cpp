@@ -609,8 +609,6 @@ nl::json interpreter::shutdown_request_impl(
     bool /*restart*/
 )
 {
-    shutdown_r();
-
     return xeus::create_shutdown_reply(false);
 }
 nl::json interpreter::interrupt_request_impl()

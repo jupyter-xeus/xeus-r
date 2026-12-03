@@ -54,26 +54,25 @@ namespace xeus_r
             m_cv.notify_one();
         }
 
-        template <class F>
+        template<class F>
         auto invoke(F&& f) -> std::invoke_result_t<F>
         {
             using result_type = std::invoke_result_t<F>;
 
-            if (is_session_thread())
-            {
+            // Already on the R session thread.
+            if (is_session_thread()) {
                 check_running();
                 return std::forward<F>(f)();
             }
 
-            auto task =
-                std::make_shared<std::packaged_task<result_type()>>(
-                    std::forward<F>(f)
-                );
+            auto task = std::make_shared<
+                std::packaged_task<result_type()>
+            >(std::forward<F>(f));
 
             auto future = task->get_future();
 
-            if (!is_kernel_thread())
-            {
+            // Ordinary producer thread.
+            if (!is_kernel_thread()) {
                 post([task]() {
                     (*task)();
                 });
@@ -81,16 +80,17 @@ namespace xeus_r
                 return future.get();
             }
 
+            // Kernel thread: dispatch to R and allow reverse callbacks.
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
 
-                if (m_stopping)
-                {
-                    throw std::runtime_error("Session is stopping");
+                if (m_stopping) {
+                    throw std::runtime_error(
+                        "Session is stopping"
+                    );
                 }
 
-                if (m_kernel_waiting)
-                {
+                if (m_kernel_waiting) {
                     throw std::runtime_error(
                         "Nested kernel invocation is not supported"
                     );
@@ -111,35 +111,23 @@ namespace xeus_r
 
                     m_kernel_cv.notify_one();
                 });
+
                 m_kernel_waiting = true;
             }
 
             m_cv.notify_one();
 
-            std::exception_ptr error;
-
             try {
                 wait_for_result(future);
             } catch (...) {
-                error = std::current_exception();
+                finish_kernel_wait();
+                throw;
             }
 
             finish_kernel_wait();
 
-            try {
-                drain_kernel();
-            } catch (...) {
-                if (!error) {
-                    error = std::current_exception();
-                }
-            }
-
-            if (error) {
-                std::rethrow_exception(error);
-            }
-
             return future.get();
-        }
+}
 
         template <class F>
         void post_kernel(F&& f)
