@@ -16,17 +16,33 @@
 using emval = emscripten::val;
 
 
-namespace xeus_r
+namespace xeus_r {
+
+class wasm_session_owner
 {
-    class XEUS_R_API wasm_interpreter : public interpreter
+protected:
+    wasm_session_owner()
     {
-    public:
+        m_wasm_session.bind_kernel_thread();
+    }
 
-        wasm_interpreter();
-        virtual ~wasm_interpreter() = default;
+    session m_wasm_session;
+};
 
-        emval m_download_file_function;
-    };
+class XEUS_R_API wasm_interpreter : private wasm_session_owner, public interpreter
+{
+public:
+
+    wasm_interpreter();
+    virtual ~wasm_interpreter() = default;
+
+    emval m_download_file_function;
+
+protected:
+    nl::json shutdown_request_impl(bool restart) override;
+
+};
+
 }
 
 #endif
