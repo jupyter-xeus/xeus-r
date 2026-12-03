@@ -26,7 +26,7 @@ CommManagerClass <- R6::R6Class("CommManagerClass",
 
     #' @param target_name name of the comm target
     unregister_comm_target = function(target_name) {
-        rm(list = target_name, private$env_targets)
+        rm(list = target_name, envir = private$env_targets)
         invisible(hera_dot_call("CommManager__unregister_target", target_name))
     },
 
