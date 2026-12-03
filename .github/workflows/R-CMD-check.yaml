@@ -10,7 +10,39 @@ name: R-CMD-check.yaml
 permissions: read-all
 
 jobs:
+  ci-filter:
+    runs-on: ubuntu-latest
+
+    outputs:
+      r: ${{ steps.filter.outputs.r }}
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Determine CI targets
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          message="$(git log -1 --format=%B)"
+
+          r=true
+
+          if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "push" ]]; then
+            if [[ "$message" == *"[ci skip-r]"* ]]; then
+              r=false
+            fi
+          fi
+
+          echo "r=$r" >> "$GITHUB_OUTPUT"
+
   R-CMD-check:
+    needs: ci-filter
+    if: needs.ci-filter.outputs.r == 'true'
+
     runs-on: ${{ matrix.config.os }}
 
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
@@ -31,7 +63,7 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-        
+
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
