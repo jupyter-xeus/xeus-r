@@ -88,6 +88,13 @@ if(NOT EMSCRIPTEN)
 
     target_compile_features(test_r_safe PRIVATE cxx_std_17)
 
+    # MSVC compilers don't support C99 _Complex type
+    if(MSVC)
+        target_compile_definitions(test_r_safe PRIVATE
+            R_LEGACY_RCOMPLEX
+        )
+    endif()
+
     add_test(NAME r_safe COMMAND test_r_safe)
 
     set_tests_properties(r_safe PROPERTIES
