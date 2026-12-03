@@ -741,6 +741,42 @@ void test_deferred_kernel_task_error()
     kernel.join();
 }
 
+void test_bidirectional_dispatch_stress()
+{
+    xeus_r::session session;
+
+    constexpr int n_requests = 10;
+    constexpr int n_callbacks = 1000;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        for (int request = 0; request < n_requests; ++request)
+        {
+            session.invoke([&]() {
+                for (int i = 0; i < n_callbacks; ++i)
+                {
+                    auto result = session.invoke_kernel([&, i]() {
+                        check(
+                            session.is_kernel_thread(),
+                            "Expected kernel thread"
+                        );
+
+                        return i;
+                    });
+
+                    check(result == i, "Invalid reverse dispatch result");
+                }
+            });
+        }
+
+        session.stop();
+    });
+
+    session.run();
+    kernel.join();
+}
+
 }
 
 template <class F>
@@ -757,6 +793,11 @@ int main()
     run_test("test_concurrent_producers", test_concurrent_producers);
     run_test("test_shutdown", test_shutdown);
     run_test("test_bidirectional_dispatch", test_bidirectional_dispatch);
+    run_test(
+        "test_bidirectional_dispatch_stress",
+        test_bidirectional_dispatch_stress
+    );
+    
     run_test("test_kernel_callback_order", test_kernel_callback_order);
     run_test("test_kernel_exception", test_kernel_exception);
     run_test("test_kernel_async_exception", test_kernel_async_exception);
@@ -765,6 +806,7 @@ int main()
     run_test("test_kernel_shutdown", test_kernel_shutdown);
     run_test("test_single_threaded_dispatch", test_single_threaded_dispatch);
     run_test("test_deferred_kernel_dispatch", test_deferred_kernel_dispatch);
+
     run_test("test_deferred_kernel_single_threaded", test_deferred_kernel_single_threaded);
 
     run_test(
