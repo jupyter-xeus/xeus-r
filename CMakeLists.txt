@@ -162,6 +162,7 @@ endif()
 
 set(XEUS_R_MAIN_SRC
     src/main.cpp
+    src/xserver.cpp
 )
 
 # Targets and link - Macros
