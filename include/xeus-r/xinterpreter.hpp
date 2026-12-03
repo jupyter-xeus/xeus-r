@@ -10,13 +10,15 @@
 #ifndef XEUS_R_INTERPRETER_HPP
 #define XEUS_R_INTERPRETER_HPP
 
+#include <string>
+#include <memory>
+#include <sstream>
+#include <type_traits>
+
 #ifdef __GNUC__
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wattributes"
 #endif
-
-#include <string>
-#include <memory>
 
 #include "nlohmann/json.hpp"
 
