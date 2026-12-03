@@ -1,5 +1,12 @@
 find_package(Threads REQUIRED)
 
+execute_process(
+    COMMAND R RHOME
+    OUTPUT_VARIABLE R_TEST_HOME
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY
+)
+
 add_executable(test_session
     test_session.cpp
 )
@@ -27,4 +34,7 @@ target_compile_features(test_r_safe PRIVATE cxx_std_17)
 
 add_test(NAME r_safe COMMAND test_r_safe)
 
-set_tests_properties(r_safe PROPERTIES TIMEOUT 30)
+set_tests_properties(r_safe PROPERTIES
+    TIMEOUT 30
+    ENVIRONMENT "R_HOME=${R_TEST_HOME}"
+)
