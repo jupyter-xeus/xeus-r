@@ -6,6 +6,7 @@ on:
   push:
     branches:
     - main
+    - 'dev/**'
 
   schedule:
     - cron: '0 2 * * *' # run at 2 AM UTC
