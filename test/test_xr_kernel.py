@@ -59,6 +59,8 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         while True:
             msg = self.kc.get_iopub_msg(timeout=30)
 
+            print(msg["msg_type"], msg["content"], flush=True)
+
             if msg["parent_header"].get("msg_id") != msg_id:
                 continue
 
@@ -208,6 +210,95 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             stopifnot(20 + 22 == 42)
         """)
 
+    def test_comm_close_from_r(self):
+        reply, messages = self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+            comm <- cm$new_comm("xeusr_close_test")
+            comm_id <- comm$id
+
+            comm$open()
+            comm$close()
+        """)
+
+        comm_messages = [
+            msg for msg in messages
+            if msg["msg_type"] in ("comm_open", "comm_close")
+        ]
+
+        self.assertEqual(
+            [msg["msg_type"] for msg in comm_messages],
+            ["comm_open", "comm_close"],
+        )
+
+        self.assertEqual(
+            comm_messages[0]["content"]["comm_id"],
+            comm_messages[1]["content"]["comm_id"],
+        )
+
+        self.execute_comm_helper(code="""
+            rm(comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code="""
+            stopifnot(!comm_id %in% names(cm$get_comm_info()))
+            stopifnot(20 + 22 == 42)
+        """)
+
+    def test_comm_close_from_frontend(self):
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+        target_name = "xeusr_frontend_close_test"
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            close_called <- FALSE
+
+            close_handler <- function(msg) {{
+                close_called <<- TRUE
+            }}
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    active_comm <<- comm
+                    comm$on_close(close_handler)
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                "{comm_id}" %in% names(cm$get_comm_info())
+            )
+        """)
+
+        self.send_comm_message("comm_close", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(close_called)
+
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            rm(active_comm)
+            invisible(gc())
+            invisible(gc())
+
+            cm$unregister_comm_target("{target_name}")
+        """)
 
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
