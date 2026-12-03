@@ -46,6 +46,10 @@ void safe_execute_void(F&& f)
             } catch (...) {
                 ctx->exception = std::current_exception();
             }
+
+            if (ctx->exception) {
+                Rf_error("C++ exception during R evaluation");
+            }
         },
         &ctx
     );

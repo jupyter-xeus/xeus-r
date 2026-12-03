@@ -656,6 +656,43 @@ void test_registered_native_trampoline()
     #pragma GCC diagnostic pop
 #endif
 
+
+void test_cpp_exception_protection_stack()
+{
+    PROTECT_INDEX before;
+    PROTECT_INDEX after;
+
+    r::safe_execute([&]() {
+        PROTECT_WITH_INDEX(R_NilValue, &before);
+        UNPROTECT(1);
+    });
+
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() {
+            PROTECT(Rf_ScalarInteger(42));
+
+            throw std::runtime_error("Expected C++ error");
+        });
+    } catch (const std::runtime_error& e) {
+        caught = std::string(e.what()) == "Expected C++ error";
+    }
+
+    r::safe_execute([&]() {
+        PROTECT_WITH_INDEX(R_NilValue, &after);
+        UNPROTECT(1);
+    });
+
+    check(caught, "C++ exception was not propagated");
+
+    check(
+        before == after,
+        "Protection stack was not restored after C++ exception"
+    );
+}
+
+
 }
 
 int main()
@@ -795,6 +832,11 @@ int main()
             test_registered_native_trampoline
         );
 
+        run_test(
+            "test_cpp_exception_protection_stack",
+            test_cpp_exception_protection_stack
+        );
+    
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         status = 1;
