@@ -12,6 +12,7 @@ dependencies:
   - xeus-zmq>=4.0,<5.0
   - nlohmann_json
   - r-base >=4
+  - r-cpp11
   # Run dependencies
   - r-cli
   - r-evaluate

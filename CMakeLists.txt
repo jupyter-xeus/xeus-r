@@ -102,6 +102,10 @@ endif()
 find_package(R REQUIRED QUIET)
 message(STATUS "Found R: ${R_VERSION}")
 
+find_package(cpp11 REQUIRED QUIET)
+message(STATUS "Found cpp11: ${cpp11_VERSION}")
+message(VERBOSE "cpp11 headers: ${cpp11_INCLUDE_DIR}")
+
 # Install R package hera
 # ======================
 
@@ -273,7 +277,8 @@ macro(xeus_r_create_target target_name linkage output_name)
                                 $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
                                 $<INSTALL_INTERFACE:include>
                                 ${R_INCLUDE_DIR}
-                                )
+                                PRIVATE
+                                ${cpp11_INCLUDE_DIR})
 
     if (XEUS_R_USE_SHARED_XEUS)
         set(XEUS_R_XEUS_TARGET xeus)

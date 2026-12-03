@@ -15,6 +15,7 @@ dependencies:
   - libiconv
   - libflang
   - r-base
+  - r-cpp11
   # Run dependencies
   - r-rlang
   - r-evaluate
