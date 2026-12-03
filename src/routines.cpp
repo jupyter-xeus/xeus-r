@@ -1049,39 +1049,39 @@ void register_r_routines() {
     DllInfo *info = R_getEmbeddingDllInfo();
 
     static const R_CallMethodDef callMethods[]  = {
-        {"xeusr_kernel_info_request"       , (DL_FUNC) &routines::kernel_info_request     , 0},
-        {"xeusr_publish_stream"            , (DL_FUNC) &routines::publish_stream          , 2},
-        {"xeusr_display_data"              , (DL_FUNC) &routines::display_data            , 2},
-        {"xeusr_update_display_data"       , (DL_FUNC) &routines::update_display_data     , 2},
-        {"xeusr_clear_output"              , (DL_FUNC) &routines::clear_output            , 1},
-        {"xeusr_is_complete_request"       , (DL_FUNC) &routines::is_complete_request     , 1},
-        {"xeusr_log"                       , (DL_FUNC) &routines::xeusr_log               , 2},
+        {"xeusr_kernel_info_request"       , (DL_FUNC) r::safe_native_call<routines::kernel_info_request>     , 0},
+        {"xeusr_publish_stream"            , (DL_FUNC) r::safe_native_call<routines::publish_stream>          , 2},
+        {"xeusr_display_data"              , (DL_FUNC) r::safe_native_call<routines::display_data>            , 2},
+        {"xeusr_update_display_data"       , (DL_FUNC) r::safe_native_call<routines::update_display_data>     , 2},
+        {"xeusr_clear_output"              , (DL_FUNC) r::safe_native_call<routines::clear_output>            , 1},
+        {"xeusr_is_complete_request"       , (DL_FUNC) r::safe_native_call<routines::is_complete_request>     , 1},
+        {"xeusr_log"                       , (DL_FUNC) r::safe_native_call<routines::xeusr_log>               , 2},
         
         // CommManager
-        {"CommManager__register_target"    , (DL_FUNC) &routines::CommManager__register_target, 1},
-        {"CommManager__unregister_target"  , (DL_FUNC) &routines::CommManager__unregister_target, 1},
-        {"CommManager__new_comm"           , (DL_FUNC) &routines::CommManager__new_comm, 2},
-        {"CommManager__get_comm_info"      , (DL_FUNC) &routines::CommManager__get_comm_info, 1},
+        {"CommManager__register_target"    , (DL_FUNC) r::safe_native_call<routines::CommManager__register_target>, 1},
+        {"CommManager__unregister_target"  , (DL_FUNC) r::safe_native_call<routines::CommManager__unregister_target>, 1},
+        {"CommManager__new_comm"           , (DL_FUNC) r::safe_native_call<routines::CommManager__new_comm>, 2},
+        {"CommManager__get_comm_info"      , (DL_FUNC) r::safe_native_call<routines::CommManager__get_comm_info>, 1},
         
         // Comm
-        {"Comm__id"                        , (DL_FUNC) &routines::Comm__id, 1},
-        {"Comm__target_name"               , (DL_FUNC) &routines::Comm__target_name, 1},
-        {"Comm__open"                      , (DL_FUNC) &routines::Comm__open, 4},
-        {"Comm__close"                     , (DL_FUNC) &routines::Comm__close, 4},
-        {"Comm__send"                      , (DL_FUNC) &routines::Comm__send, 4},
-        {"Comm__on_close"                  , (DL_FUNC) &routines::Comm__on_close, 2},
-        {"Comm__on_message"                , (DL_FUNC) &routines::Comm__on_message, 2},
+        {"Comm__id"                        , (DL_FUNC) r::safe_native_call<routines::Comm__id>, 1},
+        {"Comm__target_name"               , (DL_FUNC) r::safe_native_call<routines::Comm__target_name>, 1},
+        {"Comm__open"                      , (DL_FUNC) r::safe_native_call<routines::Comm__open>, 4},
+        {"Comm__close"                     , (DL_FUNC) r::safe_native_call<routines::Comm__close>, 4},
+        {"Comm__send"                      , (DL_FUNC) r::safe_native_call<routines::Comm__send>, 4},
+        {"Comm__on_close"                  , (DL_FUNC) r::safe_native_call<routines::Comm__on_close>, 2},
+        {"Comm__on_message"                , (DL_FUNC) r::safe_native_call<routines::Comm__on_message>, 2},
 
         // Message aka xeus::xmessage
-        {"Message__get_content"            , (DL_FUNC) &routines::Message__get_content, 1},
-        {"Message__get_header"             , (DL_FUNC) &routines::Message__get_header, 1},
-        {"Message__get_parent_header"      , (DL_FUNC) &routines::Message__get_parent_header, 1},
-        {"Message__get_metadata"           , (DL_FUNC) &routines::Message__get_metadata, 1},
-        {"Message__get_buffers"            , (DL_FUNC) &routines::Message__get_buffers, 1},
+        {"Message__get_content"            , (DL_FUNC) r::safe_native_call<routines::Message__get_content>, 1},
+        {"Message__get_header"             , (DL_FUNC) r::safe_native_call<routines::Message__get_header>, 1},
+        {"Message__get_parent_header"      , (DL_FUNC) r::safe_native_call<routines::Message__get_parent_header>, 1},
+        {"Message__get_metadata"           , (DL_FUNC) r::safe_native_call<routines::Message__get_metadata>, 1},
+        {"Message__get_buffers"            , (DL_FUNC) r::safe_native_call<routines::Message__get_buffers>, 1},
 
         // lite methods / polyfills
         #ifdef EMSCRIPTEN
-        {"xeus_download_file"                , (DL_FUNC) &routines::xeus_download_file, 8},
+        {"xeus_download_file"                , (DL_FUNC) r::safe_native_call<routines::xeus_download_file>, 8},
         #endif
 
         {NULL, NULL, 0}
