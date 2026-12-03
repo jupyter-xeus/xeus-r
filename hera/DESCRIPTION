@@ -23,7 +23,6 @@ Imports:
     repr,
     rlang,
     tools,
-    utils, 
-    httpuv
+    utils
 URL: https://github.com/jupyter-xeus/xeus-r
 BugReports: https://github.com/jupyter-xeus/xeus-r/issues
