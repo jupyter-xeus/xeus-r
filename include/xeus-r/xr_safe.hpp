@@ -50,6 +50,8 @@ void safe_execute_void(F&& f)
             }
 
             if (ctx->exception) {
+                // Unwind the R context and restore the protection stack
+                // before propagating the original C++ exception.
                 Rf_error("C++ exception during R evaluation");
             }
         },
