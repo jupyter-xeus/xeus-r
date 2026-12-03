@@ -36,6 +36,7 @@
 #include "xeus-r/xinterpreter.hpp"
 #include "xeus-r/xeus_r_config.hpp"
 #include "xeus-r/xsession.hpp"
+#include "xeus-r/xserver.hpp"
 
 #if defined(__GNUC__) && !defined(XEUS_R_EMSCRIPTEN_WASM_BUILD)
 void handler(int sig)
@@ -73,6 +74,20 @@ void run_kernel(
 )
 {
     session.bind_kernel_thread();
+
+    auto make_server = [&session](
+        xeus::xcontext& context,
+        const xeus::xconfiguration& config,
+        nl::json::error_handler_t eh
+    ) -> std::unique_ptr<xeus::xserver>
+    {
+        return std::make_unique<xeus_r::server>(
+            context,
+            config,
+            eh,
+            session
+        );
+    };
 
     auto context = xeus::make_zmq_context();
 
@@ -128,7 +143,7 @@ void run_kernel(
             xeus::get_user_name(),
             std::move(context),
             std::move(interpreter),
-            xeus::make_xserver_default,
+            make_server,
             std::move(hist),
             std::move(logger)
         );
@@ -148,7 +163,7 @@ void run_kernel(
             xeus::get_user_name(),
             std::move(context),
             std::move(interpreter),
-            xeus::make_xserver_default
+            make_server
         );
 
         const auto& config = kernel.get_config();
