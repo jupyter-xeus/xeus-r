@@ -84,6 +84,16 @@ class KernelTests(jupyter_kernel_test.KernelTests):
 
         return reply, messages
 
+    def send_comm_message(self, msg_type, content):
+        msg = self.kc.session.msg(
+            msg_type,
+            content=content,
+        )
+
+        self.kc.shell_channel.send(msg)
+
+        return msg["header"]["msg_id"]
+
     def test_comm_gc(self):
         self.flush_channels()
 
@@ -140,6 +150,63 @@ class KernelTests(jupyter_kernel_test.KernelTests):
 
         self.assertEqual(reply["content"]["status"], "ok")
 
+    def test_comm_gc_in_callback(self):
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+        target_name = "xeusr_gc_callback_test"
+
+        self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+            callback_called <- FALSE
+
+            gc_message_handler <- function(msg) {
+                callback_called <<- TRUE
+
+                rm("active_comm", envir = .GlobalEnv)
+                invisible(gc())
+                invisible(gc())
+            }
+
+            cm$register_comm_target(
+                "xeusr_gc_callback_test",
+                function(comm, request) {
+                    active_comm <<- comm
+                    comm$on_message(gc_message_handler)
+                }
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                exists("active_comm", envir = .GlobalEnv),
+                "{comm_id}" %in% names(cm$get_comm_info())
+            )
+        """)
+
+        self.send_comm_message("comm_msg", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(callback_called)
+            stopifnot(!exists("active_comm", envir = .GlobalEnv))
+
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            cm$unregister_comm_target("{target_name}")
+
+            stopifnot(20 + 22 == 42)
+        """)
 
 
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
