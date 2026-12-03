@@ -7,7 +7,6 @@ target_include_directories(test_cpp11 PRIVATE
 
 target_link_libraries(test_cpp11 PRIVATE
     ${R_LIBRARY_BASE}
-    Threads::Threads
 )
 
 if(MSVC)
@@ -84,11 +83,15 @@ if(NOT EMSCRIPTEN)
     target_link_libraries(test_r_safe PRIVATE
         xeus-r
         ${R_LIBRARY_BASE}
+        Threads::Threads
     )
 
     target_compile_features(test_r_safe PRIVATE cxx_std_17)
 
     add_test(NAME r_safe COMMAND test_r_safe)
 
-    set_tests_properties(r_safe PROPERTIES TIMEOUT 30)
+    set_tests_properties(r_safe PROPERTIES
+        TIMEOUT 30
+        ENVIRONMENT "R_HOME=${R_HOME}"
+    )
 endif()
