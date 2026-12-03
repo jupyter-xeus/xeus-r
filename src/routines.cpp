@@ -583,9 +583,14 @@ SEXP CommManager__register_target(SEXP name_) {
             name = std::move(name),
             callback = std::move(callback)
         ]() {
-            interpreter->comm_manager().register_comm_target(
-                name, callback
-            );
+
+            auto& manager = interpreter->comm_manager();
+
+            // Keep the native target and its dispatcher stable.
+            // R resolves the current callback at invocation time.
+            if (!manager.target(name)) {
+                manager.register_comm_target(name, callback);
+            }
 
             unregistered_targets.erase(name);
         }
