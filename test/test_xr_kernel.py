@@ -760,6 +760,85 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             stopifnot(1L + 1L == 2L)
         """)
 
+    def test_comm_target_reregister_in_callback(self):
+        from uuid import uuid4
+
+        target_name = "xeusr_target_reregister_in_callback"
+        first_id = uuid4().hex
+        second_id = uuid4().hex
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            events <- character()
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    events <<- c(events, "first")
+                    first_comm <<- comm
+
+                    cm$register_comm_target(
+                        "{target_name}",
+                        function(comm, request) {{
+                            events <<- c(events, "second")
+                            second_comm <<- comm
+                        }}
+                    )
+
+                    events <<- c(events, "first_done")
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": first_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(events, c("first", "first_done"))
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": second_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                identical(
+                    events,
+                    c("first", "first_done", "second")
+                ),
+                all(
+                    c("{first_id}", "{second_id}") %in%
+                        names(cm$get_comm_info())
+                )
+            )
+
+            first_comm$close()
+            second_comm$close()
+
+            cm$unregister_comm_target("{target_name}")
+
+            rm(first_comm, second_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !any(
+                    c("{first_id}", "{second_id}") %in%
+                        names(cm$get_comm_info())
+                )
+            )
+        """)
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):
