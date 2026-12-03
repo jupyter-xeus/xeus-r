@@ -9,8 +9,10 @@
 #include <utility>
 
 #include <cstdio>
-#include <R_ext/Error.h>
+
+#include <R.h>
 #include <Rinternals.h>
+#include <R_ext/Error.h>
 
 namespace xeus_r {
 namespace r {
