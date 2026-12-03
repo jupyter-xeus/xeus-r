@@ -34,7 +34,7 @@ class XEUS_R_API wasm_interpreter : private wasm_session_owner, public interpret
 public:
 
     wasm_interpreter();
-    virtual ~wasm_interpreter() = default;
+    ~wasm_interpreter() override = default;
 
     emval m_download_file_function;
 
