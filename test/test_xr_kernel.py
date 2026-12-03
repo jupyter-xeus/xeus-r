@@ -718,6 +718,26 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             )
         """)
 
+    def test_native_exception_boundary(self):
+        self.execute_comm_helper(code="""
+            err <- tryCatch(
+                hera:::hera_dot_call(
+                    "xeusr_display_data",
+                    "invalid JSON",
+                    "{}"
+                ),
+                error = identity
+            )
+
+            stopifnot(inherits(err, "error"))
+            stopifnot(grepl("parse error", conditionMessage(err)))
+        """)
+
+        # Verify that subsequent requests still work.
+        self.execute_comm_helper(code="""
+            stopifnot(1L + 1L == 2L)
+        """)
+
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
     the site profile (Rprofile.site) first, then the user profile (.Rprofile),
