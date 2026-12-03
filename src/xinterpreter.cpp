@@ -37,7 +37,20 @@
 #include <cstddef>
 #include <cstdio>
 
+#include "xeus-r/xr_safe.hpp"
+
 namespace xeus_r {
+
+template <class F>
+auto interpreter::invoke_r(F&& f) -> std::invoke_result_t<F>
+{
+    return m_session.invoke(
+        [&f]() {
+            return r::safe_execute(std::forward<F>(f));
+        }
+    );
+}
+
 namespace {
 
 struct execution_result
