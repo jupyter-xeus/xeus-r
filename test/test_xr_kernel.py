@@ -300,6 +300,78 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             cm$unregister_comm_target("{target_name}")
         """)
 
+    def test_comm_handler_replacement(self):
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+        target_name = "xeusr_handler_replacement_test"
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            events <- character()
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    active_comm <<- comm
+
+                    comm$on_message(function(msg) {{
+                        events <<- c(events, "first")
+                    }})
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code="""
+            stopifnot(exists("active_comm"))
+        """)
+
+        self.send_comm_message("comm_msg", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code="""
+            stopifnot(identical(events, "first"))
+
+            active_comm$on_message(function(msg) {
+                events <<- c(events, "second")
+            })
+
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.send_comm_message("comm_msg", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                identical(events, c("first", "second"))
+            )
+
+            active_comm$close()
+            rm(active_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            cm$unregister_comm_target("{target_name}")
+        """)
+
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
     the site profile (Rprofile.site) first, then the user profile (.Rprofile),
