@@ -263,9 +263,18 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.assertEqual(reply["content"]["status"], "ok")
 
         reply, _ = self.execute_comm_helper(code="""
+            message("GC stress: before get_comm_info")
+
+            info <- cm$get_comm_info()
+
+            message("GC stress: after get_comm_info")
+            message("GC stress: number of comms = ", length(info))
+
             stopifnot(
-                !any(comm_ids %in% names(cm$get_comm_info()))
+                !any(comm_ids %in% names(info))
             )
+
+            message("GC stress: assertion passed")
         """)
 
         self.assertEqual(reply["content"]["status"], "ok")

@@ -26,6 +26,7 @@
 #include <memory>
 #include <vector>
 #include <unordered_set>
+#include <cstdio>
 
 namespace xeus_r {
 namespace routines {
@@ -415,7 +416,14 @@ public:
         auto* comm = m_comm.get();
 
         m_session.defer_kernel([comm]() {
+            std::fprintf(stderr, "[comm] deleting %p\n",
+                        static_cast<void*>(comm));
+            std::fflush(stderr);
+
             delete comm;
+
+            std::fprintf(stderr, "[comm] deleted\n");
+            std::fflush(stderr);
         });
 
         m_comm.release();
@@ -663,6 +671,9 @@ SEXP CommManager__new_comm(
 }
 
 SEXP CommManager__get_comm_info(SEXP target_name_) {
+    std::fprintf(stderr, "[comm_info] enter\n");
+    std::fflush(stderr);
+
     bool keep_all = Rf_isNull(target_name_);
 
     std::string target_name(
@@ -671,12 +682,18 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
 
     auto* interpreter = get_interpreter();
 
+    std::fprintf(stderr, "[comm_info] dispatch\n");
+    std::fflush(stderr);
+
     auto comms = interpreter->get_session().invoke_kernel(
         [
             interpreter,
             keep_all,
             target_name = std::move(target_name)
         ]() {
+            std::fprintf(stderr, "[comm_info] kernel enter\n");
+            std::fflush(stderr);
+
             std::vector<
                 std::pair<std::string, std::string>
             > result;
@@ -684,9 +701,23 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
             const auto& comms =
                 interpreter->comm_manager().comms();
 
+            std::fprintf(
+                stderr,
+                "[comm_info] registry size: %zu\n",
+                comms.size()
+            );
+            std::fflush(stderr);
+
             result.reserve(comms.size());
 
             for (const auto& entry : comms) {
+                std::fprintf(
+                    stderr,
+                    "[comm_info] inspecting %p\n",
+                    static_cast<void*>(entry.second)
+                );
+                std::fflush(stderr);
+
                 const auto& name =
                     entry.second->target().name();
 
@@ -695,9 +726,15 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
                 }
             }
 
+            std::fprintf(stderr, "[comm_info] kernel exit\n");
+            std::fflush(stderr);
+
             return result;
         }
     );
+
+    std::fprintf(stderr, "[comm_info] dispatch complete\n");
+    std::fflush(stderr);
 
     R_xlen_t size = static_cast<R_xlen_t>(comms.size());
 
@@ -738,6 +775,9 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
     Rf_namesgets(info, info_names);
 
     UNPROTECT(3);
+
+    std::fprintf(stderr, "[comm_info] exit\n");
+    std::fflush(stderr);
 
     return info;
 }
