@@ -649,8 +649,10 @@ SEXP CommManager__new_comm(
                 return nullptr;
             }
 
+            // Work around the uninitialized m_moved_from member in xeus 6.2.0.
+            // The move constructor explicitly initializes it.
             return std::make_unique<xeus::xcomm>(
-                target, xeus::new_xguid()
+                xeus::xcomm(target, xeus::new_xguid())
             );
         }
     );
