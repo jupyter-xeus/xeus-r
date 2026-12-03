@@ -459,3 +459,9 @@ if(EMSCRIPTEN)
             "$<TARGET_FILE_DIR:xr>/xr.wasm"
             DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif ()
+
+include(CTest)
+
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
+    add_subdirectory(test/cpp)
+endif()
