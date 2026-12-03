@@ -25,6 +25,7 @@
 #include <utility>
 #include <memory>
 #include <vector>
+#include <unordered_set>
 
 namespace xeus_r {
 namespace routines {
@@ -348,6 +349,15 @@ enum comm_handler_index {
     HANDLER_COUNT = 2
 };
 
+// Workaround for xeus target lifetime management:
+// xcomm holds a non-owning pointer to its xtarget.
+//
+// Keep unregistered targets alive until kernel teardown,
+// but prevent the creation of new comms against them.
+//
+// Accessed exclusively from the kernel thread.
+std::unordered_set<std::string> unregistered_targets;
+
 class comm_callback_state {
 public:
     void set_handlers(SEXP handlers) noexcept {
@@ -496,10 +506,19 @@ SEXP CommManager__register_target(SEXP name_) {
 
     auto* interpreter = get_interpreter();
 
-    auto callback = [interpreter](
+    auto callback = [interpreter, name](
         xeus::xcomm&& comm,
         xeus::xmessage request
     ) {
+
+        if (unregistered_targets.count(name)) {
+            comm.close(
+                nl::json::object(),
+                nl::json::object(),
+                {}
+            );
+            return;
+        }
         interpreter->get_session().invoke(
             [
                 comm = std::make_unique<xeus::xcomm>(
@@ -568,6 +587,8 @@ SEXP CommManager__register_target(SEXP name_) {
             interpreter->comm_manager().register_comm_target(
                 name, callback
             );
+
+            unregistered_targets.erase(name);
         }
     );
 
@@ -581,9 +602,11 @@ SEXP CommManager__unregister_target(SEXP name_) {
 
     interpreter->get_session().invoke_kernel(
         [interpreter, name = std::move(name)]() {
-            interpreter->comm_manager().unregister_comm_target(
-                name
-            );
+            // Do not destroy the native xtarget: surviving
+            // xcomm instances may still reference it.
+            if (interpreter->comm_manager().target(name)) {
+                unregistered_targets.insert(name);
+            }
         }
     );
 
@@ -605,6 +628,11 @@ SEXP CommManager__new_comm(
             interpreter,
             target_name = std::move(target_name)
         ]() -> std::unique_ptr<xeus::xcomm> {
+            // Reject logically unregistered targets.
+            if (unregistered_targets.count(target_name)) {
+                return nullptr;
+            }
+
             auto target = interpreter->comm_manager().target(
                 target_name
             );
