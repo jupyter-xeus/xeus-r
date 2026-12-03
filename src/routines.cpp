@@ -463,7 +463,7 @@ SEXP make_comm_external_ptr(
     R_RegisterCFinalizerEx(
         xp,
         comm_finalizer,
-        FALSE
+        TRUE
     );
 
     R_SetExternalPtrAddr(
@@ -557,7 +557,7 @@ SEXP CommManager__register_target(SEXP name_) {
 
                             R_ClearExternalPtr(xp);
                         },
-                        FALSE
+                        TRUE
                     );
 
                     SEXP r6_request = PROTECT(
@@ -927,7 +927,7 @@ public:
 
                             R_ClearExternalPtr(xp);
                         },
-                        FALSE
+                        TRUE
                     );
 
                     SEXP msg = PROTECT(

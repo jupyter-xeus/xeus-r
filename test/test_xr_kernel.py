@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import jupyter_kernel_test
 from queue import Empty
+from jupyter_client.manager import start_new_kernel
 
 class KernelTests(jupyter_kernel_test.KernelTests):
 
@@ -758,6 +759,64 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.execute_comm_helper(code="""
             stopifnot(1L + 1L == 2L)
         """)
+
+class KernelShutdownTests(unittest.TestCase):
+
+    def test_shutdown_with_live_comms(self):
+        km, kc = start_new_kernel(kernel_name="xr")
+
+        try:
+            process = km.provisioner.process
+
+            reply = kc.execute_interactive(
+                """
+                cm <- hera::CommManager
+
+                live_comms <- lapply(seq_len(100), function(i) {
+                    comm <- cm$new_comm("xeusr_shutdown_test")
+                    comm$open()
+                    comm
+                })
+
+                ids <- vapply(
+                    live_comms,
+                    function(comm) comm$id,
+                    character(1)
+                )
+
+                stopifnot(
+                    all(ids %in% names(cm$get_comm_info()))
+                )
+                """,
+                timeout=30,
+                output_hook=lambda msg: None,
+            )
+
+            self.assertEqual(
+                reply["content"]["status"],
+                "ok",
+                reply["content"],
+            )
+
+            # Request shutdown without automatic escalation
+            # to forced process termination.
+            kc.shutdown(restart=False)
+
+            reply = kc.get_control_msg(timeout=30)
+
+            self.assertEqual(
+                reply["msg_type"],
+                "shutdown_reply",
+            )
+
+            self.assertEqual(
+                process.wait(timeout=30),
+                0,
+            )
+
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
 
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
