@@ -40,9 +40,13 @@ mamba activate xeus-r
 Then you can compile and install `xeus-r`
 
 ```bash
-mkdir build && cd build
-cmake .. -D CMAKE_PREFIX_PATH=$CONDA_PREFIX -D CMAKE_INSTALL_PREFIX=$CONDA_PREFIX -D CMAKE_INSTALL_LIBDIR=lib
-make && make install
+cmake -S . -B build \
+    -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
+    -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" \
+    -DCMAKE_INSTALL_LIBDIR=lib
+
+cmake --build build --parallel
+cmake --install build
 ```
 
 ## Trying it online
