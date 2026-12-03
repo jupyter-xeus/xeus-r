@@ -309,8 +309,6 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             cm$unregister_comm_target("{target_name}")
         """)
 
-        input("Ready for debugger attachment. Press Enter to continue...")
-
     def test_comm_handler_replacement(self):
         from uuid import uuid4
 
@@ -580,6 +578,56 @@ class KernelTests(jupyter_kernel_test.KernelTests):
                 )
             )
         """)
+
+    def test_comm_target_reregister_from_r(self):
+        target_name = "xeusr_target_reregister_from_r_test"
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+
+            first_comm <- cm$new_comm("{target_name}")
+            first_id <- first_comm$id
+            first_comm$open()
+
+            cm$unregister_comm_target("{target_name}")
+
+            stopifnot(
+                is.null(cm$target_callback("{target_name}"))
+            )
+
+            # Implicitly re-register the target.
+            second_comm <- cm$new_comm("{target_name}")
+            second_id <- second_comm$id
+            second_comm$open()
+
+            stopifnot(
+                is.function(cm$target_callback("{target_name}")),
+                first_id != second_id,
+                all(
+                    c(first_id, second_id) %in%
+                        names(cm$get_comm_info())
+                )
+            )
+
+            first_comm$close()
+            second_comm$close()
+
+            cm$unregister_comm_target("{target_name}")
+
+            rm(first_comm, second_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                !any(
+                    c(first_id, second_id) %in%
+                        names(cm$get_comm_info())
+                )
+            )
+        """)
+
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
     the site profile (Rprofile.site) first, then the user profile (.Rprofile),
