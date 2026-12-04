@@ -74,7 +74,7 @@ jobs:
 
       - name: WASM C++ tests
         shell: bash -l {0}
-        run: ctest --output-on-failure
+        run: ctest --output-on-failure --no-tests=error
 
       - name: JupyterLite integration
         shell: bash -l {0}

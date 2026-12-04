@@ -84,7 +84,7 @@ jobs:
 
       - name: C++ tests
         shell: micromamba-shell {0}
-        run: ctest --test-dir build/ --output-on-failure
+        run: ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
         shell: micromamba-shell {0}
@@ -134,7 +134,7 @@ jobs:
             /E /I /Y
 
       - name: C++ tests
-        run: micromamba run -n xeus-r ctest --test-dir build/ --output-on-failure
+        run: micromamba run -n xeus-r ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
         run: micromamba run -n xeus-r pytest -sv test/test_xr_kernel.py
