@@ -462,6 +462,6 @@ endif ()
 
 include(CTest)
 
-if(BUILD_TESTING AND NOT EMSCRIPTEN)
+if(BUILD_TESTING)
     add_subdirectory(test/cpp)
 endif()

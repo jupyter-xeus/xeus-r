@@ -34,5 +34,13 @@ If ``XEUS_R_USE_SHARED_XEUS_R`` is disabled, xr  will be linked statically with 
 Building the Tests
 ~~~~~~~~~~~~~~~~~~
 
-- ``XEUS_R_BUILD_TESTS``: enables the tests  **Disabled by default**.
+- ``BUILD_TESTING``: enables C++ tests on native and WebAssembly
+  builds. **Enabled by default**.
+
+  Native tests can be executed with
+  ``ctest --test-dir build/ --output-on-failure``.
+
+  WebAssembly tests require Node.js and can be executed with
+  ``ctest --test-dir build-wasm/ --output-on-failure``
+  when using the local WASM build directory.
 
