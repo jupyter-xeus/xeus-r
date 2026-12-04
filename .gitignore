@@ -40,6 +40,7 @@ share/jupyter/kernels/xr/kernel.json
 
 # Build directory
 build/
+build-wasm/
 
 # vscode
 .vscode
