@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+
+step() {
+    local pending="$1"
+    local completed="$2"
+    shift 2
+
+    if [[ -t 1 ]]; then
+        printf '⏳ %s...' "$pending"
+    fi
+
+    local status=0
+    "$@" >"$log" 2>&1 || status=$?
+
+    if [[ -t 1 ]]; then
+        printf '\r\033[K'
+    fi
+
+    if [[ "$status" -eq 0 ]]; then
+        printf '✅ %s\n' "$completed"
+
+        if grep -qiE 'warning:|error:|CMake Warning|warnings summary' "$log"; then
+            cat "$log"
+        fi
+    else
+        printf '❌ %s failed\n' "$pending"
+        cat "$log"
+        return "$status"
+    fi
+}

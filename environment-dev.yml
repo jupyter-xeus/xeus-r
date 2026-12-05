@@ -9,9 +9,10 @@ dependencies:
   - ninja
   # Host dependencies
   - xeus >=6.2.0
-  - xeus-zmq >=4.1.2
+  - xeus-zmq >=4.1.2,<5.0
   - nlohmann_json
   - r-base >=4
+  - r-cpp11
   # Run dependencies
   - r-cli
   - r-evaluate

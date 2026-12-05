@@ -68,8 +68,13 @@ jobs:
             -DCMAKE_PREFIX_PATH=$PREFIX                       \
             -DCMAKE_INSTALL_PREFIX=$PREFIX                    \
             -DCMAKE_FIND_ROOT_PATH=$PREFIX                    \
-            -DXEUS_R_EMSCRIPTEN_WASM_BUILD=ON
+            -DXEUS_R_EMSCRIPTEN_WASM_BUILD=ON                 \
+            -DBUILD_TESTING=ON
           emmake make -j ${{ env.ncpus }} install
+
+      - name: WASM C++ tests
+        shell: bash -l {0}
+        run: ctest --output-on-failure --no-tests=error
 
       - name: JupyterLite integration
         shell: bash -l {0}

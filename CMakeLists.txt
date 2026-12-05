@@ -7,11 +7,17 @@
 #############################################################################
 
 cmake_minimum_required(VERSION 3.24)
-project(xeus-r)
+
+set(_saved_message_log_level "${CMAKE_MESSAGE_LOG_LEVEL}")
+set(CMAKE_MESSAGE_LOG_LEVEL NOTICE)
+
+project(xeus-r LANGUAGES C CXX)
+
+set(CMAKE_MESSAGE_LOG_LEVEL "${_saved_message_log_level}")
+unset(_saved_message_log_level)
 
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake;${CMAKE_MODULE_PATH}")
 set(XEUS_R_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/include)
-set(CMAKE_VERBOSE_MAKEFILE ON)
 
 if(NOT "${CMAKE_SYSTEM_NAME}" STREQUAL "${CMAKE_HOST_SYSTEM_NAME}" OR CMAKE_CROSSCOMPILING)
     set(XEUS_R_CROSS_COMPILING ON)
@@ -19,6 +25,13 @@ else()
     set(XEUS_R_CROSS_COMPILING OFF)
 endif()
 message(STATUS "Cross-compiling: ${XEUS_R_CROSS_COMPILING}")
+
+message(STATUS "C compiler: ${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}")
+message(STATUS "C++ compiler: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
+
+if(NOT EMSCRIPTEN)
+    find_package(Threads REQUIRED QUIET)
+endif()
 
 # Versioning
 # ===========
@@ -78,24 +91,26 @@ endif()
 
 # Dependencies
 # ============
-set(xeus_REQUIRED_VERSION 6.2.0)
+
+# emscripten-forge currently provides xeus 6.0.6.
+if(EMSCRIPTEN)
+    set(xeus_REQUIRED_VERSION 6.0.6)
+else()
+    set(xeus_REQUIRED_VERSION 6.2.0)
+endif()
 set(xeus_zmq_REQUIRED_VERSION 4.1.2)
 
-if (NOT TARGET xeus AND NOT TARGET xeus-static)
-    find_package(xeus ${xeus_REQUIRED_VERSION} REQUIRED)
-endif ()
-find_package(R REQUIRED)
+if(NOT TARGET xeus AND NOT TARGET xeus-static)
+    find_package(xeus ${xeus_REQUIRED_VERSION} REQUIRED QUIET)
+    message(STATUS "Found xeus: ${xeus_VERSION}")
+endif()
 
-message(STATUS "R_HOME           = ${R_HOME}")
-message(STATUS "R_INCLUDE_DIR    = ${R_INCLUDE_DIR}")
-message(STATUS "R_LDFLAGS        = ${R_LDFLAGS}")
-message(STATUS "R_LIBRARY_BASE   = ${R_LIBRARY_BASE}")
-message(STATUS "R_LIBRARY_BLAS   = ${R_LIBRARY_BLAS}")
-message(STATUS "R_LIBRARY_LAPACK = ${R_LIBRARY_LAPACK}")
-message(STATUS "R_VERSION_MAJOR  = ${R_VERSION_MAJOR}")
-message(STATUS "R_VERSION_MINOR  = ${R_VERSION_MINOR}")
-message(STATUS "R_COMMAND        = ${R_COMMAND}")
-message(STATUS "R_SCRIPT_COMMAND = ${R_SCRIPT_COMMAND}")
+find_package(R REQUIRED QUIET)
+message(STATUS "Found R: ${R_VERSION}")
+
+find_package(cpp11 REQUIRED QUIET)
+message(STATUS "Found cpp11: ${cpp11_VERSION}")
+message(VERBOSE "cpp11 headers: ${cpp11_INCLUDE_DIR}")
 
 # Install R package hera
 # ======================
@@ -106,16 +121,34 @@ if(XEUS_R_CROSS_COMPILING)
         message(FATAL_ERROR "R 📦 hera is not installed")
     endif()
 else()
-    message(STATUS "Installing R 📦 hera to ${R_HOME}/library")
-    execute_process(COMMAND ${R_COMMAND} CMD INSTALL
-        --preclean --no-staged-install --build ${CMAKE_CURRENT_SOURCE_DIR}/hera
-        RESULT_VARIABLE hera_result
-    )
-    execute_process(COMMAND ${R_SCRIPT_COMMAND} -e "writeLines(paste('Installed 📦 hera version', as.character(packageVersion('hera'))))")
 
-    if(NOT hera_result EQUAL "0")
-        message(FATAL_ERROR "Hera installation failed with return code ${hera_result}")
+    execute_process(
+        COMMAND "${R_COMMAND}" CMD INSTALL
+            --preclean
+            --no-staged-install
+            --build
+            "--library=${R_LIBRARY_DIR}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/hera"
+        RESULT_VARIABLE hera_result
+        OUTPUT_VARIABLE hera_output
+        ERROR_VARIABLE hera_output
+    )
+    if(NOT hera_result STREQUAL "0")
+        message(FATAL_ERROR "Hera installation failed with return code ${hera_result}:\n${hera_output}")
     endif()
+
+    message(VERBOSE "${hera_output}")
+
+    file(STRINGS
+        "${R_LIBRARY_DIR}/hera/DESCRIPTION"
+        hera_version
+        REGEX "^Version:"
+    )
+
+    string(REGEX REPLACE "^Version:[ \t]*" "" hera_version "${hera_version}")
+    string(STRIP "${hera_version}" hera_version)
+
+    message(STATUS "Installed 📦 hera version ${hera_version}")
 endif()
 
 # Configuration
@@ -165,56 +198,45 @@ set(XEUS_R_MAIN_SRC
 # Targets and link - Macros
 # =========================
 
-include(CheckCXXCompilerFlag)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 string(TOUPPER "${CMAKE_BUILD_TYPE}" U_CMAKE_BUILD_TYPE)
 
-set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib; ${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
+set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}")
 
 macro(xeus_r_set_common_options target_name)
-    if (MSVC)
-        target_compile_options(${target_name} PUBLIC /wd4251 /wd4141)
-        target_compile_options(${target_name} PUBLIC /wd4018 /wd4267 /wd4715 /wd4146 /wd4129)
-    endif ()
+    if(MSVC)
+        target_compile_options(${target_name} PUBLIC
+            /wd4251 /wd4141 /wd4018 /wd4267
+            /wd4715 /wd4146 /wd4129
+        )
+    endif()
 
-    if (CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR
-        CMAKE_CXX_COMPILER_ID MATCHES "GNU" OR
-        CMAKE_CXX_COMPILER_ID MATCHES "Intel")
-
-        if (EMSCRIPTEN)
-            target_compile_options(${target_name} PRIVATE -fPIC -fwasm-exceptions)
-            target_link_options(${target_name} PRIVATE -fwasm-exceptions)
-        else ()
-            target_compile_options(${target_name} PUBLIC -Wunused-parameter -Wextra -Wreorder)
-        endif()
-
-        if(NOT EMSCRIPTEN)
-            # C++17 flag
-            CHECK_CXX_COMPILER_FLAG("-std=c++17" HAS_CPP_17_FLAG)
-            if (HAS_CPP_17_FLAG)
-                target_compile_features(${target_name} PRIVATE cxx_std_17)
-            else ()
-                message(FATAL_ERROR "Unsupported compiler -- xeus-r requires C++17 support!")
-            endif ()
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU|Intel")
+        if(EMSCRIPTEN)
+            target_compile_options(${target_name} PRIVATE
+                -fPIC -fwasm-exceptions
+            )
+            target_link_options(${target_name} PRIVATE
+                -fwasm-exceptions
+            )
         else()
-            # when building for emscripten **on a mac**
-            # this seems to be the only way to set the C++ standard
-            set(CMAKE_CXX_STANDARD 17)
+            target_compile_options(${target_name} PUBLIC
+                -Wunused-parameter -Wextra -Wreorder
+            )
         endif()
-    endif ()
+    endif()
 
-    if (APPLE)
+    if(APPLE)
         set_target_properties(${target_name} PROPERTIES
             MACOSX_RPATH ON
         )
-    else ()
-        set_target_properties(${target_name} PROPERTIES
-            BUILD_WITH_INSTALL_RPATH 1
-            SKIP_BUILD_RPATH FALSE
-        )
-    endif ()
+    endif()
 
     set_target_properties(${target_name} PROPERTIES
+        BUILD_WITH_INSTALL_RPATH TRUE
+        SKIP_BUILD_RPATH FALSE
         INSTALL_RPATH_USE_LINK_PATH TRUE
     )
 endmacro()
@@ -231,8 +253,6 @@ macro(xeus_r_set_kernel_options target_name)
     endif()
 
     if(NOT EMSCRIPTEN)
-        target_link_options(${target_name} PRIVATE "-Wl,-v")
-        find_package(Threads)
         target_link_libraries(${target_name} PRIVATE ${CMAKE_THREAD_LIBS_INIT})
     endif()
 
@@ -258,13 +278,13 @@ macro(xeus_r_create_target target_name linkage output_name)
 
     target_compile_definitions(${target_name} PUBLIC "XEUS_R_EXPORTS")
 
-    target_compile_features(${target_name} PRIVATE cxx_std_17)
-
     target_include_directories(${target_name}
-                               PUBLIC
-                               $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
-                               $<INSTALL_INTERFACE:include>
-                               ${R_INCLUDE_DIR})
+                                PUBLIC
+                                $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
+                                $<INSTALL_INTERFACE:include>
+                                ${R_INCLUDE_DIR}
+                                PRIVATE
+                                ${cpp11_INCLUDE_DIR})
 
     if (XEUS_R_USE_SHARED_XEUS)
         set(XEUS_R_XEUS_TARGET xeus)
@@ -305,7 +325,6 @@ macro(xeus_r_create_target target_name linkage output_name)
     endif ()
 
     if(NOT EMSCRIPTEN)
-        find_package(Threads) # TODO: add Threads as a dependence of xeus-static?
         target_link_libraries(${target_name} PRIVATE ${CMAKE_THREAD_LIBS_INIT})
     endif()
 
@@ -341,9 +360,9 @@ endif ()
 # xr
 # =======
 if (XEUS_R_BUILD_EXECUTABLE)
-    find_package(xeus-zmq ${xeus_zmq_REQUIRED_VERSION} REQUIRED)
+    find_package(xeus-zmq ${xeus_zmq_REQUIRED_VERSION} REQUIRED QUIET)
+    message(STATUS "Found xeus-zmq: ${xeus-zmq_VERSION}")
     add_executable(xr ${XEUS_R_MAIN_SRC})
-    target_compile_features(xr PRIVATE cxx_std_17)
     xeus_r_set_common_options(xr)
     xeus_r_set_kernel_options(xr)
     target_link_libraries(xr PRIVATE xeus xeus-zmq)
@@ -351,7 +370,8 @@ endif()
 
 if(EMSCRIPTEN)
     include(WasmBuildOptions)
-    find_package(xeus-lite REQUIRED)
+    find_package(xeus-lite REQUIRED QUIET)
+    message(STATUS "Found xeus-lite: ${xeus-lite_VERSION}")
     add_executable(xr src/main_emscripten_kernel.cpp)
     target_link_libraries(xr PRIVATE xeus-lite)
 
@@ -370,6 +390,7 @@ endif()
 # ============
 include(CMakePackageConfigHelpers)
 
+set(CMAKE_INSTALL_MESSAGE LAZY)
 set(XEUS_R_CMAKECONFIG_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}" CACHE STRING "install path for xeus-rConfig.cmake")
 
 # Install xeus-r and xeus-r-static
@@ -444,3 +465,9 @@ if(EMSCRIPTEN)
             "$<TARGET_FILE_DIR:xr>/xr.wasm"
             DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif ()
+
+include(CTest)
+
+if(BUILD_TESTING)
+    add_subdirectory(test/cpp)
+endif()

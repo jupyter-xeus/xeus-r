@@ -1,125 +1,236 @@
-# From https://github.com/Kitware/VTK/blob/master/CMake/FindR.cmake
-#
-# - This module locates an installed R distribution.
-#
-# Input:
-#  R_LIB_ARCH - For windows (i386 or x64)
-#
-# Defines the following:
-#  R_COMMAND           - Path to R command
-#  R_SCRIPT_COMMAND    - Path to RScript command
-#  R_HOME              - Path to 'R home', as reported by R
-#  R_INCLUDE_DIR       - Path to R include directory
-#  R_LIBRARY_BASE      - Path to R library
-#  R_LIBRARY_BLAS      - Path to Rblas / blas library
-#  R_LIBRARY_LAPACK    - Path to Rlapack / lapack library
-#  R_LIBRARY_READLINE  - Path to readline library
-#  R_LIBRARIES         - Array of: R_LIBRARY_BASE, R_LIBRARY_BLAS, R_LIBRARY_LAPACK, R_LIBRARY_BASE [, R_LIBRARY_READLINE]
-#  R_LDFLAGS           - R CMD config --ldflags
-#
-# Variable search order:
-#   1. Attempt to locate and set R_COMMAND
-#     - If unsuccessful, generate error and prompt user to manually set R_COMMAND
-#   2. Use R_COMMAND to set R_HOME
-#   3. Locate other libraries in the priority:
-#     1. Within a user-built instance of R at R_HOME
-#     2. Within an installed instance of R
-#     3. Within external system libraries
-#
 
-if(NOT R_LIB_ARCH)
-  if("${CMAKE_SIZEOF_VOID_P}" EQUAL "8")
-    set(R_LIB_ARCH x64)
-  else()
-    set(R_LIB_ARCH i386)
-  endif()
+# Locate R for native and cross-compiled builds.
+#
+# R_COMMAND and R_SCRIPT_COMMAND refer to build-machine executables.
+# R_HOME, headers and libraries refer to the target installation.
+
+include(FindPackageHandleStandardArgs)
+
+# Build-machine executables
+# =========================
+
+set(_R_SAVED_FIND_APPBUNDLE "${CMAKE_FIND_APPBUNDLE}")
+set(CMAKE_FIND_APPBUNDLE NEVER)
+
+find_program(R_COMMAND
+    NAMES R
+    NO_CMAKE_FIND_ROOT_PATH
+    DOC "R executable"
+)
+
+find_program(R_SCRIPT_COMMAND
+    NAMES Rscript
+    NO_CMAKE_FIND_ROOT_PATH
+    DOC "Rscript executable"
+)
+
+set(CMAKE_FIND_APPBUNDLE "${_R_SAVED_FIND_APPBUNDLE}")
+unset(_R_SAVED_FIND_APPBUNDLE)
+
+message(VERBOSE "R executable: ${R_COMMAND}")
+message(VERBOSE "Rscript executable: ${R_SCRIPT_COMMAND}")
+
+# Target R installation
+# =====================
+
+if(XEUS_R_CROSS_COMPILING)
+    if(NOT R_HOME)
+        find_path(R_HOME
+            NAMES include/Rversion.h
+            PATHS ${CMAKE_PREFIX_PATH}
+            PATH_SUFFIXES lib/R
+            NO_DEFAULT_PATH
+            DOC "Target R installation"
+        )
+    endif()
+else()
+    if(NOT R_HOME AND R_COMMAND)
+        execute_process(
+            COMMAND "${R_COMMAND}" RHOME
+            OUTPUT_VARIABLE R_HOME
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY
+            TIMEOUT 15
+        )
+        file(TO_CMAKE_PATH "${R_HOME}" R_HOME)
+    endif()
 endif()
 
-set(TEMP_CMAKE_FIND_APPBUNDLE ${CMAKE_FIND_APPBUNDLE})
-set(CMAKE_FIND_APPBUNDLE "NEVER")
+# Headers and package library
+# ===========================
 
-find_program(R_COMMAND R DOC "R executable.")
-find_program(R_SCRIPT_COMMAND Rscript DOC "Rscript executable.")
+if(R_HOME)
+    set(_R_INCLUDE_HINTS "${R_HOME}/include")
 
-set(CMAKE_FIND_APPBUNDLE ${TEMP_CMAKE_FIND_APPBUNDLE})
-
-if(R_COMMAND)
-  # temporarily append ".dll" to the cmake find_library suffixes
-  set(OLD_SUFFIXES ${CMAKE_FIND_LIBRARY_SUFFIXES})
-  set(CMAKE_FIND_LIBRARY_SUFFIXES ${CMAKE_FIND_LIBRARY_SUFFIXES} ".dll")
-
-  if(XEUS_R_CROSS_COMPILING)
-    # Find the pkg-config executable
-    find_program(PKG_CONFIG_EXECUTABLE NAMES pkg-config)
-
-    if (PKG_CONFIG_EXECUTABLE)
-        # Get the R version using pkg-config
+    if(NOT XEUS_R_CROSS_COMPILING AND R_SCRIPT_COMMAND)
         execute_process(
-            COMMAND env PKG_CONFIG_PATH=${CMAKE_PREFIX_PATH}/lib/pkgconfig ${PKG_CONFIG_EXECUTABLE} --modversion libR
-            OUTPUT_VARIABLE R_VERSION
+            COMMAND "${R_SCRIPT_COMMAND}" --vanilla -e
+                "cat(R.home('include'))"
+            OUTPUT_VARIABLE _R_NATIVE_INCLUDE
             OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY
+            TIMEOUT 15
         )
 
-        # Extract the major, minor, and patch version numbers
-        string(REGEX MATCH "([0-9]+)\\.([0-9]+)\\.([0-9]+)" _ ${R_VERSION})
-        set(R_VERSION_MAJOR ${CMAKE_MATCH_1})
-        set(R_VERSION_MINOR ${CMAKE_MATCH_2}.${CMAKE_MATCH_3})
-    else()
-        message(FATAL_ERROR "pkg-config executable not found")
+        list(PREPEND _R_INCLUDE_HINTS "${_R_NATIVE_INCLUDE}")
     endif()
-  else()
-    execute_process(COMMAND ${R_SCRIPT_COMMAND} -e "cat(R.Version()$major)"
-                    OUTPUT_VARIABLE R_VERSION_MAJOR
-                    OUTPUT_STRIP_TRAILING_WHITESPACE)
 
-    execute_process(COMMAND ${R_SCRIPT_COMMAND} -e "cat(R.Version()$minor)"
-                    OUTPUT_VARIABLE R_VERSION_MINOR
-                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    find_path(R_INCLUDE_DIR
+        NAMES Rversion.h
+        HINTS ${_R_INCLUDE_HINTS}
+        NO_DEFAULT_PATH
+        DOC "R headers"
+    )
 
-    set(R_VERSION_MAJOR ${R_VERSION_MAJOR} CACHE STRING "Major version of R")
-    set(R_VERSION_MINOR ${R_VERSION_MINOR} CACHE STRING "Minor version of R")
-  endif()
+    set(R_LIBRARY_DIR "${R_HOME}/library")
 
-  execute_process(WORKING_DIRECTORY .
-                  COMMAND ${R_COMMAND} RHOME
-                  OUTPUT_VARIABLE R_ROOT_DIR
-                  OUTPUT_STRIP_TRAILING_WHITESPACE)
+    unset(_R_INCLUDE_HINTS)
+    unset(_R_NATIVE_INCLUDE)
+endif()
 
-  set(R_HOME ${R_ROOT_DIR} CACHE PATH "R home directory obtained from R RHOME")
+# Target R version
+# ================
 
-  execute_process(WORKING_DIRECTORY .
-                  COMMAND ${R_COMMAND} CMD config --ldflags
-                  OUTPUT_VARIABLE R_LDFLAGS
-                  OUTPUT_STRIP_TRAILING_WHITESPACE)
-  set(R_LDFLAGS ${R_LDFLAGS} CACHE PATH "R CMD config --ldflags")
+if(EXISTS "${R_INCLUDE_DIR}/Rversion.h")
+    file(STRINGS "${R_INCLUDE_DIR}/Rversion.h"
+        R_VERSION_DEFINES
+        REGEX "^#define R_(MAJOR|MINOR)[ \t]+"
+    )
 
-  set(R_INCLUDE_DIR "${R_HOME}/include" CACHE PATH "Path to R include directory")
-  find_library(R_LIBRARY_BASE R
-                HINTS ${R_ROOT_DIR}/lib ${R_ROOT_DIR}/bin/${R_LIB_ARCH}
-                NO_DEFAULT_PATH
-                DOC "R library (example libR.a, libR.dylib, etc.).")
+    foreach(define IN LISTS R_VERSION_DEFINES)
+        if(define MATCHES "^#define R_MAJOR[ \t]+\"([^\"]+)\"")
+            set(R_VERSION_MAJOR "${CMAKE_MATCH_1}")
+        elseif(define MATCHES "^#define R_MINOR[ \t]+\"([^\"]+)\"")
+            set(R_VERSION_MINOR "${CMAKE_MATCH_1}")
+        endif()
+    endforeach()
 
-  find_library(R_LIBRARY_BLAS NAMES Rblas blas
-                HINTS ${R_ROOT_DIR}/lib ${R_ROOT_DIR}/bin/${R_LIB_ARCH}
-                DOC "Rblas library (example libRblas.a, libRblas.dylib, etc.).")
+    if(DEFINED R_VERSION_MAJOR AND DEFINED R_VERSION_MINOR)
+      set(R_VERSION "${R_VERSION_MAJOR}.${R_VERSION_MINOR}")
+    endif()
 
-  find_library(R_LIBRARY_LAPACK NAMES Rlapack lapack
-                HINTS ${R_ROOT_DIR}/lib ${R_ROOT_DIR}/bin/${R_LIB_ARCH}
-                DOC "Rlapack library (example libRlapack.a, libRlapack.dylib, etc.).")
+endif()
 
-  find_library(R_LIBRARY_READLINE readline
-                DOC "(Optional) system readline library. Only required if the R libraries were built with readline support.")
+# Target libraries
+# ================
 
-  # reset cmake find_library to initial value
-  set(CMAKE_FIND_LIBRARY_SUFFIXES ${OLD_SUFFIXES})
+if(NOT R_LIB_ARCH)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(R_LIB_ARCH x64)
+    else()
+        set(R_LIB_ARCH i386)
+    endif()
+endif()
 
+set(_R_LIBRARY_HINTS
+    "${R_HOME}/lib"
+    "${R_HOME}/bin/${R_LIB_ARCH}"
+)
 
+# Windows R may provide DLLs directly.
+set(_R_SAVED_LIBRARY_SUFFIXES "${CMAKE_FIND_LIBRARY_SUFFIXES}")
+
+if(WIN32)
+    list(APPEND CMAKE_FIND_LIBRARY_SUFFIXES ".dll")
+endif()
+
+find_library(R_LIBRARY_BASE
+    NAMES R
+    HINTS ${_R_LIBRARY_HINTS}
+    NO_DEFAULT_PATH
+    DOC "R library"
+)
+
+find_library(R_LIBRARY_BLAS
+    NAMES Rblas blas
+    HINTS ${_R_LIBRARY_HINTS}
+    DOC "R BLAS library"
+)
+
+find_library(R_LIBRARY_LAPACK
+    NAMES Rlapack lapack
+    HINTS ${_R_LIBRARY_HINTS}
+    DOC "R LAPACK library"
+)
+
+find_library(R_LIBRARY_READLINE
+    NAMES readline
+    DOC "Optional readline library"
+)
+
+set(CMAKE_FIND_LIBRARY_SUFFIXES "${_R_SAVED_LIBRARY_SUFFIXES}")
+
+# Native linker flags
+# ===================
+
+if(NOT XEUS_R_CROSS_COMPILING AND R_COMMAND)
+    execute_process(
+        COMMAND "${R_COMMAND}" CMD config --ldflags
+        OUTPUT_VARIABLE R_LDFLAGS
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY
+        TIMEOUT 15
+    )
 else()
-  message(SEND_ERROR "FindR.cmake requires the following variables to be set: R_COMMAND")
+    set(R_LDFLAGS "")
 endif()
 
-# Note: R_LIBRARY_BASE is added to R_LIBRARIES twice; this may be due to circular linking dependencies; needs further investigation
-set(R_LIBRARIES ${R_LIBRARY_BASE} ${R_LIBRARY_BLAS} ${R_LIBRARY_LAPACK} ${R_LIBRARY_BASE})
-if(R_LIBRARY_READLINE)
-  set(R_LIBRARIES ${R_LIBRARIES} ${R_LIBRARY_READLINE})
+# Package validation
+# ==================
+
+set(_R_REQUIRED_VARS
+    R_HOME
+    R_INCLUDE_DIR
+    R_LIBRARY_BASE
+    R_VERSION
+)
+
+if(NOT XEUS_R_CROSS_COMPILING)
+    list(APPEND _R_REQUIRED_VARS
+        R_COMMAND
+        R_SCRIPT_COMMAND
+    )
 endif()
+
+if(EMSCRIPTEN)
+    list(APPEND _R_REQUIRED_VARS
+        R_LIBRARY_BLAS
+        R_LIBRARY_LAPACK
+    )
+endif()
+
+find_package_handle_standard_args(R
+    REQUIRED_VARS ${_R_REQUIRED_VARS}
+    VERSION_VAR R_VERSION
+)
+
+message(VERBOSE "R headers: ${R_INCLUDE_DIR}")
+message(VERBOSE "R library: ${R_LIBRARY_BASE}")
+message(VERBOSE "R BLAS: ${R_LIBRARY_BLAS}")
+message(VERBOSE "R LAPACK: ${R_LIBRARY_LAPACK}")
+message(VERBOSE "R linker flags: ${R_LDFLAGS}")
+
+# Compatibility with the previous FindR module
+# ============================================
+
+set(R_LIBRARIES ${R_LIBRARY_BASE})
+
+foreach(_library R_LIBRARY_BLAS R_LIBRARY_LAPACK R_LIBRARY_READLINE)
+    if(${_library})
+        list(APPEND R_LIBRARIES "${${_library}}")
+    endif()
+endforeach()
+
+mark_as_advanced(
+    R_COMMAND
+    R_SCRIPT_COMMAND
+    R_INCLUDE_DIR
+    R_LIBRARY_BASE
+    R_LIBRARY_BLAS
+    R_LIBRARY_LAPACK
+    R_LIBRARY_READLINE
+)
+
+unset(_R_LIBRARY_HINTS)
+unset(_R_SAVED_LIBRARY_SUFFIXES)
+unset(_R_REQUIRED_VARS)
