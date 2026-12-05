@@ -14,6 +14,8 @@
 #include <Rinternals.h>
 #include <R_ext/Error.h>
 
+#include <cpp11/protect.hpp>
+
 namespace xeus_r {
 namespace r {
 
@@ -43,10 +45,18 @@ void safe_execute_void(F&& f)
         [](void* data) {
             auto* ctx = static_cast<context*>(data);
 
+            SEXP token = R_NilValue;
+
             try {
                 std::invoke(*ctx->function);
+            } catch (const cpp11::unwind_exception& e) {
+                token = e.token;
             } catch (...) {
                 ctx->exception = std::current_exception();
+            }
+
+            if (token != R_NilValue) {
+                R_ContinueUnwind(token);
             }
 
             if (ctx->exception) {
@@ -97,10 +107,14 @@ auto safe_execute(F&& f) -> std::invoke_result_t<F>
 template <class F>
 SEXP safe_call(F&& f)
 {
+    SEXP token = R_NilValue;
     char message[4096] = {};
 
     try {
         return std::invoke(std::forward<F>(f));
+
+    } catch (const cpp11::unwind_exception& e) {
+        token = e.token;
 
     } catch (const std::exception& e) {
         std::snprintf(
@@ -117,6 +131,10 @@ SEXP safe_call(F&& f)
             "%s",
             "Unknown C++ exception"
         );
+    }
+
+    if (token != R_NilValue) {
+        R_ContinueUnwind(token);
     }
 
     Rf_error("%s", message);
