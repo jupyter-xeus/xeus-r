@@ -249,7 +249,7 @@ int main(int argc, char* argv[]) try
 
     #endif
 
-    return 0;    
+    return 0;
 
 
 } catch (const std::exception& e) {
