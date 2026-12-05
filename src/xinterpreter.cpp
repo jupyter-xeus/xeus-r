@@ -79,7 +79,7 @@ void report_console_error(
     );
 
 }
-}    
+}
 
 static interpreter* p_interpreter = nullptr;
 
@@ -222,7 +222,7 @@ int ReadConsole(
     return 0;
 }
 
-interpreter::interpreter(int argc, char* argv[], session& session) 
+interpreter::interpreter(int argc, char* argv[], session& session)
     : m_session(session)
 {
     // When building with Emscripten, pass --no-readline to disable
