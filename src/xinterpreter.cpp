@@ -19,6 +19,7 @@
 #include "xeus-r/xinterpreter.hpp"
 
 #define R_NO_REMAP
+#define STRICT_R_HEADERS
 #define R_INTERFACE_PTRS
 
 #include "R.h"
@@ -37,7 +38,7 @@
 #include <cstddef>
 #include <cstdio>
 
-#include "xeus-r/xr_safe.hpp"
+#include "xr_safe.hpp"
 
 namespace xeus_r {
 

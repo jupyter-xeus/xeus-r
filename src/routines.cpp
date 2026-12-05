@@ -1,4 +1,5 @@
 #define R_NO_REMAP
+#define STRICT_R_HEADERS
 
 #include "R.h"
 #include "Rinternals.h"
@@ -10,7 +11,7 @@
 #include "xeus/xmessage.hpp"
 #include "xeus/xcomm.hpp"
 #include "xeus/xlogger.hpp"
-#include "xeus-r/xr_safe.hpp"
+#include "xr_safe.hpp"
 
 #ifdef EMSCRIPTEN
 #include "xeus-r/xinterpreter_wasm.hpp"
