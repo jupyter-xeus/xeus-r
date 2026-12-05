@@ -108,7 +108,7 @@ namespace xeus_r
 
         m_deferred_kernel_tasks.emplace(std::move(task));
     }
-    
+
     void session::drain_kernel()
     {
         if (!is_kernel_thread()) {

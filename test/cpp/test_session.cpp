@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace {
-    
+
 void check(bool condition, const char* message)
 {
     if (!condition)
@@ -797,7 +797,7 @@ int main()
         "test_bidirectional_dispatch_stress",
         test_bidirectional_dispatch_stress
     );
-    
+
     run_test("test_kernel_callback_order", test_kernel_callback_order);
     run_test("test_kernel_exception", test_kernel_exception);
     run_test("test_kernel_async_exception", test_kernel_async_exception);

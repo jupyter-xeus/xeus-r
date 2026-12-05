@@ -837,7 +837,7 @@ int main()
             "test_cpp_exception_protection_stack",
             test_cpp_exception_protection_stack
         );
-    
+
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         status = 1;
