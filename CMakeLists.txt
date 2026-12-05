@@ -180,11 +180,13 @@ endif ()
 set(XEUS_R_HEADERS
     include/xeus-r/xeus_r_config.hpp
     include/xeus-r/xinterpreter.hpp
+    include/xeus-r/xsession.hpp
 )
 
 set(XEUS_R_SRC
     src/xinterpreter.cpp
     src/routines.cpp
+    src/xsession.cpp
 )
 
 if(EMSCRIPTEN)
@@ -193,6 +195,7 @@ endif()
 
 set(XEUS_R_MAIN_SRC
     src/main.cpp
+    src/xserver.cpp
 )
 
 # Targets and link - Macros

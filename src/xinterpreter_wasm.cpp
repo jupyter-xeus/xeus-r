@@ -22,7 +22,8 @@ namespace xeus_r
     }
 
     wasm_interpreter::wasm_interpreter()
-        :   interpreter(0, nullptr),
+        :   wasm_session_owner(),
+            interpreter(0, nullptr, m_wasm_session),
             m_download_file_function(make_function("url, quiet, cacheOK, headers",
                 R""""(
                     {
@@ -63,7 +64,7 @@ namespace xeus_r
                             var xhr = new XMLHttpRequest();
                             xhr.open("GET", url, false);
                             xhr.responseType = "arraybuffer";
-         
+
                             for (var key in headers) {
                                 console.log("Setting request header:", key, headers[key]);
                                 xhr.setRequestHeader(key, headers[key]);
@@ -110,4 +111,10 @@ namespace xeus_r
             ))
     {
     }
+    nl::json wasm_interpreter::shutdown_request_impl(bool restart)
+    {
+        shutdown_r();
+        return interpreter::shutdown_request_impl(restart);
+    }
+
 }

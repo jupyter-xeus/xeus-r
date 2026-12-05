@@ -7,7 +7,9 @@
 ****************************************************************************/
 
 
-
+#include <exception>
+#include <memory>
+#include <thread>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -33,6 +35,8 @@
 
 #include "xeus-r/xinterpreter.hpp"
 #include "xeus-r/xeus_r_config.hpp"
+#include "xeus-r/xsession.hpp"
+#include "xeus-r/xserver.hpp"
 
 #if defined(__GNUC__) && !defined(XEUS_R_EMSCRIPTEN_WASM_BUILD)
 void handler(int sig)
@@ -63,7 +67,116 @@ std::unique_ptr<xeus::xlogger> make_file_logger(xeus::xlogger::level log_level) 
     return xeus::make_file_logger(log_level, logfile);
 }
 
-int main(int argc, char* argv[])
+void run_kernel(
+    xeus_r::session& session,
+    std::unique_ptr<xeus_r::interpreter> interpreter,
+    const std::string& connection_filename
+)
+{
+    session.bind_kernel_thread();
+
+    auto make_server = [&session](
+        xeus::xcontext& context,
+        const xeus::xconfiguration& config,
+        nl::json::error_handler_t eh
+    ) -> std::unique_ptr<xeus::xserver>
+    {
+        return std::make_unique<xeus_r::server>(
+            context,
+            config,
+            eh,
+            session
+        );
+    };
+
+    auto context = xeus::make_zmq_context();
+
+    auto* r_interpreter = interpreter.get();
+
+    auto start = [&](xeus::xkernel& kernel) {
+        std::exception_ptr error;
+
+        try {
+            kernel.start();
+        } catch (...) {
+            error = std::current_exception();
+        }
+
+        try {
+            r_interpreter->shutdown_r();
+        } catch (...) {
+            if (!error) {
+                error = std::current_exception();
+            }
+        }
+
+        try {
+            session.drain_kernel();
+        } catch (...) {
+            if (!error) {
+                error = std::current_exception();
+            }
+        }
+
+        if (error) {
+            std::rethrow_exception(error);
+        }
+    };
+
+    if (!connection_filename.empty())
+    {
+        auto config =
+            xeus::load_configuration(connection_filename);
+
+        auto hist =
+            xeus::make_in_memory_history_manager();
+
+        auto logger = xeus::make_console_logger(
+            xeus::xlogger::full,
+            make_file_logger(xeus::xlogger::full)
+        );
+
+        std::clog << "Instantiating kernel" << std::endl;
+
+        xeus::xkernel kernel(
+            config,
+            xeus::get_user_name(),
+            std::move(context),
+            std::move(interpreter),
+            make_server,
+            std::move(hist),
+            std::move(logger)
+        );
+
+        std::cout <<
+            "Starting xr kernel...\n\n"
+            "If you want to connect to this kernel "
+            "from another client, you can use the "
+            + connection_filename + " file."
+            << std::endl;
+
+        start(kernel);
+    }
+    else
+    {
+        xeus::xkernel kernel(
+            xeus::get_user_name(),
+            std::move(context),
+            std::move(interpreter),
+            make_server
+        );
+
+        const auto& config = kernel.get_config();
+
+        std::cout
+            << xeus::get_start_message(config)
+            << std::endl;
+
+        start(kernel);
+    }
+}
+
+int main(int argc, char* argv[]) try
 {
     if (xeus::should_print_version(argc, argv))
     {
@@ -91,50 +204,58 @@ int main(int argc, char* argv[])
 #endif
     signal(SIGINT, stop_handler);
 
-    std::unique_ptr<xeus::xcontext> context = xeus::make_zmq_context();
+    xeus_r::session session;
 
-    auto interpreter = std::unique_ptr<xeus_r::interpreter>(new xeus_r::interpreter(argc, argv));
+    auto interpreter = std::make_unique<xeus_r::interpreter>(
+        argc, argv, session
+    );
 
-    auto hist = xeus::make_in_memory_history_manager();
+    std::string connection_filename =
+        xeus::extract_filename(argc, argv);
 
-    auto logger = xeus::make_console_logger(xeus::xlogger::full, make_file_logger(xeus::xlogger::full));
+    #ifdef __EMSCRIPTEN__
 
-    std::string connection_filename = xeus::extract_filename(argc, argv);
+    run_kernel(
+        session,
+        std::move(interpreter),
+        connection_filename
+    );
 
-    if (!connection_filename.empty())
-    {
-        xeus::xconfiguration config = xeus::load_configuration(connection_filename);
+    #else
 
-        std::clog << "Instantiating kernel" << std::endl;
-        xeus::xkernel kernel(config,
-                             xeus::get_user_name(),
-                             std::move(context),
-                             std::move(interpreter),
-                             xeus::make_xserver_default,
-                             std::move(hist), 
-                             std::move(logger));
+    std::exception_ptr kernel_error;
 
-        std::cout <<
-            "Starting xr kernel...\n\n"
-            "If you want to connect to this kernel from an other client, you can use"
-            " the " + connection_filename + " file."
-            << std::endl;
+    std::thread kernel_thread([&]() {
+        try {
+            run_kernel(
+                session,
+                std::move(interpreter),
+                connection_filename
+            );
+        } catch (...) {
+            kernel_error = std::current_exception();
+        }
 
-        kernel.start();
+        session.stop();
+    });
+
+    session.run();
+
+    kernel_thread.join();
+
+    if (kernel_error) {
+        std::rethrow_exception(kernel_error);
     }
-    else
-    {
-        xeus::xkernel kernel(xeus::get_user_name(),
-                             std::move(context),
-                             std::move(interpreter),
-                             xeus::make_xserver_default);
 
-        std::cout << "Getting config" << std::endl;
-        const auto& config = kernel.get_config();
-        std::cout << xeus::get_start_message(config) << std::endl;
-
-        kernel.start();
-    }
+    #endif
 
     return 0;
+
+
+} catch (const std::exception& e) {
+    std::cerr << "xr: " << e.what() << std::endl;
+    return EXIT_FAILURE;
+} catch (...) {
+    std::cerr << "xr: unknown exception" << std::endl;
+    return EXIT_FAILURE;
 }

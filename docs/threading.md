@@ -1,0 +1,157 @@
+# Threading architecture
+
+## Overview
+
+xeus-r separates the R runtime from the xeus kernel event loop.
+
+In native builds, the R runtime executes on the main thread, while the xeus kernel runs on a dedicated worker thread. This preserves R's thread-affinity requirements while allowing the kernel to manage Jupyter communication independently.
+
+In WebAssembly builds, R and xeus execute on the same thread, using the same session abstraction.
+
+## Thread ownership
+
+The R thread owns:
+
+- R runtime initialization and shutdown.
+- R evaluation and R API calls.
+- R objects and garbage collection.
+- Execution of R callbacks.
+
+The kernel thread owns:
+
+- The xeus kernel and its event loop.
+- Jupyter protocol communication.
+- Native comm operations and object destruction.
+
+Operations requiring access to resources owned by another thread must be dispatched through the session.
+
+## Bidirectional dispatch
+
+The `session` class coordinates communication between the two threads.
+
+- `invoke()` dispatches work to the R thread and waits for its result.
+- `invoke_kernel()` dispatches work to the kernel thread and waits for its result.
+- `post()` supports asynchronous dispatch to the R thread.
+- `post_kernel()` supports asynchronous reverse dispatch to the kernel thread.
+- `defer_kernel()` schedules work for a deferred cleanup boundary on the kernel thread.
+- `drain_kernel()` executes pending deferred kernel tasks.
+
+Synchronous dispatch supports reverse calls from R to the kernel during an active kernel-to-R invocation.
+
+While waiting for R evaluation to complete, the kernel thread processes queued reverse tasks. This allows R evaluation to call back into the kernel without deadlocking the original kernel request.
+
+Nested kernel-to-R invocations during reverse dispatch are not supported and are explicitly rejected.
+
+Tasks execute outside the session mutex.
+
+## R and C++ exception boundaries
+
+R errors use non-local jumps rather than C++ exceptions. These two error-handling mechanisms require explicit boundaries.
+
+`safe_execute()` provides a boundary for C++ code invoking the R API. It contains R non-local jumps using `R_ToplevelExec()` and propagates C++ exceptions back to the caller.
+
+When a C++ exception interrupts an R API operation, the boundary also ensures restoration of the R protection stack before propagating the original exception.
+
+`safe_call()` and `safe_native_call` provide the reverse boundary, converting C++ exceptions into R errors without allowing C++ exceptions to escape through R native routines.
+
+Registered native R routines use these exception trampolines.
+
+These boundaries do not provide general RAII guarantees for C++ objects whose lifetimes are interrupted by R non-local jumps.
+
+## Comm lifecycle
+
+R comm objects may be garbage-collected on the R thread, whereas their underlying xeus resources belong to the kernel thread.
+
+Native comm destruction is therefore deferred to the kernel thread.
+
+Deferred tasks are drained after message dispatch, when xeus is no longer processing the corresponding request or callback, and during normal kernel shutdown.
+
+This separation ensures that garbage collection does not directly destroy kernel-owned resources from the R thread. It also prevents premature destruction of native comms during active callbacks.
+
+Native comm and message external pointers are registered for finalization both during garbage collection and at R shutdown.
+
+### Comm target lifetime
+
+xeus comms retain references to their associated targets. Removing a target while comms referencing it remain alive can invalidate those references.
+
+As a temporary workaround, xeus-r implements logical target unregistration while retaining the underlying native target.
+
+Unregistered targets reject incoming comm openings. Re-registering a target restores its availability.
+
+Native target dispatchers remain stable across registrations. The current R callback is resolved dynamically through the R callback registry.
+
+This allows callbacks to be replaced, including from within an active callback, without destroying the currently executing native dispatcher.
+
+This workaround should remain until the underlying target lifetime issue is addressed in xeus.
+
+### Native comm initialization
+
+xeus-r also works around an uninitialized member in the xeus `xcomm` constructor by explicitly using its move constructor when creating outgoing comms or rejecting incoming comms.
+
+This workaround can be removed once the corresponding upstream fix is available in the supported xeus dependency.
+
+See [xeus PR #469](https://github.com/jupyter-xeus/xeus/pull/469).
+
+## Shutdown
+
+The normal native shutdown sequence preserves resource ownership:
+
+1. Stop the kernel event loop.
+2. Shut down the R runtime on the R thread.
+3. Drain deferred kernel tasks.
+4. Destroy the xeus kernel.
+5. Stop the R session event loop.
+6. Join the kernel worker thread.
+
+In particular, the kernel must remain alive while R shutdown can still trigger comm finalization.
+
+## WebAssembly
+
+WebAssembly builds use the same session abstraction without creating a dedicated kernel thread.
+
+The R and kernel thread identities coincide, so dispatch operations execute directly rather than through cross-thread queues.
+
+Deferred destruction remains necessary even in this single-threaded configuration, because native comms must not be destroyed while xeus is still using them.
+
+The Emscripten server binding therefore introduces a post-dispatch cleanup boundary around `js_notify_listener()`.
+
+R shutdown is performed during the shutdown request, with deferred kernel tasks drained at the subsequent post-dispatch boundary.
+
+## Testing
+
+The threading architecture is covered at three levels:
+
+- C++ session tests exercise dispatch, synchronization, reverse dispatch, thread ownership, deferred tasks and exception propagation.
+- Embedded R tests exercise R evaluation, exception boundaries, protection-stack restoration and exit finalization.
+- Python integration tests exercise the Jupyter protocol and comm lifecycle, including garbage collection, repeated comm creation and destruction, frontend- and R-initiated closure, callback replacement, target unregistration and re-registration, native exception recovery and shutdown with live comms.
+
+## Scope and limitations
+
+This architecture does not introduce a new interrupt-handling mechanism.
+
+The xeus comm lifetime and initialization workarounds are intentionally local to xeus-r.
+
+Exceptional startup, dispatch and shutdown paths do not necessarily provide the same cleanup guarantees as normal execution.
+
+In particular, exceptions escaping request implementations may not result in a complete Jupyter protocol reply. Request-level exception recovery and asynchronous task failure handling require further work.
+
+Comprehensive WebAssembly runtime validation remains future work.
+
+### Interoperability with cpp11
+
+The execution boundaries support `cpp11::unwind_exception`.
+
+- `safe_execute()` resumes the pending R unwind within
+  the `R_ToplevelExec()` boundary, converting an aborted
+  evaluation into `evaluation_error`.
+- `safe_call()` and `safe_native_call` resume the original
+  R unwind, preserving the original R condition.
+- Continuation tokens are consumed on the R session thread
+  rather than propagated across the session dispatch boundary.
+
+Unwind continuation takes place outside C++ catch blocks.
+
+`safe_execute()` provides a recovery boundary, not a
+substitute for unwind protection around individual R API
+calls. Unprotected R API calls may still bypass C++
+destructors through non-local jumps.

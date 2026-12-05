@@ -11,6 +11,8 @@ import shutil
 import tempfile
 import unittest
 import jupyter_kernel_test
+from queue import Empty
+from jupyter_client.manager import start_new_kernel
 
 class KernelTests(jupyter_kernel_test.KernelTests):
 
@@ -50,6 +52,741 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.assertIn("<html>", data["text/html"])
         self.assertIn("<h1>hello</h1>", data["text/html"])
 
+    def execute_comm_helper(self, code):
+        self.flush_channels()
+
+        msg_id = self.kc.execute(code)
+        messages = []
+
+        while True:
+            try:
+                msg = self.kc.get_iopub_msg(timeout=30)
+            except Empty:
+                print(f"\nTimeout waiting for request {msg_id}")
+
+                for received in messages:
+                    print(
+                        received["msg_type"],
+                        received["content"],
+                    )
+
+                raise
+            if msg["parent_header"].get("msg_id") != msg_id:
+                continue
+
+            messages.append(msg)
+
+            if (
+                msg["msg_type"] == "status"
+                and msg["content"]["execution_state"] == "idle"
+            ):
+                break
+
+        while True:
+            reply = self.kc.get_shell_msg(timeout=30)
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        return reply, messages
+
+    def send_comm_message(self, msg_type, content):
+        msg = self.kc.session.msg(
+            msg_type,
+            content=content,
+        )
+
+        self.kc.shell_channel.send(msg)
+
+        return msg["header"]["msg_id"]
+
+    def test_comm_gc(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+            comm <- cm$new_comm("xeusr_gc_test")
+            comm_id <- comm$id
+            comm$open()
+
+            stopifnot(
+                comm_id %in% names(cm$get_comm_info())
+            )
+
+            rm(comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        # A separate request ensures that the server has
+        # crossed the deferred destruction boundary.
+        reply, _ = self.execute_comm_helper(code="""
+            stopifnot(
+                !comm_id %in% names(cm$get_comm_info())
+            )
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+    def test_comm_gc_stress(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+
+            comm_ids <- vapply(seq_len(100), function(i) {
+                comm <- cm$new_comm("xeusr_gc_stress")
+                comm$open()
+                comm$id
+            }, character(1))
+
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        reply, _ = self.execute_comm_helper(code="""
+            info <- cm$get_comm_info()
+
+            stopifnot(
+                !any(comm_ids %in% names(info))
+            )
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+    def test_comm_gc_in_callback(self):
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+        target_name = "xeusr_gc_callback_test"
+
+        self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+            callback_called <- FALSE
+
+            gc_message_handler <- function(msg) {
+                callback_called <<- TRUE
+
+                rm("active_comm", envir = .GlobalEnv)
+                invisible(gc())
+                invisible(gc())
+            }
+
+            cm$register_comm_target(
+                "xeusr_gc_callback_test",
+                function(comm, request) {
+                    active_comm <<- comm
+                    comm$on_message(gc_message_handler)
+                }
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                exists("active_comm", envir = .GlobalEnv),
+                "{comm_id}" %in% names(cm$get_comm_info())
+            )
+        """)
+
+        self.send_comm_message("comm_msg", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(callback_called)
+            stopifnot(!exists("active_comm", envir = .GlobalEnv))
+
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            cm$unregister_comm_target("{target_name}")
+
+            stopifnot(20 + 22 == 42)
+        """)
+
+    def test_comm_close_from_r(self):
+        reply, messages = self.execute_comm_helper(code="""
+            cm <- hera::CommManager
+            comm <- cm$new_comm("xeusr_close_test")
+            comm_id <- comm$id
+
+            comm$open()
+            comm$close()
+        """)
+
+        comm_messages = [
+            msg for msg in messages
+            if msg["msg_type"] in ("comm_open", "comm_close")
+        ]
+
+        self.assertEqual(
+            [msg["msg_type"] for msg in comm_messages],
+            ["comm_open", "comm_close"],
+        )
+
+        self.assertEqual(
+            comm_messages[0]["content"]["comm_id"],
+            comm_messages[1]["content"]["comm_id"],
+        )
+
+        self.execute_comm_helper(code="""
+            rm(comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code="""
+            stopifnot(!comm_id %in% names(cm$get_comm_info()))
+            stopifnot(20 + 22 == 42)
+        """)
+
+    def test_comm_close_from_frontend(self):
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+        target_name = "xeusr_frontend_close_test"
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            close_called <- FALSE
+
+            close_handler <- function(msg) {{
+                close_called <<- TRUE
+            }}
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    active_comm <<- comm
+                    comm$on_close(close_handler)
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                "{comm_id}" %in% names(cm$get_comm_info())
+            )
+        """)
+
+        self.send_comm_message("comm_close", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(close_called)
+
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            rm(active_comm)
+            invisible(gc())
+            invisible(gc())
+
+            cm$unregister_comm_target("{target_name}")
+        """)
+
+    def test_comm_handler_replacement(self):
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+        target_name = "xeusr_handler_replacement_test"
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            events <- character()
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    active_comm <<- comm
+
+                    comm$on_message(function(msg) {{
+                        events <<- c(events, "first")
+                    }})
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code="""
+            stopifnot(exists("active_comm"))
+        """)
+
+        self.send_comm_message("comm_msg", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code="""
+            stopifnot(identical(events, "first"))
+
+            active_comm$on_message(function(msg) {
+                events <<- c(events, "second")
+            })
+
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.send_comm_message("comm_msg", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                identical(events, c("first", "second"))
+            )
+
+            active_comm$close()
+            rm(active_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            cm$unregister_comm_target("{target_name}")
+        """)
+
+    def test_comm_target_unregister(self):
+        from uuid import uuid4
+
+        target_name = "xeusr_target_unregister_test"
+        comm_id = uuid4().hex
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    active_comm <<- comm
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                "{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            cm$unregister_comm_target("{target_name}")
+
+            stopifnot(
+                "{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            active_comm$send()
+
+            active_comm$close()
+            rm(active_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+
+            stopifnot(20 + 22 == 42)
+        """)
+
+    def test_comm_target_unregister_in_callback(self):
+        from uuid import uuid4
+
+        target_name = "xeusr_target_unregister_callback_test"
+        comm_id = uuid4().hex
+        rejected_id = uuid4().hex
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            callback_count <- 0L
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    callback_count <<- callback_count + 1L
+                    active_comm <<- comm
+
+                    cm$unregister_comm_target("{target_name}")
+                }}
+            )
+        """)
+
+        # First comm: accepted, callback unregisters the target.
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(callback_count == 1L)
+
+            stopifnot(
+                "{comm_id}" %in% names(cm$get_comm_info())
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": rejected_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        while True:
+            msg = self.kc.get_iopub_msg(timeout=30)
+
+            if (
+                msg["msg_type"] == "comm_close"
+                and msg["content"]["comm_id"] == rejected_id
+            ):
+                break
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(callback_count == 1L)
+
+            stopifnot(
+                !"{rejected_id}" %in% names(cm$get_comm_info())
+            )
+
+            active_comm$close()
+            rm(active_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !"{comm_id}" %in% names(cm$get_comm_info())
+            )
+        """)
+
+    def test_comm_target_reregister(self):
+        from uuid import uuid4
+
+        target_name = "xeusr_target_reregister_test"
+        first_id = uuid4().hex
+        second_id = uuid4().hex
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            events <- character()
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    events <<- c(events, "first")
+                    first_comm <<- comm
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": first_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(identical(events, "first"))
+
+            cm$unregister_comm_target("{target_name}")
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    events <<- c(events, "second")
+                    second_comm <<- comm
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": second_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                identical(events, c("first", "second"))
+            )
+
+            stopifnot(
+                all(
+                    c("{first_id}", "{second_id}") %in%
+                        names(cm$get_comm_info())
+                )
+            )
+
+            first_comm$close()
+            second_comm$close()
+
+            rm(first_comm, second_comm)
+            invisible(gc())
+            invisible(gc())
+
+            cm$unregister_comm_target("{target_name}")
+        """)
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !any(
+                    c("{first_id}", "{second_id}") %in%
+                        names(cm$get_comm_info())
+                )
+            )
+        """)
+
+    def test_comm_target_reregister_from_r(self):
+        target_name = "xeusr_target_reregister_from_r_test"
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+
+            first_comm <- cm$new_comm("{target_name}")
+            first_id <- first_comm$id
+            first_comm$open()
+
+            cm$unregister_comm_target("{target_name}")
+
+            stopifnot(
+                is.null(cm$target_callback("{target_name}"))
+            )
+
+            # Implicitly re-register the target.
+            second_comm <- cm$new_comm("{target_name}")
+            second_id <- second_comm$id
+            second_comm$open()
+
+            stopifnot(
+                is.function(cm$target_callback("{target_name}")),
+                first_id != second_id,
+                all(
+                    c(first_id, second_id) %in%
+                        names(cm$get_comm_info())
+                )
+            )
+
+            first_comm$close()
+            second_comm$close()
+
+            cm$unregister_comm_target("{target_name}")
+
+            rm(first_comm, second_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                !any(
+                    c(first_id, second_id) %in%
+                        names(cm$get_comm_info())
+                )
+            )
+        """)
+
+    def test_native_exception_boundary(self):
+        self.execute_comm_helper(code="""
+            err <- tryCatch(
+                hera:::hera_dot_call(
+                    "xeusr_display_data",
+                    "invalid JSON",
+                    "{}"
+                ),
+                error = identity
+            )
+
+            stopifnot(inherits(err, "error"))
+            stopifnot(grepl("parse error", conditionMessage(err)))
+        """)
+
+        # Verify that subsequent requests still work.
+        self.execute_comm_helper(code="""
+            stopifnot(1L + 1L == 2L)
+        """)
+
+    def test_comm_target_reregister_in_callback(self):
+        from uuid import uuid4
+
+        target_name = "xeusr_target_reregister_in_callback"
+        first_id = uuid4().hex
+        second_id = uuid4().hex
+
+        self.execute_comm_helper(code=f"""
+            cm <- hera::CommManager
+            events <- character()
+
+            cm$register_comm_target(
+                "{target_name}",
+                function(comm, request) {{
+                    events <<- c(events, "first")
+                    first_comm <<- comm
+
+                    cm$register_comm_target(
+                        "{target_name}",
+                        function(comm, request) {{
+                            events <<- c(events, "second")
+                            second_comm <<- comm
+                        }}
+                    )
+
+                    events <<- c(events, "first_done")
+                }}
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": first_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(events, c("first", "first_done"))
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": second_id,
+            "target_name": target_name,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                identical(
+                    events,
+                    c("first", "first_done", "second")
+                ),
+                all(
+                    c("{first_id}", "{second_id}") %in%
+                        names(cm$get_comm_info())
+                )
+            )
+
+            first_comm$close()
+            second_comm$close()
+
+            cm$unregister_comm_target("{target_name}")
+
+            rm(first_comm, second_comm)
+            invisible(gc())
+            invisible(gc())
+        """)
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !any(
+                    c("{first_id}", "{second_id}") %in%
+                        names(cm$get_comm_info())
+                )
+            )
+        """)
+
+class KernelShutdownTests(unittest.TestCase):
+
+    def test_shutdown_with_live_comms(self):
+        km, kc = start_new_kernel(kernel_name="xr")
+
+        try:
+            process = km.provisioner.process
+
+            reply = kc.execute_interactive(
+                """
+                cm <- hera::CommManager
+
+                live_comms <- lapply(seq_len(100), function(i) {
+                    comm <- cm$new_comm("xeusr_shutdown_test")
+                    comm$open()
+                    comm
+                })
+
+                ids <- vapply(
+                    live_comms,
+                    function(comm) comm$id,
+                    character(1)
+                )
+
+                stopifnot(
+                    all(ids %in% names(cm$get_comm_info()))
+                )
+                """,
+                timeout=30,
+                output_hook=lambda msg: None,
+            )
+
+            self.assertEqual(
+                reply["content"]["status"],
+                "ok",
+                reply["content"],
+            )
+
+            # Request shutdown without automatic escalation
+            # to forced process termination.
+            kc.shutdown(restart=False)
+
+            reply = kc.get_control_msg(timeout=30)
+
+            self.assertEqual(
+                reply["msg_type"],
+                "shutdown_reply",
+            )
+
+            self.assertEqual(
+                process.wait(timeout=30),
+                0,
+            )
+
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
 
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:

@@ -6,6 +6,7 @@ on:
   push:
     branches:
     - main
+    - 'dev/**'
 
   schedule:
     - cron: '0 2 * * *' # run at 2 AM UTC
@@ -137,4 +138,4 @@ jobs:
         run: micromamba run -n xeus-r ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
-        run: micromamba run -n xeus-r pytest -sv test/test_xr_kernel.py
+        run: micromamba run -n xeus-r pytest -svx --tb=long test/test_xr_kernel.py

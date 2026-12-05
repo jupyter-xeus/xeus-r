@@ -1,4 +1,5 @@
 #define R_NO_REMAP
+#define STRICT_R_HEADERS
 
 #include "R.h"
 #include "Rinternals.h"
@@ -10,6 +11,7 @@
 #include "xeus/xmessage.hpp"
 #include "xeus/xcomm.hpp"
 #include "xeus/xlogger.hpp"
+#include "xr_safe.hpp"
 
 #ifdef EMSCRIPTEN
 #include "xeus-r/xinterpreter_wasm.hpp"
@@ -20,10 +22,14 @@
 #include <optional>
 #endif
 
+#include <string>
+#include <utility>
+#include <memory>
+#include <vector>
+#include <unordered_set>
+
 namespace xeus_r {
 namespace routines {
-
-
 #ifdef EMSCRIPTEN
 
 using emval = emscripten::val;
@@ -220,49 +226,99 @@ SEXP to_r_json(const nl::json& js) {
     return out;
 }
 
-SEXP kernel_info_request() {
-    auto info = xeus_r::get_interpreter()->kernel_info_request();
-    SEXP out = PROTECT(Rf_mkString(info.dump(4).c_str()));
-    Rf_classgets(out, Rf_mkString("json"));
-    UNPROTECT(1);
-    return out;
+SEXP kernel_info_request()
+{
+    auto* interpreter = get_interpreter();
+
+    auto info = interpreter->get_session().invoke_kernel(
+        [interpreter]() {
+            return interpreter->kernel_info_request();
+        }
+    );
+
+    return to_r_json(info);
 }
 
-SEXP publish_stream(SEXP name_, SEXP text_) {
-    auto name = CHAR(STRING_ELT(name_, 0));
-    auto text = CHAR(STRING_ELT(text_, 0));
+SEXP publish_stream(SEXP name_, SEXP text_)
+{
+    std::string name = CHAR(STRING_ELT(name_, 0));
+    std::string text = CHAR(STRING_ELT(text_, 0));
 
-    auto interpreter = xeus_r::get_interpreter();
-    interpreter->publish_stream(name, text);
+    auto* interpreter = get_interpreter();
 
-    return R_NilValue;
-}
-
-SEXP display_data(SEXP js_data, SEXP js_metadata){
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    
-    xeus_r::get_interpreter()->display_data(
-        std::move(data), std::move(metadata), /* transient = */ nl::json::object()
+    interpreter->get_session().post_kernel(
+        [
+            interpreter,
+            name = std::move(name),
+            text = std::move(text)
+        ]() {
+            interpreter->publish_stream(name, text);
+        }
     );
 
     return R_NilValue;
 }
 
-SEXP update_display_data(SEXP js_data, SEXP js_metadata){
+SEXP display_data(SEXP js_data, SEXP js_metadata)
+{
     auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
     auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    
-    xeus_r::get_interpreter()->update_display_data(
-        std::move(data), std::move(metadata), /* transient = */ nl::json::object()
+
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().post_kernel(
+        [
+            interpreter,
+            data = std::move(data),
+            metadata = std::move(metadata)
+        ]() mutable {
+            interpreter->display_data(
+                std::move(data),
+                std::move(metadata),
+                nl::json::object()
+            );
+        }
     );
 
     return R_NilValue;
 }
 
-SEXP clear_output(SEXP wait_) {
+SEXP update_display_data(SEXP js_data, SEXP js_metadata)
+{
+    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
+
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().post_kernel(
+        [
+            interpreter,
+            data = std::move(data),
+            metadata = std::move(metadata)
+        ]() mutable {
+            interpreter->update_display_data(
+                std::move(data),
+                std::move(metadata),
+                nl::json::object()
+            );
+        }
+    );
+
+    return R_NilValue;
+}
+
+SEXP clear_output(SEXP wait_)
+{
     bool wait = LOGICAL_ELT(wait_, 0) == TRUE;
-    xeus_r::get_interpreter()->clear_output(wait);
+
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().post_kernel(
+        [interpreter, wait]() {
+            interpreter->clear_output(wait);
+        }
+    );
+
     return R_NilValue;
 }
 
@@ -284,64 +340,331 @@ SEXP xeusr_log(SEXP level_, SEXP msg_) {
     return R_NilValue;
 }
 
+namespace {
+enum comm_handler_index {
+    MESSAGE_HANDLER = 0,
+    CLOSE_HANDLER = 1,
+    HANDLER_COUNT = 2
+};
+
+// Workaround for xeus target lifetime management:
+// xcomm holds a non-owning pointer to its xtarget.
+//
+// Keep unregistered targets alive until kernel teardown,
+// but prevent the creation of new comms against them.
+//
+// Accessed exclusively from the kernel thread.
+std::unordered_set<std::string> unregistered_targets;
+
+class comm_callback_state {
+public:
+    void set_handlers(SEXP handlers) noexcept {
+        m_handlers = handlers;
+    }
+
+    SEXP get_handler(comm_handler_index index) const {
+        if (m_handlers == nullptr) {
+            return R_NilValue;
+        }
+
+        return VECTOR_ELT(m_handlers, index);
+    }
+
+    void invalidate() noexcept {
+        m_handlers = nullptr;
+    }
+
+private:
+    SEXP m_handlers = nullptr;
+};
+
+class comm_handle {
+public:
+    comm_handle(
+        xeus_r::session& session,
+        std::unique_ptr<xeus::xcomm> comm,
+        SEXP handlers
+    )
+        : m_session(session),
+          m_comm(std::move(comm)),
+          m_callbacks(std::make_shared<comm_callback_state>())
+    {
+        m_callbacks->set_handlers(handlers);
+    }
+
+    comm_handle(const comm_handle&) = delete;
+    comm_handle& operator=(const comm_handle&) = delete;
+
+    xeus::xcomm& get() noexcept {
+        return *m_comm;
+    }
+
+    std::shared_ptr<comm_callback_state> callbacks() const {
+        return m_callbacks;
+    }
+
+    void dispose() {
+        m_callbacks->invalidate();
+
+        if (!m_comm) {
+            return;
+        }
+
+        auto* comm = m_comm.get();
+
+        m_session.defer_kernel([comm]() {
+            delete comm;
+        });
+
+        m_comm.release();
+    }
+
+private:
+    xeus_r::session& m_session;
+    std::unique_ptr<xeus::xcomm> m_comm;
+    std::shared_ptr<comm_callback_state> m_callbacks;
+};
+
+void comm_finalizer(SEXP xp) {
+    auto* handle = static_cast<comm_handle*>(
+        R_ExternalPtrAddr(xp)
+    );
+
+    if (handle == nullptr) {
+        return;
+    }
+
+    try {
+        handle->dispose();
+    } catch (...) {
+        // Retain ownership if scheduling failed.
+        return;
+    }
+
+    R_ClearExternalPtr(xp);
+
+    delete handle;
+}
+
+SEXP make_comm_external_ptr(
+    std::unique_ptr<xeus::xcomm> comm
+) {
+    SEXP handlers = PROTECT(
+        Rf_allocVector(VECSXP, HANDLER_COUNT)
+    );
+
+    SEXP xp = PROTECT(
+        R_MakeExternalPtr(
+            nullptr,
+            R_NilValue,
+            handlers
+        )
+    );
+
+    R_RegisterCFinalizerEx(
+        xp,
+        comm_finalizer,
+        TRUE
+    );
+
+    R_SetExternalPtrAddr(
+        xp,
+        new comm_handle(
+            get_interpreter()->get_session(),
+            std::move(comm),
+            handlers
+        )
+    );
+
+    UNPROTECT(2);
+
+    return xp;
+}
+
+comm_handle& get_comm_handle(SEXP xp) {
+    auto* handle = static_cast<comm_handle*>(
+        R_ExternalPtrAddr(xp)
+    );
+
+    if (handle == nullptr) {
+        Rf_error("Invalid comm external pointer");
+    }
+
+    return *handle;
+}
+
+xeus::xcomm& get_comm(SEXP xp) {
+    return get_comm_handle(xp).get();
+}
+}
+
 SEXP CommManager__register_target(SEXP name_) {
-    using namespace xeus_r;
-
     std::string name = CHAR(STRING_ELT(name_, 0));
-    
-    auto callback = [name](xeus::xcomm&& comm, xeus::xmessage request) {
-        // comm
-        auto ptr_comm = new xeus::xcomm(std::move(comm));
-        SEXP xp_comm = PROTECT(R_MakeExternalPtr(
-            reinterpret_cast<void*>(ptr_comm), R_NilValue, R_NilValue
-        ));
-        R_RegisterCFinalizerEx(xp_comm, [](SEXP xp) {
-            delete reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp));
-        }, FALSE);
-        SEXP r6_comm = PROTECT(r::new_hera_r6("Comm", xp_comm));
 
-        // request
-        auto ptr_request = new xeus::xmessage(std::move(request));
-        SEXP xptr_request = PROTECT(R_MakeExternalPtr(
-            reinterpret_cast<void*>(ptr_request), R_NilValue, R_NilValue
-        ));
-        R_RegisterCFinalizerEx(xptr_request, [](SEXP xp) {
-            delete reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xp));
-        }, FALSE);
-        SEXP r6_request = PROTECT(r::new_hera_r6("Message", xptr_request));
+    auto* interpreter = get_interpreter();
 
-        // callback
-        r::invoke_hera_fn(".CommManager__register_target_callback", r6_comm, r6_request);
+    auto callback = [interpreter, name](
+        xeus::xcomm&& comm,
+        xeus::xmessage request
+    ) {
+        if (unregistered_targets.count(name)) {
+            // Work around the uninitialized m_moved_from member in xeus 6.2.0.
+            // until https://github.com/jupyter-xeus/xeus/pull/469
+            xeus::xcomm rejected_comm(std::move(comm));
 
-        UNPROTECT(4);
+            rejected_comm.close(
+                nl::json::object(),
+                nl::json::object(),
+                {}
+            );
+            return;
+        }
+        interpreter->get_session().invoke(
+            [
+                comm = std::make_unique<xeus::xcomm>(
+                    std::move(comm)
+                ),
+                request = std::move(request)
+            ]() mutable {
+                r::safe_execute([&]() {
+                    // comm
+                    SEXP xp_comm = PROTECT(
+                        make_comm_external_ptr(std::move(comm))
+                    );
+
+                    SEXP r6_comm = PROTECT(
+                        r::new_hera_r6("Comm", xp_comm)
+                    );
+
+                    // request
+                    auto ptr_request = new xeus::xmessage(
+                        std::move(request)
+                    );
+
+                    SEXP xptr_request = PROTECT(
+                        R_MakeExternalPtr(
+                            ptr_request,
+                            R_NilValue,
+                            R_NilValue
+                        )
+                    );
+
+                    R_RegisterCFinalizerEx(
+                        xptr_request,
+                        [](SEXP xp) {
+                            delete static_cast<xeus::xmessage*>(
+                                R_ExternalPtrAddr(xp)
+                            );
+
+                            R_ClearExternalPtr(xp);
+                        },
+                        TRUE
+                    );
+
+                    SEXP r6_request = PROTECT(
+                        r::new_hera_r6("Message", xptr_request)
+                    );
+
+                    // callback
+                    r::invoke_hera_fn(
+                        ".CommManager__register_target_callback",
+                        r6_comm,
+                        r6_request
+                    );
+
+                    UNPROTECT(4);
+                });
+            }
+        );
     };
 
-    get_interpreter()->comm_manager().register_comm_target(name, callback);
+    interpreter->get_session().invoke_kernel(
+        [
+            interpreter,
+            name = std::move(name),
+            callback = std::move(callback)
+        ]() {
+
+            auto& manager = interpreter->comm_manager();
+
+            // Keep the native target and its dispatcher stable.
+            // R resolves the current callback at invocation time.
+            if (!manager.target(name)) {
+                manager.register_comm_target(name, callback);
+            }
+
+            unregistered_targets.erase(name);
+        }
+    );
+
     return R_NilValue;
 }
 
 SEXP CommManager__unregister_target(SEXP name_) {
     std::string name = CHAR(STRING_ELT(name_, 0));
 
-    xeus_r::get_interpreter()->comm_manager().unregister_comm_target(name);
+    auto* interpreter = get_interpreter();
+
+    interpreter->get_session().invoke_kernel(
+        [interpreter, name = std::move(name)]() {
+            // Do not destroy the native xtarget: surviving
+            // xcomm instances may still reference it.
+            if (interpreter->comm_manager().target(name)) {
+                unregistered_targets.insert(name);
+            }
+        }
+    );
+
     return R_NilValue;
 }
 
-SEXP CommManager__new_comm(SEXP target_name_, SEXP s_description) {
-    auto target = get_interpreter()->comm_manager().target(CHAR(STRING_ELT(target_name_, 0)));
-    if (target == nullptr) {
+SEXP CommManager__new_comm(
+    SEXP target_name_,
+    SEXP s_description
+) {
+    std::string target_name = CHAR(
+        STRING_ELT(target_name_, 0)
+    );
+
+    auto* interpreter = get_interpreter();
+
+    auto comm = interpreter->get_session().invoke_kernel(
+        [
+            interpreter,
+            target_name = std::move(target_name)
+        ]() -> std::unique_ptr<xeus::xcomm> {
+            // Reject logically unregistered targets.
+            if (unregistered_targets.count(target_name)) {
+                return nullptr;
+            }
+
+            auto target = interpreter->comm_manager().target(
+                target_name
+            );
+
+            if (target == nullptr) {
+                return nullptr;
+            }
+
+            // Work around the uninitialized m_moved_from member in xeus 6.2.0.
+            // The move constructor explicitly initializes it.
+            return std::make_unique<xeus::xcomm>(
+                xeus::xcomm(target, xeus::new_xguid())
+            );
+        }
+    );
+
+    if (!comm) {
         return R_NilValue;
     }
 
-    auto id = xeus::new_xguid();
-    auto comm = new xeus::xcomm(target, id);
-    SEXP xp_comm = PROTECT(R_MakeExternalPtr(
-        reinterpret_cast<void*>(comm), R_NilValue, R_NilValue
-    ));
-    R_RegisterCFinalizerEx(xp_comm, [](SEXP xp) {
-        delete reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp));
-    }, FALSE);
-    SEXP r6_comm = PROTECT(r::new_hera_r6("Comm", xp_comm, s_description));
+    SEXP xp_comm = PROTECT(
+        make_comm_external_ptr(std::move(comm))
+    );
+
+    SEXP r6_comm = PROTECT(
+        r::new_hera_r6("Comm", xp_comm, s_description)
+    );
 
     UNPROTECT(2);
 
@@ -349,58 +672,108 @@ SEXP CommManager__new_comm(SEXP target_name_, SEXP s_description) {
 }
 
 SEXP CommManager__get_comm_info(SEXP target_name_) {
-    auto comms = get_interpreter()->comm_manager().comms();
-    
     bool keep_all = Rf_isNull(target_name_);
-    std::string target_name(keep_all ? "" : CHAR(STRING_ELT(target_name_, 0)));
-    
-    size_t comms_size = comms.size(); 
-    size_t size = 0;
-    if (keep_all) {
-        size = comms_size;
-    } else {
-        auto comm_it = comms.begin();
-        for (size_t i = 0; i < comms_size; i++, ++comm_it) {
-            if (target_name == comm_it->second->target().name()) {
-                size++;
+
+    std::string target_name(
+        keep_all ? "" : CHAR(STRING_ELT(target_name_, 0))
+    );
+
+    auto* interpreter = get_interpreter();
+
+    auto comms = interpreter->get_session().invoke_kernel(
+        [
+            interpreter,
+            keep_all,
+            target_name = std::move(target_name)
+        ]() {
+            std::vector<
+                std::pair<std::string, std::string>
+            > result;
+
+            const auto& comms =
+                interpreter->comm_manager().comms();
+
+            result.reserve(comms.size());
+
+            for (const auto& entry : comms) {
+                const auto& name =
+                    entry.second->target().name();
+
+                if (keep_all || target_name == name) {
+                    result.emplace_back(entry.first, name);
+                }
             }
+
+            return result;
         }
+    );
+
+    R_xlen_t size = static_cast<R_xlen_t>(comms.size());
+
+    SEXP info = PROTECT(
+        Rf_allocVector(VECSXP, size)
+    );
+
+    SEXP info_names = PROTECT(
+        Rf_allocVector(STRSXP, size)
+    );
+
+    SEXP str_target_name = PROTECT(
+        Rf_mkString("target_name")
+    );
+
+    for (R_xlen_t i = 0; i < size; ++i) {
+        const auto& entry = comms[i];
+
+        SEXP x = PROTECT(
+            Rf_allocVector(STRSXP, 1)
+        );
+
+        Rf_namesgets(x, str_target_name);
+
+        SET_STRING_ELT(
+            x, 0, Rf_mkChar(entry.second.c_str())
+        );
+
+        SET_VECTOR_ELT(info, i, x);
+
+        UNPROTECT(1);
+
+        SET_STRING_ELT(
+            info_names, i, Rf_mkChar(entry.first.c_str())
+        );
     }
 
-    SEXP info = PROTECT(Rf_allocVector(VECSXP, size));
-    SEXP info_names = PROTECT(Rf_allocVector(STRSXP, size));
-    SEXP str_target_name = PROTECT(Rf_mkString("target_name"));
-    auto comm_it = comms.begin();
-    
-    for (size_t i = 0; comm_it != comms.end(); ++comm_it) {
-        auto* comm = comm_it->second;
-        if (keep_all || target_name == comm->target().name()) {
-            SEXP x = PROTECT(Rf_allocVector(STRSXP, 1));
-            Rf_namesgets(x, str_target_name);
-            SET_STRING_ELT(x, 0, Rf_mkChar(comm_it->second->target().name().c_str()));
-            
-            SET_VECTOR_ELT(info, i, x);
-            UNPROTECT(1);
-
-            SET_STRING_ELT(info_names, i, Rf_mkChar(comm_it->first.c_str()));
-            i++;
-        }
-    }
     Rf_namesgets(info, info_names);
+
     UNPROTECT(3);
+
     return info;
 }
 
 SEXP Comm__id(SEXP xp_comm) {
-    auto comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    return Rf_mkString(comm->id().c_str());
+    auto* comm = &get_comm(xp_comm);
+
+    auto id = get_interpreter()->get_session().invoke_kernel(
+        [comm]() {
+            return std::string(comm->id().c_str());
+        }
+    );
+
+    return Rf_mkString(id.c_str());
 }
 
 SEXP Comm__target_name(SEXP xp_comm) {
-    auto comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    return Rf_mkString(comm->target().name().c_str());
-}
+    auto* comm = &get_comm(xp_comm);
 
+    auto name = get_interpreter()->get_session().invoke_kernel(
+        [comm]() {
+            return std::string(comm->target().name());
+        }
+    );
+
+    return Rf_mkString(name.c_str());
+}
 namespace {
 xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
     xeus::buffer_sequence out;
@@ -418,68 +791,221 @@ xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
 }
 }
 
-SEXP Comm__open(SEXP xp_comm, SEXP js_metadata, SEXP js_data, SEXP r_buffers) {
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+SEXP Comm__open(
+    SEXP xp_comm,
+    SEXP js_metadata,
+    SEXP js_data,
+    SEXP r_buffers
+) {
+    auto metadata = nl::json::parse(
+        CHAR(STRING_ELT(js_metadata, 0))
+    );
 
-    auto* comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    comm->open(metadata, data, to_buffer_sequence(r_buffers));
+    auto data = nl::json::parse(
+        CHAR(STRING_ELT(js_data, 0))
+    );
+
+    auto buffers = to_buffer_sequence(r_buffers);
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            metadata = std::move(metadata),
+            data = std::move(data),
+            buffers = std::move(buffers)
+        ]() mutable {
+            comm->open(metadata, data, std::move(buffers));
+        }
+    );
 
     return R_NilValue;
 }
 
-SEXP Comm__close(SEXP xp_comm, SEXP js_metadata, SEXP js_data, SEXP r_buffers) {
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+SEXP Comm__close(
+    SEXP xp_comm,
+    SEXP js_metadata,
+    SEXP js_data,
+    SEXP r_buffers
+) {
+    auto metadata = nl::json::parse(
+        CHAR(STRING_ELT(js_metadata, 0))
+    );
 
-    auto* comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    comm->close(metadata, data, to_buffer_sequence(r_buffers));
+    auto data = nl::json::parse(
+        CHAR(STRING_ELT(js_data, 0))
+    );
+
+    auto buffers = to_buffer_sequence(r_buffers);
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            metadata = std::move(metadata),
+            data = std::move(data),
+            buffers = std::move(buffers)
+        ]() mutable {
+            comm->close(metadata, data, std::move(buffers));
+        }
+    );
 
     return R_NilValue;
 }
 
-SEXP Comm__send(SEXP xp_comm, SEXP js_metadata, SEXP js_data, SEXP r_buffers) {
-    auto metadata = nl::json::parse(CHAR(STRING_ELT(js_metadata, 0)));
-    auto data = nl::json::parse(CHAR(STRING_ELT(js_data, 0)));
+SEXP Comm__send(
+    SEXP xp_comm,
+    SEXP js_metadata,
+    SEXP js_data,
+    SEXP r_buffers
+) {
+    auto metadata = nl::json::parse(
+        CHAR(STRING_ELT(js_metadata, 0))
+    );
 
-    auto* comm = reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm));
-    comm->send(metadata, data, to_buffer_sequence(r_buffers));
+    auto data = nl::json::parse(
+        CHAR(STRING_ELT(js_data, 0))
+    );
+
+    auto buffers = to_buffer_sequence(r_buffers);
+    auto* comm = &get_comm(xp_comm);
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            metadata = std::move(metadata),
+            data = std::move(data),
+            buffers = std::move(buffers)
+        ]() mutable {
+            comm->send(metadata, data, std::move(buffers));
+        }
+    );
 
     return R_NilValue;
 }
 
 class Comm_Message_handler {
 public:
-    Comm_Message_handler(SEXP handler) : m_handler(handler){}
+    Comm_Message_handler(
+        std::shared_ptr<comm_callback_state> callbacks,
+        comm_handler_index index
+    )
+        : m_callbacks(std::move(callbacks)),
+          m_index(index)
+    {
+    }
 
-    inline void operator()(xeus::xmessage message) {
-        auto ptr_message = new xeus::xmessage(std::move(message));
-        SEXP xptr_message = PROTECT(R_MakeExternalPtr(
-            reinterpret_cast<void*>(ptr_message), R_NilValue, R_NilValue
-        ));
-        R_RegisterCFinalizerEx(xptr_message, [](SEXP xp) {
-            delete reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xp));
-        }, FALSE);
-        
-        SEXP msg = PROTECT(r::new_hera_r6("Message", xptr_message));
-        SEXP call = PROTECT(r::r_call(m_handler, msg));
-        
-        Rf_eval(call, R_GlobalEnv);
-        
-        UNPROTECT(3);
+    void operator()(xeus::xmessage message)
+    {
+        auto* interpreter = get_interpreter();
+
+        interpreter->get_session().invoke(
+            [
+                callbacks = m_callbacks,
+                index = m_index,
+                message = std::move(message)
+            ]() mutable {
+                r::safe_execute([&]() {
+                    SEXP handler = callbacks->get_handler(index);
+
+                    if (handler == R_NilValue) {
+                        return;
+                    }
+
+                    PROTECT(handler);
+
+                    auto ptr_message = new xeus::xmessage(
+                        std::move(message)
+                    );
+
+                    SEXP xptr_message = PROTECT(
+                        R_MakeExternalPtr(
+                            ptr_message,
+                            R_NilValue,
+                            R_NilValue
+                        )
+                    );
+
+                    R_RegisterCFinalizerEx(
+                        xptr_message,
+                        [](SEXP xp) {
+                            delete static_cast<xeus::xmessage*>(
+                                R_ExternalPtrAddr(xp)
+                            );
+
+                            R_ClearExternalPtr(xp);
+                        },
+                        TRUE
+                    );
+
+                    SEXP msg = PROTECT(
+                        r::new_hera_r6("Message", xptr_message)
+                    );
+
+                    SEXP call = PROTECT(
+                        r::r_call(handler, msg)
+                    );
+
+                    Rf_eval(call, R_GlobalEnv);
+
+                    UNPROTECT(4);
+                });
+            }
+        );
     }
 
 private:
-    SEXP m_handler;
+    std::shared_ptr<comm_callback_state> m_callbacks;
+    comm_handler_index m_index;
 };
 
-SEXP Comm__on_close(SEXP xp_comm, SEXP handler) {
-    reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm))->on_close(Comm_Message_handler(handler));
+SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
+    auto& handle = get_comm_handle(xp_comm);
+    auto* comm = &handle.get();
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            callback = Comm_Message_handler(
+                handle.callbacks(),
+                MESSAGE_HANDLER
+            )
+        ]() {
+            comm->on_message(callback);
+        }
+    );
+
+    SET_VECTOR_ELT(
+        R_ExternalPtrProtected(xp_comm),
+        MESSAGE_HANDLER,
+        handler
+    );
+
     return R_NilValue;
 }
 
-SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
-    reinterpret_cast<xeus::xcomm*>(R_ExternalPtrAddr(xp_comm))->on_message(Comm_Message_handler(handler));
+SEXP Comm__on_close(SEXP xp_comm, SEXP handler) {
+    auto& handle = get_comm_handle(xp_comm);
+    auto* comm = &handle.get();
+
+    get_interpreter()->get_session().invoke_kernel(
+        [
+            comm,
+            callback = Comm_Message_handler(
+                handle.callbacks(),
+                CLOSE_HANDLER
+            )
+        ]() {
+            comm->on_close(callback);
+        }
+    );
+
+    SET_VECTOR_ELT(
+        R_ExternalPtrProtected(xp_comm),
+        CLOSE_HANDLER,
+        handler
+    );
+
     return R_NilValue;
 }
 
@@ -516,10 +1042,12 @@ SEXP Message__get_buffers(SEXP xptr_msg) {
     UNPROTECT(1);
     return out;
 }
-
 }
 
-#ifdef __GNUC__
+#if defined(__clang__)
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
+#elif defined(__GNUC__)
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wcast-function-type"
 #endif
@@ -527,39 +1055,39 @@ void register_r_routines() {
     DllInfo *info = R_getEmbeddingDllInfo();
 
     static const R_CallMethodDef callMethods[]  = {
-        {"xeusr_kernel_info_request"       , (DL_FUNC) &routines::kernel_info_request     , 0},
-        {"xeusr_publish_stream"            , (DL_FUNC) &routines::publish_stream          , 2},
-        {"xeusr_display_data"              , (DL_FUNC) &routines::display_data            , 2},
-        {"xeusr_update_display_data"       , (DL_FUNC) &routines::update_display_data     , 2},
-        {"xeusr_clear_output"              , (DL_FUNC) &routines::clear_output            , 1},
-        {"xeusr_is_complete_request"       , (DL_FUNC) &routines::is_complete_request     , 1},
-        {"xeusr_log"                       , (DL_FUNC) &routines::xeusr_log               , 2},
+        {"xeusr_kernel_info_request"       , (DL_FUNC) r::safe_native_call<routines::kernel_info_request>     , 0},
+        {"xeusr_publish_stream"            , (DL_FUNC) r::safe_native_call<routines::publish_stream>          , 2},
+        {"xeusr_display_data"              , (DL_FUNC) r::safe_native_call<routines::display_data>            , 2},
+        {"xeusr_update_display_data"       , (DL_FUNC) r::safe_native_call<routines::update_display_data>     , 2},
+        {"xeusr_clear_output"              , (DL_FUNC) r::safe_native_call<routines::clear_output>            , 1},
+        {"xeusr_is_complete_request"       , (DL_FUNC) r::safe_native_call<routines::is_complete_request>     , 1},
+        {"xeusr_log"                       , (DL_FUNC) r::safe_native_call<routines::xeusr_log>               , 2},
         
         // CommManager
-        {"CommManager__register_target"    , (DL_FUNC) &routines::CommManager__register_target, 1},
-        {"CommManager__unregister_target"  , (DL_FUNC) &routines::CommManager__unregister_target, 1},
-        {"CommManager__new_comm"           , (DL_FUNC) &routines::CommManager__new_comm, 2},
-        {"CommManager__get_comm_info"      , (DL_FUNC) &routines::CommManager__get_comm_info, 1},
+        {"CommManager__register_target"    , (DL_FUNC) r::safe_native_call<routines::CommManager__register_target>, 1},
+        {"CommManager__unregister_target"  , (DL_FUNC) r::safe_native_call<routines::CommManager__unregister_target>, 1},
+        {"CommManager__new_comm"           , (DL_FUNC) r::safe_native_call<routines::CommManager__new_comm>, 2},
+        {"CommManager__get_comm_info"      , (DL_FUNC) r::safe_native_call<routines::CommManager__get_comm_info>, 1},
         
         // Comm
-        {"Comm__id"                        , (DL_FUNC) &routines::Comm__id, 1},
-        {"Comm__target_name"               , (DL_FUNC) &routines::Comm__target_name, 1},
-        {"Comm__open"                      , (DL_FUNC) &routines::Comm__open, 4},
-        {"Comm__close"                     , (DL_FUNC) &routines::Comm__close, 4},
-        {"Comm__send"                      , (DL_FUNC) &routines::Comm__send, 4},
-        {"Comm__on_close"                  , (DL_FUNC) &routines::Comm__on_close, 2},
-        {"Comm__on_message"                , (DL_FUNC) &routines::Comm__on_message, 2},
+        {"Comm__id"                        , (DL_FUNC) r::safe_native_call<routines::Comm__id>, 1},
+        {"Comm__target_name"               , (DL_FUNC) r::safe_native_call<routines::Comm__target_name>, 1},
+        {"Comm__open"                      , (DL_FUNC) r::safe_native_call<routines::Comm__open>, 4},
+        {"Comm__close"                     , (DL_FUNC) r::safe_native_call<routines::Comm__close>, 4},
+        {"Comm__send"                      , (DL_FUNC) r::safe_native_call<routines::Comm__send>, 4},
+        {"Comm__on_close"                  , (DL_FUNC) r::safe_native_call<routines::Comm__on_close>, 2},
+        {"Comm__on_message"                , (DL_FUNC) r::safe_native_call<routines::Comm__on_message>, 2},
 
         // Message aka xeus::xmessage
-        {"Message__get_content"            , (DL_FUNC) &routines::Message__get_content, 1},
-        {"Message__get_header"             , (DL_FUNC) &routines::Message__get_header, 1},
-        {"Message__get_parent_header"      , (DL_FUNC) &routines::Message__get_parent_header, 1},
-        {"Message__get_metadata"           , (DL_FUNC) &routines::Message__get_metadata, 1},
-        {"Message__get_buffers"            , (DL_FUNC) &routines::Message__get_buffers, 1},
+        {"Message__get_content"            , (DL_FUNC) r::safe_native_call<routines::Message__get_content>, 1},
+        {"Message__get_header"             , (DL_FUNC) r::safe_native_call<routines::Message__get_header>, 1},
+        {"Message__get_parent_header"      , (DL_FUNC) r::safe_native_call<routines::Message__get_parent_header>, 1},
+        {"Message__get_metadata"           , (DL_FUNC) r::safe_native_call<routines::Message__get_metadata>, 1},
+        {"Message__get_buffers"            , (DL_FUNC) r::safe_native_call<routines::Message__get_buffers>, 1},
 
         // lite methods / polyfills
         #ifdef EMSCRIPTEN
-        {"xeus_download_file"                , (DL_FUNC) &routines::xeus_download_file, 8},
+        {"xeus_download_file"                , (DL_FUNC) r::safe_native_call<routines::xeus_download_file>, 8},
         #endif
 
         {NULL, NULL, 0}
@@ -567,8 +1095,9 @@ void register_r_routines() {
 
     R_registerRoutines(info, NULL, callMethods, NULL, NULL);
 }
-#ifdef __GNUC__
+#if defined(__clang__)
+    #pragma clang diagnostic pop
+#elif defined(__GNUC__)
     #pragma GCC diagnostic pop
 #endif
-
 }

@@ -10,18 +10,22 @@
 #ifndef XEUS_R_INTERPRETER_HPP
 #define XEUS_R_INTERPRETER_HPP
 
+#include <string>
+#include <memory>
+#include <sstream>
+#include <type_traits>
+
 #ifdef __GNUC__
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wattributes"
 #endif
 
-#include <string>
-#include <memory>
-
 #include "nlohmann/json.hpp"
 
 #include "xeus_r_config.hpp"
 #include "xeus/xinterpreter.hpp"
+
+#include "xsession.hpp"
 
 namespace nl = nlohmann;
 
@@ -31,10 +35,21 @@ namespace xeus_r
     {
     public:
         interpreter() = delete;
-        interpreter(int argc, char* argv[]);
-        virtual ~interpreter() = default;
+        interpreter(int argc, char* argv[], session& session);
+        ~interpreter() override;
 
         std::stringstream capture_stream;
+
+        void write_console(std::string output, int otype);
+        std::string read_console(const std::string& prompt);
+
+        session& get_session() noexcept
+        {
+            return m_session;
+        }
+
+        void shutdown_r();
+
 
     protected:
 
@@ -61,6 +76,15 @@ namespace xeus_r
         nl::json shutdown_request_impl(bool restart) override;
 
         nl::json interrupt_request_impl() override;
+
+    private:
+        session& m_session;
+
+        template <class F>
+        auto invoke_r(F&& f) -> std::invoke_result_t<F>;
+
+        bool m_r_shutdown = false;
+
     };
 
     interpreter* get_interpreter();
