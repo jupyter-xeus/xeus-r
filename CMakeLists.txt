@@ -91,7 +91,13 @@ endif()
 
 # Dependencies
 # ============
-set(xeus_REQUIRED_VERSION 5.0.0)
+# emscripten-forge currently provides xeus 6.0.6.
+if(EMSCRIPTEN)
+    set(xeus_REQUIRED_VERSION 6.0.6)
+else()
+    set(xeus_REQUIRED_VERSION 6.2.0)
+endif()
+
 set(xeus_zmq_REQUIRED_VERSION 3.0.0)
 
 if(NOT TARGET xeus AND NOT TARGET xeus-static)
