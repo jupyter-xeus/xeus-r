@@ -136,3 +136,22 @@ Exceptional startup, dispatch and shutdown paths do not necessarily provide the 
 In particular, exceptions escaping request implementations may not result in a complete Jupyter protocol reply. Request-level exception recovery and asynchronous task failure handling require further work.
 
 Comprehensive WebAssembly runtime validation remains future work.
+
+### Interoperability with cpp11
+
+The execution boundaries support `cpp11::unwind_exception`.
+
+- `safe_execute()` resumes the pending R unwind within
+  the `R_ToplevelExec()` boundary, converting an aborted
+  evaluation into `evaluation_error`.
+- `safe_call()` and `safe_native_call` resume the original
+  R unwind, preserving the original R condition.
+- Continuation tokens are consumed on the R session thread
+  rather than propagated across the session dispatch boundary.
+
+Unwind continuation takes place outside C++ catch blocks.
+
+`safe_execute()` provides a recovery boundary, not a
+substitute for unwind protection around individual R API
+calls. Unprotected R API calls may still bypass C++
+destructors through non-local jumps.
