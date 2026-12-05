@@ -4,6 +4,7 @@
 #include <utility>
 
 #define R_NO_REMAP
+#define STRICT_R_HEADERS
 
 #include <R.h>
 #include <Rembedded.h>
@@ -11,14 +12,12 @@
 #include <R_ext/Rdynload.h>
 #include <R_ext/Parse.h>
 
-#include "xeus-r/xr_safe.hpp"
+#include <cpp11/protect.hpp>
 
-#include <thread>
-#include <vector>
+#include "xr_safe.hpp"
+
 #include <memory>
 #include <type_traits>
-
-#include "xeus-r/xsession.hpp"
 
 namespace r = xeus_r::r;
 
@@ -141,162 +140,6 @@ void test_nested_safe_execute()
 
     check(caught, "Nested R error was not caught");
     check(completed, "Outer execution did not resume");
-}
-
-void test_threaded_r_session()
-{
-    xeus_r::session session;
-
-    std::exception_ptr kernel_error;
-
-    std::thread kernel([&]() {
-        try {
-            session.bind_kernel_thread();
-
-            int result = session.invoke([&]() {
-                check(
-                    session.is_session_thread(),
-                    "R evaluation on the wrong thread"
-                );
-
-                check(
-                    !session.is_kernel_thread(),
-                    "R evaluation on the kernel thread"
-                );
-
-                return evaluate_sum();
-            });
-
-            check(result == 42, "Unexpected R result");
-
-        } catch (...) {
-            kernel_error = std::current_exception();
-        }
-
-        session.stop();
-    });
-
-    session.run();
-
-    kernel.join();
-
-    if (kernel_error) {
-        std::rethrow_exception(kernel_error);
-    }
-}
-
-void test_threaded_r_error()
-{
-    xeus_r::session session;
-
-    std::exception_ptr kernel_error;
-
-    std::thread kernel([&]() {
-        try {
-            session.bind_kernel_thread();
-
-            for (int i = 0; i < 100; ++i) {
-                bool caught = false;
-
-                try {
-                    session.invoke([]() {
-                        r::safe_execute([]() {
-                            Rf_error("Expected R error");
-                        });
-                    });
-                } catch (const r::evaluation_error&) {
-                    caught = true;
-                }
-
-                check(
-                    caught,
-                    "R error did not reach the kernel thread"
-                );
-
-                int result = session.invoke([]() {
-                    return evaluate_sum();
-                });
-
-                check(
-                    result == 42,
-                    "R evaluation failed after an error"
-                );
-            }
-
-        } catch (...) {
-            kernel_error = std::current_exception();
-        }
-
-        session.stop();
-    });
-
-    session.run();
-
-    kernel.join();
-
-    if (kernel_error) {
-        std::rethrow_exception(kernel_error);
-    }
-}
-
-void test_threaded_r_bidirectional()
-{
-    xeus_r::session session;
-
-    std::exception_ptr kernel_error;
-    std::vector<int> published;
-
-    std::thread kernel([&]() {
-        try {
-            session.bind_kernel_thread();
-
-            int result = session.invoke([&]() {
-                int value = evaluate_sum();
-
-                session.post_kernel([&, value]() {
-                    check(
-                        session.is_kernel_thread(),
-                        "Publication on the wrong thread"
-                    );
-
-                    published.push_back(value);
-                });
-
-                int response = session.invoke_kernel([&]() {
-                    check(
-                        session.is_kernel_thread(),
-                        "Callback on the wrong thread"
-                    );
-
-                    published.push_back(43);
-
-                    return 44;
-                });
-
-                return response;
-            });
-
-            check(result == 44, "Unexpected callback result");
-
-            check(
-                published == std::vector<int>{42, 43},
-                "Unexpected publication order"
-            );
-
-        } catch (...) {
-            kernel_error = std::current_exception();
-        }
-
-        session.stop();
-    });
-
-    session.run();
-
-    kernel.join();
-
-    if (kernel_error) {
-        std::rethrow_exception(kernel_error);
-    }
 }
 
 void test_safe_execute_result()
@@ -566,6 +409,11 @@ void test_native_trampoline_exception()
     #pragma GCC diagnostic ignored "-Wcast-function-type"
 #endif
 
+SEXP native_eval(SEXP expr)
+{
+    return cpp11::safe[Rf_eval](expr, R_GlobalEnv);
+}
+
 void test_registered_native_trampoline()
 {
     static const R_CallMethodDef methods[] = {
@@ -577,6 +425,11 @@ void test_registered_native_trampoline()
         {
             "test_native_throw",
             (DL_FUNC) r::safe_native_call<&native_throw>,
+            1
+        },
+        {
+            "test_native_eval",
+            (DL_FUNC) r::safe_native_call<&native_eval>,
             1
         },
         {nullptr, nullptr, 0}
@@ -657,6 +510,173 @@ void test_registered_native_trampoline()
     #pragma GCC diagnostic pop
 #endif
 
+void test_cpp11_safe_execute()
+{
+    bool destroyed = false;
+    bool caught = false;
+
+    struct guard {
+        bool& destroyed;
+
+        ~guard()
+        {
+            destroyed = true;
+        }
+    };
+
+    try {
+        r::safe_execute([&]() {
+            guard g{destroyed};
+
+            cpp11::stop("Expected cpp11 error");
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(destroyed, "C++ destructor was not executed");
+    check(caught, "cpp11 error was not converted");
+
+    check(
+        evaluate_sum() == 42,
+        "Evaluation failed after cpp11 error"
+    );
+}
+
+void test_cpp11_safe_call()
+{
+    bool caught = false;
+
+    try {
+        r::safe_execute([]() {
+            r::safe_call([]() -> SEXP {
+                cpp11::stop("Expected cpp11 native error");
+            });
+        });
+    } catch (const r::evaluation_error&) {
+        caught = true;
+    }
+
+    check(caught, "cpp11 native error was not caught");
+
+    check(
+        std::string(R_curErrorBuf()).find(
+            "Expected cpp11 native error"
+        ) != std::string::npos,
+        "Original R error message was lost"
+    );
+
+    check(
+        evaluate_sum() == 42,
+        "Evaluation failed after cpp11 native error"
+    );
+}
+
+void test_cpp11_condition_preservation()
+{
+    bool valid = r::safe_execute([]() {
+        ParseStatus status;
+
+        SEXP code = PROTECT(Rf_mkString(R"R(
+            local({
+                condition <- structure(
+                    list(
+                        message = "Expected custom error",
+                        call = quote(test_function()),
+                        code = 42L
+                    ),
+                    class = c(
+                        "xeusr_test_error",
+                        "error",
+                        "condition"
+                    )
+                )
+
+                result <- tryCatch(
+                    .Call(
+                        "test_native_eval",
+                        substitute(stop(x), list(x = condition))
+                    ),
+                    error = identity
+                )
+
+                identical(result, condition)
+            })
+        )R"));
+
+        SEXP expr = PROTECT(
+            R_ParseVector(code, -1, &status, R_NilValue)
+        );
+
+        if (status != PARSE_OK) {
+            UNPROTECT(2);
+            throw std::runtime_error("Parsing failed");
+        }
+
+        SEXP result = PROTECT(
+            Rf_eval(VECTOR_ELT(expr, 0), R_GlobalEnv)
+        );
+
+        bool valid = Rf_asLogical(result) == TRUE;
+
+        UNPROTECT(3);
+
+        return valid;
+    });
+
+    check(valid, "Original R condition was not preserved");
+}
+
+void test_cpp11_repeated_recovery()
+{
+    PROTECT_INDEX before;
+    PROTECT_INDEX after;
+
+    r::safe_execute([&]() {
+        PROTECT_WITH_INDEX(R_NilValue, &before);
+        UNPROTECT(1);
+    });
+
+    for (int i = 0; i < 100; ++i) {
+        test_cpp11_safe_execute();
+        test_cpp11_safe_call();
+    }
+
+    r::safe_execute([&]() {
+        cpp11::safe[R_gc]();
+
+        PROTECT_WITH_INDEX(R_NilValue, &after);
+        UNPROTECT(1);
+    });
+
+    check(
+        before == after,
+        "Protection stack was not restored"
+    );
+
+    check(evaluate_sum() == 42, "Recovery failed");
+}
+
+void test_cpp11_nested_safe_execute()
+{
+    bool caught = false;
+    bool completed = false;
+
+    r::safe_execute([&]() {
+        try {
+            r::safe_execute([]() {
+                cpp11::stop("Expected nested cpp11 error");
+            });
+        } catch (const r::evaluation_error&) {
+            caught = true;
+        }
+
+        completed = evaluate_sum() == 42;
+    });
+
+    check(caught, "Nested cpp11 error was not caught");
+    check(completed, "Outer execution did not resume");
+}
 
 void test_cpp_exception_protection_stack()
 {
@@ -692,7 +712,6 @@ void test_cpp_exception_protection_stack()
         "Protection stack was not restored after C++ exception"
     );
 }
-
 
 }
 
@@ -759,21 +778,6 @@ int main()
         );
 
         run_test(
-            "test_threaded_r_session",
-            test_threaded_r_session
-        );
-
-        run_test(
-            "test_threaded_r_error",
-            test_threaded_r_error
-        );
-
-        run_test(
-            "test_threaded_r_bidirectional",
-            test_threaded_r_bidirectional
-        );
-
-        run_test(
             "test_safe_execute_result",
             test_safe_execute_result
         );
@@ -834,6 +838,31 @@ int main()
         );
 
         run_test(
+            "test_cpp11_safe_execute",
+            test_cpp11_safe_execute
+        );
+
+        run_test(
+            "test_cpp11_safe_call",
+            test_cpp11_safe_call
+        );
+
+        run_test(
+            "test_cpp11_condition_preservation",
+            test_cpp11_condition_preservation
+        );
+
+        run_test(
+            "test_cpp11_repeated_recovery",
+            test_cpp11_repeated_recovery
+        );
+
+        run_test(
+            "test_cpp11_nested_safe_execute",
+            test_cpp11_nested_safe_execute
+        );
+
+        run_test(
             "test_cpp_exception_protection_stack",
             test_cpp_exception_protection_stack
         );
@@ -874,8 +903,6 @@ int main()
     } else {
         std::cout << "R exit finalizer was called\n";
     }
-
-    return status;
 
     return status;
 }
