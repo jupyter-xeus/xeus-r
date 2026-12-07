@@ -80,6 +80,57 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             reply["content"]["status"], "ok", reply["content"]
         )
 
+    def test_unicode_02_parser(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_helper(code="""
+            local({
+                expected <- c(
+                    233L, 116L, 233L, 32L, 26085L,
+                    26412L, 35486L, 32L, 127757L
+                )
+
+                text <- intToUtf8(expected)
+                code <- paste0("'", text, "'")
+
+                describe <- function(expr) {
+                    x <- eval(expr)
+                    paste(
+                        Encoding(x),
+                        paste(utf8ToInt(enc2utf8(x)), collapse = " ")
+                    )
+                }
+
+                a <- parse(text = code)
+                b <- parse(text = code, encoding = "UTF-8")
+
+                c <- parse(
+                    text = code,
+                    srcfile = srcfilecopy("<test>", code)
+                )
+
+                d <- parse(
+                    text = code,
+                    srcfile = srcfilecopy("<test>", code),
+                    encoding = "UTF-8"
+                )
+
+                e <- removeSource(d)
+
+                stop(paste(
+                    paste("Locale:", Sys.getlocale("LC_CTYPE")),
+                    paste("Default:", describe(a)),
+                    paste("UTF-8:", describe(b)),
+                    paste("Srcfile:", describe(c)),
+                    paste("Srcfile + UTF-8:", describe(d)),
+                    paste("After removeSource:", describe(e)),
+                    sep = "\\n"
+                ))
+            })
+        """)
+
+        self.fail(reply["content"])
+
     def test_unicode_source(self):
         self.flush_channels()
 
