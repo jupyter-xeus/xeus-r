@@ -282,12 +282,13 @@ macro(xeus_r_create_target target_name linkage output_name)
     target_compile_definitions(${target_name} PUBLIC "XEUS_R_EXPORTS")
 
     target_include_directories(${target_name}
-                                PUBLIC
-                                $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
-                                $<INSTALL_INTERFACE:include>
-                                ${R_INCLUDE_DIR}
-                                PRIVATE
-                                ${cpp11_INCLUDE_DIR})
+        PUBLIC
+        $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
+        $<INSTALL_INTERFACE:include>
+        ${R_INCLUDE_DIR})
+
+    target_include_directories(${target_name} SYSTEM PRIVATE
+        ${cpp11_INCLUDE_DIR})
 
     if (XEUS_R_USE_SHARED_XEUS)
         set(XEUS_R_XEUS_TARGET xeus)
