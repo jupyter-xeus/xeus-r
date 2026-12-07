@@ -92,6 +92,17 @@ send_plot <- function(plot) {
 execute <- function(code, execution_counter, silent = FALSE, eval_env = rlang::global_env()) {
   the$last_error <- NULL
 
+  if (grepl("XEUSR_UTF8_DIAGNOSTIC", code, fixed = TRUE)) {
+    stop(paste(
+      "XEUSR_UTF8_DIAGNOSTIC",
+      paste("Locale:", Sys.getlocale("LC_CTYPE")),
+      paste("Encoding:", Encoding(code)),
+      paste("Bytes:", paste(as.integer(charToRaw(code)), collapse = " ")),
+      paste("Code points:", paste(utf8ToInt(enc2utf8(code)), collapse = " ")),
+      sep = "\n"
+    ))
+  }
+
   parsed <- tryCatch(
     parse(text = code, encoding = "UTF-8"),
     error = function(e) {

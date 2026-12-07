@@ -50,6 +50,30 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.assertIn("<html>", data["text/html"])
         self.assertIn("<h1>hello</h1>", data["text/html"])
 
+    def test_unicode_00_input(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_helper(
+            code="# XEUSR_UTF8_DIAGNOSTIC\nx <- 'été 日本語 🌍'"
+        )
+
+        self.fail(reply["content"])
+
+    def test_unicode_01_direct(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_helper(code="""
+            stopifnot(identical(
+                utf8ToInt(enc2utf8('été 日本語 🌍')),
+                c(233L, 116L, 233L, 32L, 26085L,
+                26412L, 35486L, 32L, 127757L)
+            ))
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"], "ok", reply["content"]
+        )
+
     def test_unicode_source(self):
         self.flush_channels()
 
