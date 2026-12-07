@@ -50,6 +50,99 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.assertIn("<html>", data["text/html"])
         self.assertIn("<h1>hello</h1>", data["text/html"])
 
+    def test_unicode_source(self):
+        self.flush_channels()
+
+        reply, _ = self.execute_helper(code="""
+            local({
+                x <- 'été 日本語 🌍'
+
+                expected <- c(
+                    233L, 116L, 233L, 32L, 26085L,
+                    26412L, 35486L, 32L, 127757L
+                )
+
+                actual <- utf8ToInt(enc2utf8(x))
+
+                if (!identical(actual, expected)) {
+                    stop(paste(
+                        paste("Locale:", Sys.getlocale("LC_CTYPE")),
+                        paste("Encoding:", Encoding(x)),
+                        paste("Actual:", paste(actual, collapse = " ")),
+                        paste("Expected:", paste(expected, collapse = " ")),
+                        sep = "\\n"
+                    ))
+                }
+            })
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"], "ok", reply["content"]
+        )
+
+    def test_unicode_display_data(self):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            local({
+                text <- intToUtf8(c(
+                    233L, 116L, 233L, 32L, 26085L,
+                    26412L, 35486L, 32L, 127757L
+                ))
+
+                data <- paste0('{"text/plain":"', text, '"}')
+
+                hera:::hera_dot_call(
+                    "xeusr_display_data", data, "{}"
+                )
+            })
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"], "ok", reply["content"]
+        )
+
+        displays = [
+            msg["content"]["data"]
+            for msg in messages
+            if msg["msg_type"] == "display_data"
+        ]
+
+        self.assertIn({"text/plain": "été 日本語 🌍"}, displays)
+
+    def test_latin1_display_data(self):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            local({
+                text <- intToUtf8(c(233L, 116L, 233L))
+                data <- paste0('{"text/plain":"', text, '"}')
+
+                data <- iconv(data, from = "UTF-8", to = "latin1")
+
+                stopifnot(
+                    Encoding(data) == "latin1",
+                    any(charToRaw(data) == as.raw(233))
+                )
+
+                hera:::hera_dot_call(
+                    "xeusr_display_data", data, "{}"
+                )
+            })
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"], "ok", reply["content"]
+        )
+
+        displays = [
+            msg["content"]["data"]
+            for msg in messages
+            if msg["msg_type"] == "display_data"
+        ]
+
+        self.assertIn({"text/plain": "été"}, displays)
+
 
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:

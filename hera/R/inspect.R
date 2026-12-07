@@ -37,14 +37,17 @@ inspect <- function(code, cursor_pos, eval_env = rlang::global_env()) {
         # In many cases `get(token)` works, but it does not
         # in the cases such as `token` is a numeric constant or a reserved word.
         # Therefore `eval()` is used here.
-        obj <- tryCatch(eval(parse(text = token), envir = eval_env), error = function(e) NULL)
+        obj <- tryCatch(
+            eval(parse(text = token, encoding = "UTF-8"), envir = eval_env),
+            error = function(e) NULL
+        )
         class_data <- if (!is.null(obj)) IRdisplay::prepare_mimebundle(class(obj))$data
         print_data <- if (!is.null(obj)) IRdisplay::prepare_mimebundle(obj)$data
 
         # `help(token)` is not used here because it does not works
         # in the cases `token` is in `pkg::topic`or `pkg:::topic` form.
         help_data <- tryCatch({
-            help_obj <- eval(parse(text = paste0('?', token)))
+            help_obj <- eval(parse(text = paste0('?', token), encoding = "UTF-8"))
             if (length(help_obj) > 0) {
                 IRdisplay::prepare_mimebundle(help_obj)$data
             }

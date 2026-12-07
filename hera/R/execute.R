@@ -93,7 +93,7 @@ execute <- function(code, execution_counter, silent = FALSE, eval_env = rlang::g
   the$last_error <- NULL
 
   parsed <- tryCatch(
-    parse(text = code),
+    parse(text = code, encoding = "UTF-8"),
     error = function(e) {
       msg <- paste(conditionMessage(e), collapse = "\n")
       the$last_error <- structure(list(ename = "PARSE ERROR", evalue = msg), class = "error_reply")

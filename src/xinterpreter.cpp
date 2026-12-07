@@ -115,21 +115,27 @@ void interpreter::execute_request_impl(
         const_cast<xeus::xhistory_manager&>(get_history_manager()).store_inputs(0, execution_count, code);
     }
 
-    SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
+    SEXP code_ = PROTECT(r::utf8_string(code));
     SEXP execution_counter_ = PROTECT(Rf_ScalarInteger(execution_count));
     SEXP silent_ = PROTECT(Rf_ScalarLogical(config.silent));
     SEXP result = PROTECT(r::invoke_hera_fn("execute", code_, execution_counter_, silent_));
 
     if (Rf_inherits(result, "error_reply")) {
-        std::string evalue = CHAR(STRING_ELT(VECTOR_ELT(result, 0), 0));
-        std::string ename = CHAR(STRING_ELT(VECTOR_ELT(result, 1), 0));
+        std::string evalue = r::as_utf8(
+            STRING_ELT(VECTOR_ELT(result, 0), 0)
+        );
 
+        std::string ename = r::as_utf8(
+            STRING_ELT(VECTOR_ELT(result, 1), 0)
+        );
         std::vector<std::string> trace_back;
         if (XLENGTH(result) > 2) {
             SEXP trace_back_ = VECTOR_ELT(result, 2);
             auto n = XLENGTH(trace_back_);
             for (decltype(n) i = 0; i < n; i++) {
-                trace_back.push_back(CHAR(STRING_ELT(trace_back_, i)));
+                trace_back.push_back(
+                    r::as_utf8(STRING_ELT(trace_back_, i))
+                );
             }
         }
 
@@ -140,8 +146,13 @@ void interpreter::execute_request_impl(
         if (Rf_inherits(result, "execution_result")) {
             SEXP data_ = VECTOR_ELT(result, 0);
             SEXP metadata_ = VECTOR_ELT(result, 1);
-            auto data = nl::json::parse(CHAR(STRING_ELT(data_, 0)));
-            auto metadata = nl::json::parse(CHAR(STRING_ELT(metadata_, 0)));
+            auto data = nl::json::parse(
+                r::as_utf8(STRING_ELT(data_, 0))
+            );
+
+            auto metadata = nl::json::parse(
+                r::as_utf8(STRING_ELT(metadata_, 0))
+            );
             publish_execution_result(execution_count, data, metadata);
         }
 
@@ -171,7 +182,7 @@ nl::json interpreter::is_complete_request_impl(const std::string& code_)
     // initially code holds the string, but then it is being
     // replaced by incomplete, invalid or complete either in the
     // body handler or the error handler
-    SEXP code = PROTECT(Rf_mkString(code_.c_str()));
+    SEXP code = PROTECT(r::utf8_string(code_));
 
     // we can't simply use an R callback because the R parse(text =)
     // approach does not distinguish between invalid code and
@@ -218,19 +229,21 @@ nl::json interpreter::is_complete_request_impl(const std::string& code_)
     return result;
 }
 
-nl::json json_from_character_vector(SEXP x) {
+nl::json json_from_character_vector(SEXP x)
+{
     auto n = XLENGTH(x);
     std::vector<std::string> vec(n);
 
     for (decltype(n) i = 0; i < n; i++) {
-        vec[i] = std::string(CHAR(STRING_ELT(x, i)));
+        vec[i] = r::as_utf8(STRING_ELT(x, i));
     }
+
     return nl::json(vec);
 }
 
 nl::json interpreter::complete_request_impl(const std::string& code, int cursor_pos)
 {
-    SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
+    SEXP code_ = PROTECT(r::utf8_string(code));
     SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
 
     SEXP result = PROTECT(r::invoke_hera_fn("complete", code_, cursor_pos_));
@@ -249,7 +262,7 @@ nl::json interpreter::complete_request_impl(const std::string& code, int cursor_
 
 nl::json interpreter::inspect_request_impl(const std::string& code, int cursor_pos, int /*detail_level*/)
 {
-    SEXP code_ = PROTECT(Rf_mkString(code.c_str()));
+    SEXP code_ = PROTECT(r::utf8_string(code));
     SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
 
     SEXP result = PROTECT(r::invoke_hera_fn("inspect", code_, cursor_pos_));
@@ -259,7 +272,7 @@ nl::json interpreter::inspect_request_impl(const std::string& code, int cursor_p
         return xeus::create_inspect_reply(false);
     }
 
-    auto data = nl::json::parse(CHAR(STRING_ELT(VECTOR_ELT(result, 1), 0)));
+    auto data = nl::json::parse(r::as_utf8(STRING_ELT(VECTOR_ELT(result, 1), 0)));
 
     UNPROTECT(3); // result, code_, cursor_pos_
     return xeus::create_inspect_reply(found, data);
