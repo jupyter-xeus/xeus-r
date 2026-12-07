@@ -76,7 +76,28 @@ class KernelTests(jupyter_kernel_test.KernelTests):
                 "in non-UTF-8 locales"
             )
 
-        # Existing test continues here.
+        reply, _ = self.execute_helper(code="""
+            local({
+                x <- 'été 日本語 🌍'
+
+                expected <- c(
+                    233L, 116L, 233L, 32L, 26085L,
+                    26412L, 35486L, 32L, 127757L
+                )
+
+                stopifnot(
+                    identical(
+                        utf8ToInt(enc2utf8(x)),
+                        expected
+                    )
+                )
+            })
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"], "ok", reply["content"]
+        )
+
     def test_unicode_display_data(self):
         self.flush_channels()
 
