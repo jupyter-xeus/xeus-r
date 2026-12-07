@@ -53,12 +53,18 @@ class KernelTests(jupyter_kernel_test.KernelTests):
     def test_unicode_00_input(self):
         self.flush_channels()
 
-        reply, _ = self.execute_helper(
+        reply, messages = self.execute_helper(
             code="# XEUSR_UTF8_DIAGNOSTIC\nx <- 'été 日本語 🌍'"
         )
 
-        self.fail(reply["content"])
+        self.assertEqual(
+            reply["content"]["status"], "ok", reply["content"]
+        )
 
+        for msg in messages:
+            if msg["msg_type"] == "execute_result":
+                print(msg["content"]["data"]["text/plain"])
+                
     def test_unicode_01_direct(self):
         self.flush_channels()
 
