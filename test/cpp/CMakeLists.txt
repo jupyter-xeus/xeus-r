@@ -5,10 +5,12 @@ function(add_r_test name)
 
     target_include_directories(${target_name} PRIVATE
         ${R_INCLUDE_DIR}
-        ${cpp11_INCLUDE_DIR}
         ${PROJECT_SOURCE_DIR}/src
     )
 
+    target_include_directories(${target_name} SYSTEM PRIVATE
+        ${cpp11_INCLUDE_DIR}
+    )
     target_link_libraries(${target_name} PRIVATE
         ${R_LIBRARY_BASE}
     )

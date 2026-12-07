@@ -23,11 +23,12 @@ class KernelTests(jupyter_kernel_test.KernelTests):
     code_stderr = "message('error')"
 
     completion_samples = [
-        {"text": "rnorm(",   "matches": {"n=", "mean=", "sd="}}
+        {"text": "rnorm(", "matches": {"n=", "mean=", "sd="}},
+        {"text": "zzzz_xeusr_nonexistent_symbol_", "matches": set()},
     ]
     code_execute_result = [
-        {"code": "6*7"       , "result": "[1] 42"},
-        {"code": "is_xeusr()", "result": "[1] TRUE"}
+        {"code": "6*7", "result": "[1] 42"},
+        {"code": "is_xeusr()", "result": "[1] TRUE"},
     ]
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
@@ -43,6 +44,43 @@ class KernelTests(jupyter_kernel_test.KernelTests):
     complete_code_samples = ["fun()", "1 + 2", "a %>% b", "a |> b()", "a |> b(c = 1)"]
     incomplete_code_samples = ["fun(", "1 + "]
     invalid_code_samples = ["fun())", "a |> b", "a |> b(_)", "a |> b(c(_))"]
+
+    def test_completion_empty_matches(self):
+        self.flush_channels()
+
+        code = "zzzz_xeusr_nonexistent_symbol_"
+        msg_id = self.kc.complete(code, cursor_pos=len(code))
+
+        while True:
+            reply = self.kc.get_shell_msg(timeout=30)
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        content = reply["content"]
+
+        self.assertEqual(content["status"], "ok")
+        self.assertEqual(content["matches"], [])
+
+    def test_execution_error_recovery(self):
+        self.flush_channels()
+
+        for i in range(10):
+            with self.subTest(iteration=i):
+                reply, _ = self.execute_helper(
+                    code="stop('xeusr recovery test')"
+                )
+
+                self.assertEqual(
+                    reply["content"]["status"],
+                    "error",
+                    reply["content"],
+                )
+
+                self.execute_comm_helper(code="""
+                    stopifnot(1L + 1L == 2L)
+                    invisible(gc())
+                """)
 
     def test_htmlwidget(self):
         self.flush_channels()

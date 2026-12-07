@@ -2,6 +2,8 @@
 #define XEUS_R_RTOOLS_HPP
 
 #include <cpp11/sexp.hpp>
+#include <cpp11/function.hpp>
+#include <utility>
 #include <string>
 
 namespace xeus_r {
@@ -57,57 +59,34 @@ cpp11::sexp r_call(SEXP head, Types... tail)
     return cpp11::safe[Rf_lcons](head, rest.data());
 }
 
-template <class... Types>
-cpp11::sexp invoke_hera_fn(const char* f, Types... args)
+template <class... Args>
+cpp11::sexp invoke_hera_fn(
+    const char* name,
+    Args&&... args
+)
 {
-    SEXP sym_hera = cpp11::safe[Rf_install]("hera");
-    SEXP sym_hera_call = cpp11::safe[Rf_install]("hera_call");
-    SEXP sym_triple_colon = cpp11::safe[Rf_install](":::");
+    auto hera_call = cpp11::package("hera")["hera_call"];
 
-    cpp11::sexp fn = r_call(
-        sym_triple_colon,
-        sym_hera,
-        sym_hera_call
+    return hera_call(
+        name,
+        std::forward<Args>(args)...
     );
-
-    cpp11::sexp name = cpp11::safe[Rf_mkString](f);
-
-    cpp11::sexp call = r_call(
-        fn.data(),
-        name.data(),
-        args...
-    );
-
-    return cpp11::safe[Rf_eval](call.data(), R_GlobalEnv);
 }
 
-template <class... Types>
+template <class... Args>
 cpp11::sexp new_hera_r6(
     const char* klass,
     SEXP xp,
-    Types... args
+    Args&&... args
 )
 {
-    SEXP sym_hera = cpp11::safe[Rf_install]("hera");
-    SEXP sym_hera_new = cpp11::safe[Rf_install]("hera_new");
-    SEXP sym_triple_colon = cpp11::safe[Rf_install](":::");
+    auto hera_new = cpp11::package("hera")["hera_new"];
 
-    cpp11::sexp fn = r_call(
-        sym_triple_colon,
-        sym_hera,
-        sym_hera_new
-    );
-
-    cpp11::sexp name = cpp11::safe[Rf_mkString](klass);
-
-    cpp11::sexp call = r_call(
-        fn.data(),
-        name.data(),
+    return hera_new(
+        klass,
         xp,
-        args...
+        std::forward<Args>(args)...
     );
-
-    return cpp11::safe[Rf_eval](call.data(), R_GlobalEnv);
 }
 
 }
