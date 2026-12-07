@@ -5,9 +5,25 @@
 
 #include "R.h"
 #include "Rinternals.h"
+#include <string>
 
 namespace xeus_r {
 namespace r {
+
+// Convert a CHARSXP to an owning UTF-8 C++ string.
+inline std::string as_utf8(SEXP value)
+{
+    void* vmax = vmaxget();
+    std::string result(Rf_translateCharUTF8(value));
+    vmaxset(vmax);
+    return result;
+}
+
+// Create an unprotected scalar R character vector from UTF-8 bytes.
+inline SEXP utf8_string(const std::string& value)
+{
+    return Rf_ScalarString(Rf_mkCharCE(value.c_str(), CE_UTF8));
+}
 
 inline SEXP r_pairlist(SEXP head) {
     return Rf_cons(head, R_NilValue);
