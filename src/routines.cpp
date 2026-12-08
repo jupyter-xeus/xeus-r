@@ -445,6 +445,18 @@ void comm_finalizer(SEXP xp) {
     delete handle;
 }
 
+cpp11::sexp
+make_message_external_ptr(xeus::xmessage&& message) {
+    auto ptr = std::make_unique<xeus::xmessage>(
+        std::move(message)
+    );
+
+    cpp11::external_pointer<xeus::xmessage> xp(ptr.get());
+    ptr.release();
+
+    return cpp11::sexp(static_cast<SEXP>(xp));
+}
+
 SEXP make_comm_external_ptr(
     std::unique_ptr<xeus::xcomm> comm
 ) {
@@ -527,41 +539,19 @@ SEXP CommManager__register_target(SEXP name_) {
             ]() mutable {
                 r::safe_execute([&]() {
                     // comm
-                    SEXP xp_comm = PROTECT(
+                    cpp11::sexp xp_comm(
                         make_comm_external_ptr(std::move(comm))
                     );
 
-                    SEXP r6_comm = PROTECT(
-                        r::new_hera_r6("Comm", xp_comm)
-                    );
+                    auto r6_comm = r::new_hera_r6("Comm", xp_comm);
 
                     // request
-                    auto ptr_request = new xeus::xmessage(
+                    auto xptr_request = make_message_external_ptr(
                         std::move(request)
                     );
 
-                    SEXP xptr_request = PROTECT(
-                        R_MakeExternalPtr(
-                            ptr_request,
-                            R_NilValue,
-                            R_NilValue
-                        )
-                    );
-
-                    R_RegisterCFinalizerEx(
-                        xptr_request,
-                        [](SEXP xp) {
-                            delete static_cast<xeus::xmessage*>(
-                                R_ExternalPtrAddr(xp)
-                            );
-
-                            R_ClearExternalPtr(xp);
-                        },
-                        TRUE
-                    );
-
-                    SEXP r6_request = PROTECT(
-                        r::new_hera_r6("Message", xptr_request)
+                    auto r6_request = r::new_hera_r6(
+                        "Message", xptr_request
                     );
 
                     // callback
@@ -570,8 +560,6 @@ SEXP CommManager__register_target(SEXP name_) {
                         r6_comm,
                         r6_request
                     );
-
-                    UNPROTECT(4);
                 });
             }
         );
@@ -655,17 +643,11 @@ SEXP CommManager__new_comm(
         return R_NilValue;
     }
 
-    SEXP xp_comm = PROTECT(
+    cpp11::sexp xp_comm(
         make_comm_external_ptr(std::move(comm))
     );
 
-    SEXP r6_comm = PROTECT(
-        r::new_hera_r6("Comm", xp_comm, s_description)
-    );
-
-    UNPROTECT(2);
-
-    return r6_comm;
+    return r::new_hera_r6("Comm", xp_comm, s_description);
 }
 
 SEXP CommManager__get_comm_info(SEXP target_name_) {
@@ -889,43 +871,21 @@ public:
                         return;
                     }
 
-                    PROTECT(handler);
+                    cpp11::sexp handler_ref(handler);
 
-                    auto ptr_message = new xeus::xmessage(
+                    auto xptr_message = make_message_external_ptr(
                         std::move(message)
                     );
 
-                    SEXP xptr_message = PROTECT(
-                        R_MakeExternalPtr(
-                            ptr_message,
-                            R_NilValue,
-                            R_NilValue
-                        )
+                    auto msg = r::new_hera_r6(
+                        "Message", xptr_message
                     );
 
-                    R_RegisterCFinalizerEx(
-                        xptr_message,
-                        [](SEXP xp) {
-                            delete static_cast<xeus::xmessage*>(
-                                R_ExternalPtrAddr(xp)
-                            );
-
-                            R_ClearExternalPtr(xp);
-                        },
-                        TRUE
+                    cpp11::sexp call(
+                        r::r_call(handler_ref, msg)
                     );
 
-                    SEXP msg = PROTECT(
-                        r::new_hera_r6("Message", xptr_message)
-                    );
-
-                    SEXP call = PROTECT(
-                        r::r_call(handler, msg)
-                    );
-
-                    Rf_eval(call, R_GlobalEnv);
-
-                    UNPROTECT(4);
+                    cpp11::safe[Rf_eval](call, R_GlobalEnv);
                 });
             }
         );
