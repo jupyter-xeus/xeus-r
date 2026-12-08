@@ -9,6 +9,7 @@ extern "C"
     extern SEXP R_Srcref;
 
     void run_Rmainloop(void);
+    extern void* R_GlobalContext;
 }
 
 #endif

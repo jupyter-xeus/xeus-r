@@ -9,6 +9,12 @@ namespace xeus_r::r
             static_cast<evaluation_context*>(data);
 
         auto* self = context->self;
+        self->m_evaluating = true;
+
+        self->m_evaluating = true;
+        ++self->m_index;
+
+        R_Srcref = context->srcref;
 
         SEXP value = Rf_eval(
             context->expression,
@@ -36,6 +42,8 @@ namespace xeus_r::r
         auto* context =
             static_cast<evaluation_context*>(data);
 
+        context->self->m_evaluating = false;
+
         R_Srcref = context->previous_srcref;
 
         if (jump == TRUE)
@@ -55,10 +63,9 @@ namespace xeus_r::r
         evaluation_context context{
             this,
             expr,
+            ref,
             previous_srcref
         };
-
-        advance();
 
         m_has_result = false;
         m_result_visible = false;
@@ -68,8 +75,6 @@ namespace xeus_r::r
             0,
             R_NilValue
         );
-
-        R_Srcref = ref;
 
         R_UnwindProtect(
             evaluate_expression,

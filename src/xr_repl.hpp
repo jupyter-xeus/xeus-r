@@ -51,6 +51,7 @@ namespace xeus_r::r
 
         bool has_result() const noexcept;
         evaluation_result result() const;
+        bool evaluating() const noexcept;
 
     private:
         std::optional<cpp11::sexp> m_expressions;
@@ -62,6 +63,7 @@ namespace xeus_r::r
         {
             repl* self;
             SEXP expression;
+            SEXP srcref;
             SEXP previous_srcref;
             bool visible = false;
         };
@@ -78,6 +80,7 @@ namespace xeus_r::r
 
         bool m_has_result = false;
         bool m_result_visible = false;
+        bool m_evaluating = false;
     };
 }
 

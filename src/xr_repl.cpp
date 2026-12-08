@@ -189,4 +189,9 @@ repl::evaluation_result repl::result() const
     };
 }
 
+bool repl::evaluating() const noexcept
+{
+    return m_evaluating;
+}
+
 }
