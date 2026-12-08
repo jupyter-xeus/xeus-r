@@ -15,6 +15,18 @@ bool repl::has_cell() const noexcept
 
 void repl::clear()
 {
+    if (m_result_slot)
+    {
+        SET_VECTOR_ELT(
+            m_result_slot->data(),
+            0,
+            R_NilValue
+        );
+    }
+
+    m_has_result = false;
+    m_result_visible = false;
+
     m_expressions.reset();
     m_index = 0;
     m_execution_count = 0;
@@ -72,6 +84,13 @@ ParseStatus repl::parse(
 
             cpp11::sexp srcfile =
                 srcfilecopy(filename, text);
+
+            if (!m_result_slot)
+            {
+                m_result_slot.emplace(
+                    cpp11::safe[Rf_allocVector](VECSXP, 1)
+                );
+            }
 
             cpp11::sexp expressions =
                 cpp11::safe[R_ParseVector](
@@ -148,6 +167,26 @@ void repl::advance()
     }
 
     ++m_index;
+}
+
+bool repl::has_result() const noexcept
+{
+    return m_has_result;
+}
+
+repl::evaluation_result repl::result() const
+{
+    if (!has_result())
+    {
+        throw std::logic_error(
+            "No evaluation result"
+        );
+    }
+
+    return {
+        VECTOR_ELT(m_result_slot->data(), 0),
+        m_result_visible
+    };
 }
 
 }

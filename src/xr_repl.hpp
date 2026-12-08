@@ -49,9 +49,12 @@ namespace xeus_r::r
 
         bool aborted() const noexcept;
 
+        bool has_result() const noexcept;
+        evaluation_result result() const;
+
     private:
         std::optional<cpp11::sexp> m_expressions;
-        
+
         R_xlen_t m_index = 0;
         int m_execution_count = 0;
 
@@ -71,6 +74,10 @@ namespace xeus_r::r
         );
 
         bool m_aborted = false;
+        std::optional<cpp11::sexp> m_result_slot;
+
+        bool m_has_result = false;
+        bool m_result_visible = false;
     };
 }
 

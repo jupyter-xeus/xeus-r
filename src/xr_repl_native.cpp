@@ -8,12 +8,22 @@ namespace xeus_r::r
         auto* context =
             static_cast<evaluation_context*>(data);
 
+        auto* self = context->self;
+
         SEXP value = Rf_eval(
             context->expression,
             R_GlobalEnv
         );
 
-        context->visible = R_Visible == TRUE;
+        self->m_result_visible = R_Visible == TRUE;
+
+        SET_VECTOR_ELT(
+            self->m_result_slot->data(),
+            0,
+            value
+        );
+
+        self->m_has_result = true;
 
         return value;
     }
@@ -31,6 +41,7 @@ namespace xeus_r::r
         if (jump == TRUE)
         {
             context->self->m_aborted = true;
+            context->self->m_has_result = false;
         }
     }
 
@@ -44,15 +55,23 @@ namespace xeus_r::r
         evaluation_context context{
             this,
             expr,
-            previous_srcref,
-            false
+            previous_srcref
         };
 
         advance();
 
+        m_has_result = false;
+        m_result_visible = false;
+
+        SET_VECTOR_ELT(
+            m_result_slot->data(),
+            0,
+            R_NilValue
+        );
+
         R_Srcref = ref;
 
-        SEXP value = R_UnwindProtect(
+        R_UnwindProtect(
             evaluate_expression,
             &context,
             evaluation_cleanup,
@@ -62,9 +81,6 @@ namespace xeus_r::r
 
         UNPROTECT(1);
 
-        return {
-            value,
-            context.visible
-        };
+        return result();
     }
 }
