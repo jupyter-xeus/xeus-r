@@ -154,6 +154,8 @@ struct call_trampoline<Function> {
         "Native R routines must accept SEXP arguments"
     );
 
+    static constexpr int arity = sizeof...(Args);
+
     static SEXP invoke(Args... args)
     {
         return safe_call([&]() -> SEXP {
@@ -167,6 +169,10 @@ struct call_trampoline<Function> {
 template <auto Function>
 constexpr auto safe_native_call =
     &detail::call_trampoline<Function>::invoke;
+
+template <auto Function>
+constexpr int native_call_arity =
+    detail::call_trampoline<Function>::arity;
 
 }
 }
