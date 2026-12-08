@@ -87,6 +87,26 @@ Use fresh configuration when changing CMake configuration, dependencies or toolc
 
 Report the validation actually performed, including failures, skipped tests and unavailable environments. Do not claim that a target has been validated when its tests have not been run.
 
+### Hera documentation
+
+Hera uses roxygen2 to generate its NAMESPACE and manual pages.
+
+The development build scripts automatically regenerate documentation
+when package sources, documentation outputs or the roxygen2 version
+change. Fresh builds force documentation regeneration.
+
+To regenerate documentation independently:
+
+    ./dev/document.sh --fresh
+
+Do not edit generated NAMESPACE or Rd files manually. Update the
+corresponding roxygen comments in the R sources instead.
+
+Include generated documentation changes in the same contribution as
+the corresponding R API changes.
+
+Roxygen2 is a development dependency, not a runtime dependency.
+
 ## C++ conventions
 
 - Use C++17, the current project baseline.

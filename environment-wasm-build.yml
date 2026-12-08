@@ -26,3 +26,5 @@ dependencies:
   - jupyter_server
   - jupyterlite-core
   - jupyterlite-xeus
+  # Hera development dependencies
+  - r-roxygen2
