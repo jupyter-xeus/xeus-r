@@ -72,7 +72,7 @@ endif()
 
 add_r_test(cpp11)
 add_r_test(r_safe)
-add_r_test(rtools)
+add_r_test(r_function)
 
 if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
