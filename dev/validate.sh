@@ -49,7 +49,6 @@ while [[ $# -gt 0 ]]; do
 done
 
 validate_native() {
-
     if "$fresh"; then
         : "${CONDA_PREFIX:?Activate the native development environment first}"
 
@@ -58,22 +57,21 @@ validate_native() {
             -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
             -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" \
             -DCMAKE_INSTALL_LIBDIR=lib \
-            -DBUILD_TESTING=ON
+            -DBUILD_TESTING=ON || return $?
     else
-        ./dev/build.sh
+        ./dev/build.sh || return $?
     fi
 
     ./dev/test.sh
 }
 
 validate_wasm() {
-
     if "$fresh"; then
         micromamba run -n xeus-r-wasm-build \
-            bash dev/build-wasm.sh --fresh
+            bash dev/build-wasm.sh --fresh || return $?
     else
         micromamba run -n xeus-r-wasm-build \
-            bash dev/build-wasm.sh
+            bash dev/build-wasm.sh || return $?
     fi
 
     micromamba run -n xeus-r-wasm-build \
@@ -91,9 +89,9 @@ section() {
     (
         set -e
         "$@"
-    ) 2>&1 | while IFS= read -r line || [[ -n "$line" ]]; do
+    )     ) 2>&1 | while IFS= read -r line || [[ -n "$line" ]]; do
         printf '│  %s\n' "$line"
-    done
+    done || return $?
 
     printf '└─ ✅ %s passed (%ss)\n' \
         "$title" "$((SECONDS - start))"
@@ -109,14 +107,14 @@ validate() {
 
     printf 'xeus-r validation (%s)\n' "$mode"
 
-    if [[ "$target" != wasm ]]; then
-        section "Native validation" validate_native
+        if [[ "$target" != wasm ]]; then
+        section "Native validation" validate_native || return $?
     fi
 
     if [[ "$target" != native ]]; then
-        section "WebAssembly validation" validate_wasm
+        section "WebAssembly validation" validate_wasm || return $?
     fi
-
+    
     printf '\n✅ All selected validations passed (%ss)\n' \
         "$((SECONDS - start))"
 }
