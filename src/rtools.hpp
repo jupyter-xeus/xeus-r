@@ -24,41 +24,6 @@ inline SEXP utf8_string(const std::string& value)
     return Rf_ScalarString(Rf_mkCharCE(value.c_str(), CE_UTF8));
 }
 
-// Arguments are borrowed SEXP handles and must remain rooted
-// throughout the call.
-//
-// Returned cpp11::sexp handles preserve their underlying R
-// objects independently of the lifetime of the arguments.
-//
-// These helpers must execute on the R-owning thread, within
-// an appropriate R execution boundary.
-
-inline cpp11::sexp r_pairlist(SEXP head)
-{
-    return cpp11::safe[Rf_cons](head, R_NilValue);
-}
-
-template <class... Types>
-cpp11::sexp r_pairlist(SEXP head, Types... tail)
-{
-    cpp11::sexp rest = r_pairlist(tail...);
-
-    return cpp11::safe[Rf_cons](head, rest.data());
-}
-
-inline cpp11::sexp r_call(SEXP head)
-{
-    return cpp11::safe[Rf_lcons](head, R_NilValue);
-}
-
-template <class... Types>
-cpp11::sexp r_call(SEXP head, Types... tail)
-{
-    cpp11::sexp rest = r_pairlist(tail...);
-
-    return cpp11::safe[Rf_lcons](head, rest.data());
-}
-
 template <class... Args>
 cpp11::sexp invoke_hera_fn(
     const char* name,
