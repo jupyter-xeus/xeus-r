@@ -935,29 +935,27 @@ SEXP Comm__on_close(SEXP xp_comm, SEXP handler) {
 }
 
 SEXP Message__get_content(SEXP xptr_msg) {
-    auto ptr_msg = reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xptr_msg));
-    return to_r_json(ptr_msg->content());
+    cpp11::external_pointer<xeus::xmessage> msg(xptr_msg);
+    return to_r_json(msg->content());
 }
 
 SEXP Message__get_header(SEXP xptr_msg) {
-    auto ptr_msg = reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xptr_msg));
-    return to_r_json(ptr_msg->header());
+    cpp11::external_pointer<xeus::xmessage> msg(xptr_msg);
+    return to_r_json(msg->header());
 }
 
 SEXP Message__get_parent_header(SEXP xptr_msg) {
-    auto ptr_msg = reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xptr_msg));
-    return to_r_json(ptr_msg->parent_header());
+    cpp11::external_pointer<xeus::xmessage> msg(xptr_msg);
+    return to_r_json(msg->parent_header());
 }
 
 SEXP Message__get_metadata(SEXP xptr_msg) {
-    auto ptr_msg = reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xptr_msg));
-    return to_r_json(ptr_msg->metadata());
+    cpp11::external_pointer<xeus::xmessage> msg(xptr_msg);
+    return to_r_json(msg->metadata());
 }
 
 SEXP Message__get_buffers(SEXP xptr_msg) {
-    auto* msg = reinterpret_cast<xeus::xmessage*>(
-        R_ExternalPtrAddr(xptr_msg)
-    );
+    cpp11::external_pointer<xeus::xmessage> msg(xptr_msg);
 
     const auto& bufs = msg->buffers();
     cpp11::writable::list out(bufs.size());
