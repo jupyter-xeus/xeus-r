@@ -29,3 +29,5 @@ dependencies:
   - pytest-rerunfailures
   - r-ggplot2
   - r-htmltools
+  # Development dependencies
+  - r-roxygen2

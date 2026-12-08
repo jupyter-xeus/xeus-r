@@ -33,3 +33,18 @@ step() {
         return "$status"
     fi
 }
+
+document_hera() {
+    local arg
+
+    for arg in "$@"; do
+        if [[ "$arg" == "--fresh" ]]; then
+            step "Generating hera documentation" "Hera documentation ready" \
+                ./dev/document.sh --fresh
+            return $?
+        fi
+    done
+
+    step "Checking hera documentation" "Hera documentation ready" \
+        ./dev/document.sh
+}
