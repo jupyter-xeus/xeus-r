@@ -45,6 +45,8 @@ namespace
         r::repl_driver driver;
 
         bool driver_initialized = false;
+        bool conditions_initialized = false;
+        bool conditions_initializing = false;
         bool cell_started = false;
         bool evaluation_in_progress = false;
         bool terminated = false;
@@ -78,10 +80,37 @@ namespace
             const char* message = ""
         )
         {
-            r::execution_outcome outcome{
-                status,
-                message
-            };
+            r::execution_outcome outcome{status};
+
+            if (status != r::execution_status::completed)
+            {
+                outcome.error.emplace(
+                    r::execution_error{
+                        "REvaluationError",
+                        message,
+                        {}
+                    }
+                );
+
+                if (status == r::execution_status::evaluation_error &&
+                    cell_started)
+                {
+                    try
+                    {
+                        auto diagnostics = r::conditions_diagnostics();
+
+                        if (diagnostics)
+                        {
+                            outcome.error = std::move(diagnostics);
+                        }
+                    }
+                    catch (...)
+                    {
+                        // Preserve the fallback execution error if
+                        // condition extraction fails.
+                    }
+                }
+            }
 
             if (status == r::execution_status::completed &&
                 pending_render != nullptr)
@@ -147,11 +176,18 @@ namespace
             if (!driver_initialized)
             {
                 driver.initialize();
-                r::conditions_initialize();
-
                 driver_initialized = true;
             }
 
+            if (!conditions_initialized)
+            {
+                conditions_initializing = true;
+
+                r::conditions_initialize();
+
+                conditions_initializing = false;
+                conditions_initialized = true;
+            }
             const auto status = repl.parse(
                 pending->code,
                 pending->execution_count
@@ -201,6 +237,18 @@ namespace
                     {
                         return nullptr;
                     }
+
+                    continue;
+                }
+
+                if (conditions_initializing)
+                {
+                    conditions_initializing = false;
+
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "Unable to initialize R condition observation"
+                    );
 
                     continue;
                 }

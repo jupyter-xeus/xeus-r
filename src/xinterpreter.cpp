@@ -345,16 +345,18 @@ void interpreter::execute_request_impl(
                 } 
                 else
                 {
+                    const auto& error = outcome.error.value();
+
                     publish_execution_error(
-                        "REvaluationError",
-                        outcome.message,
-                        nl::json::array()
+                        error.name,
+                        error.message,
+                        error.traceback
                     );
 
                     cb(xeus::create_error_reply(
-                        "REvaluationError",
-                        outcome.message,
-                        nl::json::array()
+                        error.name,
+                        error.message,
+                        error.traceback
                     ));
                 }
             }

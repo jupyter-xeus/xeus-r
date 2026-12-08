@@ -7,6 +7,7 @@
 
 #include "xeus-r/xsession.hpp"
 #include "xr_rendered_value.hpp"
+#include "xr_execution_error.hpp"
 
 namespace xeus_r::r
 {
@@ -21,7 +22,8 @@ namespace xeus_r::r
     struct execution_outcome
     {
         execution_status status;
-        std::string message;
+
+        std::optional<execution_error> error = std::nullopt;
         std::optional<rendered_value> result = std::nullopt;
     };
 

@@ -1,8 +1,5 @@
 conditions_initialize <- function() {
-  globalCallingHandlers(
-    error = conditions_observe_error
-  )
-
+  globalCallingHandlers(error = conditions_observe_error)
   invisible(NULL)
 }
 
@@ -34,4 +31,17 @@ conditions_error <- function() {
   }
 
   cell$error_condition
+}
+
+conditions_diagnostics <- function() {
+  cnd <- conditions_error()
+
+  if (is.null(cnd)) {
+    return(NULL)
+  }
+
+  list(
+    name = class(cnd)[[1L]],
+    message = paste(conditionMessage(cnd), collapse = "\n")
+  )
 }
