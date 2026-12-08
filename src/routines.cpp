@@ -707,43 +707,20 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
 
     R_xlen_t size = static_cast<R_xlen_t>(comms.size());
 
-    SEXP info = PROTECT(
-        Rf_allocVector(VECSXP, size)
-    );
-
-    SEXP info_names = PROTECT(
-        Rf_allocVector(STRSXP, size)
-    );
-
-    SEXP str_target_name = PROTECT(
-        Rf_mkString("target_name")
-    );
+    cpp11::writable::list info(size);
+    cpp11::writable::strings info_names(size);
 
     for (R_xlen_t i = 0; i < size; ++i) {
         const auto& entry = comms[i];
 
-        SEXP x = PROTECT(
-            Rf_allocVector(STRSXP, 1)
-        );
+        cpp11::writable::strings x({entry.second});
+        x.names() = {"target_name"};
 
-        Rf_namesgets(x, str_target_name);
-
-        SET_STRING_ELT(
-            x, 0, Rf_mkCharCE(entry.second.c_str(), CE_UTF8)
-        );
-
-        SET_VECTOR_ELT(info, i, x);
-
-        UNPROTECT(1);
-
-        SET_STRING_ELT(
-            info_names, i, Rf_mkCharCE(entry.first.c_str(), CE_UTF8)
-        );
+        info[i] = x;
+        info_names[i] = entry.first;
     }
 
-    Rf_namesgets(info, info_names);
-
-    UNPROTECT(3);
+    info.names() = info_names;
 
     return info;
 }
