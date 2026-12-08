@@ -3,8 +3,10 @@
 
 #include <string>
 #include <utility>
+#include <optional>
 
 #include "xeus-r/xsession.hpp"
+#include "xr_rendered_value.hpp"
 
 namespace xeus_r::r
 {
@@ -20,6 +22,7 @@ namespace xeus_r::r
     {
         execution_status status;
         std::string message;
+        std::optional<rendered_value> result = std::nullopt;
     };
 
     struct execution_request

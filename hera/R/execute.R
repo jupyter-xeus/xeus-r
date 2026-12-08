@@ -165,16 +165,6 @@ execute <- function(
   }
 
   if (isTRUE(the$last_visible)) {
-    obj <- .Last.value
-
-    bundle <- mime_bundle(obj)
-
-    structure(
-      class = "execution_result",
-      list(
-        data = toJSON(bundle$data, auto_unbox = TRUE),
-        metadata = toJSON(bundle$metadata, auto_unbox = TRUE)
-      )
-    )
+    render_value(.Last.value)
   }
 }
