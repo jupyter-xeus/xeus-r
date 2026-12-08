@@ -41,12 +41,12 @@ print_vignette <- function(x, ...) {
 
 NAMESPACE <- environment()
 the <- NULL
-the$cell <- NULL
 
 .onLoad <- function(libname, pkgname) {
   # - verify this is running within xeus-r
   # - handshake
   NAMESPACE$the <- new.env()
+  the$cell <- NULL
   the$frame_cell_execute <- NULL
   the$last_plot <- NULL
   the$last_visible <- TRUE
