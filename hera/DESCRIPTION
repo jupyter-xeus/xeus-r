@@ -12,7 +12,6 @@ Description: Set of R functions to be coupled with the 'xeus-r' 'jupyter' kernel
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.3
 Imports: 
     cli,
     evaluate,
@@ -26,3 +25,4 @@ Imports:
     utils
 URL: https://github.com/jupyter-xeus/xeus-r
 BugReports: https://github.com/jupyter-xeus/xeus-r/issues
+Config/roxygen2/version: 8.1.0
