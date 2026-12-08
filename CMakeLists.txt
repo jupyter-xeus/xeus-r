@@ -195,6 +195,7 @@ set(XEUS_R_SRC
 if(NOT EMSCRIPTEN)
     list(APPEND XEUS_R_SRC
         src/xr_repl_native.cpp
+        src/xr_native_eval.cpp
         src/xr_repl_driver.cpp
     )
 endif()

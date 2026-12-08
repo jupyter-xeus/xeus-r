@@ -84,6 +84,7 @@ add_r_test(r_repl_native)
 target_sources(test_r_repl_native PRIVATE
     ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
     ${PROJECT_SOURCE_DIR}/src/xr_repl_native.cpp
+    ${PROJECT_SOURCE_DIR}/src/xr_native_eval.cpp
 )
 
 if(NOT EMSCRIPTEN)
