@@ -877,6 +877,282 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             )
         """)
 
+    def require_native_repl(self):
+        if os.environ.get("XEUS_R_NATIVE_REPL") != "1":
+            self.skipTest("Requires native R REPL")
+
+    def assert_native_error(self, code, ename, evalue):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=code)
+
+        content = reply["content"]
+
+        self.assertEqual(content["status"], "error", content)
+        self.assertEqual(content["ename"], ename)
+        self.assertEqual(content["evalue"], evalue)
+
+        errors = [
+            msg["content"]
+            for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(len(errors), 1, errors)
+
+        for key in ("ename", "evalue", "traceback"):
+            self.assertEqual(errors[0][key], content[key])
+
+        return content
+
+    def assert_text_result(self, code, expected):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=code)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        results = [
+            msg["content"]["data"]["text/plain"]
+            for msg in messages
+            if msg["msg_type"] == "execute_result"
+            and "text/plain" in msg["content"]["data"]
+        ]
+
+        self.assertEqual(len(results), 1, results)
+        self.assertIn(expected, results[0])
+
+        return results[0]
+
+    def test_native_rendering_error(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_render_error <- function(x, ...) {
+                stop("Intentional rendering error")
+            }
+
+            xeusr_render_object <- structure(
+                42L,
+                class = "xeusr_render_error"
+            )
+        """)
+
+        content = self.assert_native_error(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+            xeusr_render_object
+            """,
+            "simpleError",
+            "Intentional rendering error",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("print.xeusr_render_error", trace)
+        self.assertIn("stop(", trace)
+        self.assertIn("cell-", trace)
+
+        self.execute_comm_helper(code="""
+            rm(print.xeusr_render_error, xeusr_render_object)
+        """)
+
+    def test_native_rendering_custom_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_custom_render <- function(x, ...) {
+                stop(errorCondition(
+                    "Custom rendering failure",
+                    class = "xeusr_rendering_error"
+                ))
+            }
+
+            xeusr_custom_object <- structure(
+                42L,
+                class = "xeusr_custom_render"
+            )
+        """)
+
+        content = self.assert_native_error(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+            xeusr_custom_object
+            """,
+            "xeusr_rendering_error",
+            "Custom rendering failure",
+        )
+
+        self.assertTrue(content["traceback"])
+
+        _, messages = self.execute_comm_helper(code="""
+            traceback()
+        """)
+
+        output = "".join(
+            msg["content"]["text"]
+            for msg in messages
+            if msg["msg_type"] == "stream"
+            and msg["content"]["name"] == "stdout"
+        )
+
+        self.assertEqual(
+            output.strip(),
+            "\n".join(content["traceback"]).strip(),
+        )
+
+        self.execute_comm_helper(code="""
+            rm(print.xeusr_custom_render, xeusr_custom_object)
+        """)
+
+    def test_native_rendering_nonfatal_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_nonfatal_render <- function(x, ...) {
+                signalCondition(simpleError(
+                    "Nonfatal rendering condition"
+                ))
+
+                cat("Successfully rendered")
+            }
+
+            xeusr_nonfatal_object <- structure(
+                42L,
+                class = "xeusr_nonfatal_render"
+            )
+        """)
+
+        self.assert_text_result(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+            xeusr_nonfatal_object
+            """,
+            "Successfully rendered",
+        )
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(.Last.value, xeusr_nonfatal_object)
+            )
+
+            rm(print.xeusr_nonfatal_render, xeusr_nonfatal_object)
+        """)
+
+    def test_native_rendering_error_recovery(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_recovery_render <- function(x, ...) {
+                stop("Rendering recovery test")
+            }
+
+            xeusr_recovery_object <- structure(
+                42L,
+                class = "xeusr_recovery_render"
+            )
+        """)
+
+        for i in range(10):
+            with self.subTest(iteration=i):
+                self.assert_native_error(
+                    """
+                    hera::cell_options(jupyter.rich_display = TRUE)
+                    xeusr_recovery_object
+                    """,
+                    "simpleError",
+                    "Rendering recovery test",
+                )
+
+                self.execute_comm_helper(code="""
+                    invisible(gc())
+                    stopifnot(6L * 7L == 42L)
+                """)
+
+                self.assert_text_result(
+                    """
+                    hera::cell_options(jupyter.rich_display = TRUE)
+                    42L
+                    """,
+                    "[1] 42",
+                )
+
+        self.execute_comm_helper(code="""
+            rm(print.xeusr_recovery_render, xeusr_recovery_object)
+        """)
+
+    def test_native_rendering_language_objects(self):
+        self.require_native_repl()
+
+        cases = [
+            (
+                "quote(stop('must not execute'))",
+                "must not execute",
+            ),
+            (
+                "quote(.xeusr_unbound_rendering_symbol)",
+                ".xeusr_unbound_rendering_symbol",
+            ),
+        ]
+
+        for code, expected in cases:
+            with self.subTest(code=code):
+                self.assert_text_result(
+                    f"""
+                    hera::cell_options(jupyter.rich_display = TRUE)
+                    {code}
+                    """,
+                    expected,
+                )
+
+    def test_native_rendering_stale_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_stale_render <- function(x, ...) {
+                invokeRestart("abort")
+            }
+
+            xeusr_stale_object <- structure(
+                42L,
+                class = "xeusr_stale_render"
+            )
+        """)
+
+        self.assert_native_error(
+            'stop("Previous execution error")',
+            "simpleError",
+            "Previous execution error",
+        )
+
+        content = self.assert_native_error(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+
+            {
+                signalCondition(simpleError(
+                    "Nonfatal expression condition"
+                ))
+
+                xeusr_stale_object
+            }
+            """,
+            "REvaluationError",
+            "R rendering aborted",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.execute_comm_helper(code="""
+            stopifnot(6L * 7L == 42L)
+
+            rm(print.xeusr_stale_render, xeusr_stale_object)
+        """)
+
     def assert_plot_count(self, code, expected):
         self.flush_channels()
 

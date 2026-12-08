@@ -230,7 +230,7 @@ namespace xeus_r::r
             ? ".xeus_r_repl$value\n"
             : "base::invisible(.xeus_r_repl$value)\n";
 
-        if (m_nested_console_returned)
+        if (consume_nested_console())
         {
             m_nested_console_returned = false;
             m_deferred_code = code;
@@ -286,5 +286,14 @@ namespace xeus_r::r
     bool repl_driver::has_deferred_delivery() const noexcept
     {
         return m_delivery_state == delivery_state::deferred;
+    }
+
+    bool repl_driver::consume_nested_console() noexcept
+    {
+        const bool returned = m_nested_console_returned;
+
+        m_nested_console_returned = false;
+
+        return returned;
     }
 }

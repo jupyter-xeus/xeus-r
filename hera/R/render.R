@@ -1,19 +1,3 @@
-result_delivery <- function(obj, visible, final, silent) {
-  if (silent || !visible) {
-    return("invisible")
-  }
-
-  if (!final || !isTRUE(getOption("jupyter.rich_display"))) {
-    return("native_print")
-  }
-
-  if (inherits(obj, "ggplot")) {
-    return("native_print")
-  }
-
-  "mime_bundle"
-}
-
 render_value <- function(obj) {
   bundle <- mime_bundle(obj)
 

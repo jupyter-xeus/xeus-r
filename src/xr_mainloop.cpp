@@ -25,6 +25,7 @@
 #include "xr_render.hpp"
 #include "xr_cell.hpp"
 #include "xr_conditions.hpp"
+#include "xr_native_renderer.hpp"
 
 namespace
 {
@@ -43,6 +44,8 @@ namespace
 
         r::repl repl;
         r::repl_driver driver;
+        r::native_renderer renderer;
+
 
         bool driver_initialized = false;
         bool conditions_initialized = false;
@@ -50,6 +53,7 @@ namespace
         bool cell_started = false;
         bool evaluation_in_progress = false;
         bool terminated = false;
+        bool rendering_in_progress = false;
 
         native_console_state(
             xeus_r::session& session,
@@ -68,11 +72,13 @@ namespace
         {
             pending_render = nullptr;
 
+            renderer.clear();
             driver.abort_delivery();
             repl.clear();
 
             cell_started = false;
             evaluation_in_progress = false;
+            rendering_in_progress = false;
         }
 
         void complete(
@@ -113,10 +119,10 @@ namespace
             }
 
             if (status == r::execution_status::completed &&
-                pending_render != nullptr)
+                renderer.has_result())
             {
                 outcome.result.emplace(
-                    r::render_value(pending_render)
+                    renderer.result()
                 );
             }
 
@@ -265,6 +271,16 @@ namespace
                     continue;
                 }
 
+                if (rendering_in_progress || renderer.aborted())
+                {
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "R rendering aborted"
+                    );
+
+                    continue;
+                }
+
                 if (!cell_started)
                 {
                     start_cell();
@@ -298,6 +314,38 @@ namespace
 
                 if (!repl.has_next())
                 {
+                    if (pending_render != nullptr &&
+                        !renderer.has_result())
+                    {
+                        r::conditions_reset();
+
+                        renderer.prepare(pending_render);
+
+                        driver.begin_evaluation();
+
+                        rendering_in_progress = true;
+
+                        // Native R rendering boundary.
+                        //
+                        // Representation methods may execute arbitrary R
+                        // code and perform a non-local exit.
+                        //
+                        // No nontrivially destructible automatic objects
+                        // may remain live across this call.
+                        renderer.evaluate();
+
+                        rendering_in_progress = false;
+
+                        pending_render = nullptr;
+
+                        if (driver.consume_nested_console())
+                        {
+                            // Allow the native console to reset its parser
+                            // before completing the cell.
+                            return " \n";
+                        }
+                    }
+
                     complete(
                         r::execution_status::completed
                     );
@@ -361,6 +409,7 @@ namespace
             }
 
             repl.clear();
+            renderer.clear();
 
             kernel_thread.join();
 
@@ -430,7 +479,8 @@ namespace
         if (!state.driver.is_outer_context())
         {
             state.driver.note_nested_console(
-                state.repl.evaluating()
+                state.repl.evaluating() ||
+                state.renderer.evaluating()
             );
 
             return state.nested_read_console(
