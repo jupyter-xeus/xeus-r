@@ -57,7 +57,7 @@ wrapped_return<std::map<std::string, std::string>> namedCharToMap(SEXP x) {
     }
 
     cpp11::strings values(x);
-    SEXP nms = Rf_getAttrib(x, R_NamesSymbol);
+    cpp11::sexp nms = values.attr(R_NamesSymbol);
     if (TYPEOF(nms) != STRSXP) {
         return {std::nullopt, "Expected a named character vector but got a vector without names"};
     }
@@ -495,11 +495,9 @@ cpp11::sexp make_comm_external_ptr(
 }
 
 comm_handle& get_comm_handle(SEXP xp) {
-    auto* handle = static_cast<comm_handle*>(
-        R_ExternalPtrAddr(xp)
-    );
+    cpp11::external_pointer<comm_handle> handle(xp);
 
-    if (handle == nullptr) {
+    if (handle.get() == nullptr) {
         cpp11::stop("Invalid comm external pointer");
     }
 
@@ -649,7 +647,7 @@ SEXP CommManager__new_comm(
 }
 
 SEXP CommManager__get_comm_info(SEXP target_name_) {
-    bool keep_all = Rf_isNull(target_name_);
+    bool keep_all = target_name_ == R_NilValue;
 
     std::string target_name(
         keep_all ? "" : cpp11::as_cpp<std::string>(target_name_)
@@ -741,8 +739,13 @@ xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
 
     for (SEXP buffer : buffers) {
         cpp11::raws raw(buffer);
-        const auto* data = RAW_RO(raw);
-        out.emplace_back(data, data + raw.size());
+
+        if (raw.size() == 0) {
+            out.emplace_back();
+        } else {
+            const auto* data = RAW_RO(raw);
+            out.emplace_back(data, data + raw.size());
+        }
     }
     return out;
 }
