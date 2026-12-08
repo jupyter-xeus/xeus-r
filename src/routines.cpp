@@ -48,7 +48,7 @@ using wrapped_return = std::tuple<
 wrapped_return<std::map<std::string, std::string>> namedCharToMap(SEXP x) {
     std::map<std::string, std::string> out;
 
-    if (Rf_isNull(x)){
+    if (x == R_NilValue) {
          return {out, std::nullopt};
     }
 
@@ -56,28 +56,30 @@ wrapped_return<std::map<std::string, std::string>> namedCharToMap(SEXP x) {
         return {std::nullopt, "Expected a named character vector but got a " + std::string(Rf_type2char(TYPEOF(x)))};
     }
 
+    cpp11::strings values(x);
     SEXP nms = Rf_getAttrib(x, R_NamesSymbol);
-    if (Rf_isNull(nms) || TYPEOF(nms) != STRSXP) {
+    if (TYPEOF(nms) != STRSXP) {
         return {std::nullopt, "Expected a named character vector but got a vector without names"};
     }
 
-    int n = Rf_length(x);
-    if (Rf_length(nms) != n) {
+    cpp11::strings keys(nms);
+
+    if (keys.size() != values.size()) {
         return {std::nullopt, "Names and values have different lengths"};
     }
 
-    for (int i = 0; i < n; ++i) {
-        SEXP k = STRING_ELT(nms, i);
-        SEXP v = STRING_ELT(x, i);
+    for (R_xlen_t i = 0; i < values.size(); ++i) {
+        auto key = keys[i];
+        auto value = values[i];
 
-        // skip NA names
-        if (k == NA_STRING) continue;
+        if (static_cast<SEXP>(key) == NA_STRING) {
+            continue;
+        }
 
-        const char* key = Rf_translateCharUTF8(k);
-        // treat NA values as empty string (or skip—your choice)
-        const char* val = (v == NA_STRING) ? "" : Rf_translateCharUTF8(v);
-
-        out[std::string(key)] = std::string(val);
+        out[static_cast<std::string>(key)] =
+            static_cast<SEXP>(value) == NA_STRING
+                ? std::string()
+                : static_cast<std::string>(value);
     }
     return {out, std::nullopt};
 }
@@ -85,21 +87,23 @@ wrapped_return<std::map<std::string, std::string>> namedCharToMap(SEXP x) {
 // Convert a character string (scalar or vector) to std::string
 // if its null return empty string
 wrapped_return<std::string> sexpToString(SEXP s) {
-    if (Rf_isNull(s)) return {std::string(), std::nullopt};
+    if (s == R_NilValue) return {std::string(), std::nullopt};
 
     if (TYPEOF(s) != STRSXP) {
         return {std::nullopt, "Expected a character vector but got a " + std::string(Rf_type2char(TYPEOF(s)))};
     }
-    if (Rf_length(s) < 1) return {
+    cpp11::strings values(s);
+
+    if (values.size() == 0) return {
         std::string(), std::nullopt
     }; // return empty string for empty character vector
 
-    SEXP str_elt = STRING_ELT(s, 0);       // <- use s here
+    auto str_elt = values[0];
 
-    if (str_elt == NA_STRING) return {std::string(), std::nullopt};
+    if (static_cast<SEXP>(str_elt) == NA_STRING) return {std::string(), std::nullopt};
 
     // Use UTF-8 for consistency
-    return {std::string(Rf_translateCharUTF8(str_elt)), std::nullopt};
+    return {static_cast<std::string>(str_elt), std::nullopt};
 }
 
 SEXP xeus_download_file(
@@ -114,55 +118,57 @@ SEXP xeus_download_file(
 ) {
     // Validate logical args
     if (TYPEOF(quiet) != LGLSXP || Rf_length(quiet) < 1)
-        return Rf_mkString("'quiet' must be a logical(1)");
+        return cpp11::as_sexp("'quiet' must be a logical(1)");
     if (TYPEOF(cacheOK) != LGLSXP || Rf_length(cacheOK) < 1)
-        return Rf_mkString("'cacheOK' must be a logical(1)");
+        return cpp11::as_sexp("'cacheOK' must be a logical(1)");
 
     // URL
     auto [opt_url_str, opt_url_err] = sexpToString(url);
     if (opt_url_err) {
-        return Rf_mkString(opt_url_err->c_str());
+        return cpp11::as_sexp(opt_url_err->c_str());
     }
     std::string url_str = *opt_url_str;
 
     // destfile
     auto [opt_destfile_str, opt_destfile_err] = sexpToString(destfile);
     if (opt_destfile_err) {
-        return Rf_mkString(opt_destfile_err->c_str());
+        return cpp11::as_sexp(opt_destfile_err->c_str());
     }
     std::string destfile_str = *opt_destfile_str;
 
     // method
     auto [opt_method_str, opt_method_err] = sexpToString(method);
     if (opt_method_err) {
-        return Rf_mkString(opt_method_err->c_str());
+        return cpp11::as_sexp(opt_method_err->c_str());
     }
     std::string method_str = *opt_method_str;
 
     // quiet
-    bool quiet_mode = LOGICAL_ELT(quiet, 0) == TRUE;
+    cpp11::logicals quiet_values(quiet);
+    bool quiet_mode = static_cast<bool>(quiet_values[0]);
 
     // mode
     auto [opt_mode_str, opt_mode_err] = sexpToString(mode);
     if (opt_mode_err) {
-        return Rf_mkString(opt_mode_err->c_str());
+        return cpp11::as_sexp(opt_mode_err->c_str());
     }
     std::string mode_str = *opt_mode_str;
 
     // extra options
     auto [opt_extra_str, opt_extra_err] = sexpToString(extra);
     if (opt_extra_err) {
-        return Rf_mkString(opt_extra_err->c_str());
+        return cpp11::as_sexp(opt_extra_err->c_str());
     }
     std::string extra_str = *opt_extra_str;
 
     // cacheOK?
-    bool cache_ok = LOGICAL_ELT(cacheOK, 0) == TRUE;
+    cpp11::logicals cache_values(cacheOK);
+    bool cache_ok = static_cast<bool>(cache_values[0]);
 
     // headers as c++map
     auto [opt_headers_map, opt_headers_err] = namedCharToMap(headers);
     if (opt_headers_err) {
-        return Rf_mkString(opt_headers_err->c_str());
+        return cpp11::as_sexp(opt_headers_err->c_str());
     }
     std::map<std::string, std::string> headers_map = *opt_headers_map;
 
@@ -183,7 +189,7 @@ SEXP xeus_download_file(
         std::string error_msg = result["error_msg"].as<std::string>();
         // instead of throwing an error, we return the error message itself.
         // when there is no error we return null
-        return Rf_mkString(error_msg.c_str());
+        return cpp11::as_sexp(error_msg.c_str());
     }
     // no error:
     // convert the ArrayBuffer to a std::vector<uint8_t>
@@ -203,16 +209,16 @@ SEXP xeus_download_file(
     bool appending = mode_str.size()>= 1 && mode_str[0] == 'a';
     std::ofstream ofs(destfile_str, std::ios::binary | (appending ? std::ios::app : std::ios::trunc));
     if (!ofs) {
-        return Rf_mkString("Failed to open destination file: ");
+        return cpp11::as_sexp("Failed to open destination file: ");
     }
     ofs.write(reinterpret_cast<const char*>(vec_data.data()), vec_data.size());
     if (!ofs) {
-        return Rf_mkString("Failed to write to destination file: ");
+        return cpp11::as_sexp("Failed to write to destination file: ");
     }
 
     ofs.close();
     if (!ofs) {
-        return Rf_mkString("Failed to close destination file: ");
+        return cpp11::as_sexp("Failed to close destination file: ");
     }
 
     return R_NilValue; // Return NULL to indicate success
