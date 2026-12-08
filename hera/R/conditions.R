@@ -18,9 +18,14 @@ conditions_reset <- function() {
 
   if (!is.null(cell)) {
     cell$error_condition <- NULL
+    cell$previous_traceback <- conditions_traceback()
   }
 
   invisible(NULL)
+}
+
+conditions_traceback <- function() {
+  get0(".Traceback", envir = baseenv(), inherits = FALSE)
 }
 
 conditions_error <- function() {
@@ -44,4 +49,19 @@ conditions_diagnostics <- function() {
     name = class(cnd)[[1L]],
     message = paste(conditionMessage(cnd), collapse = "\n")
   )
+}
+
+conditions_traceback_diagnostics <- function() {
+  list(
+    previous = the$cell$previous_traceback,
+    current = conditions_traceback()
+  )
+}
+
+conditions_format_traceback <- function(trace) {
+  if (length(trace) == 0L) {
+    return(character())
+  }
+
+  utils::capture.output(base::traceback(x = trace))
 }
