@@ -1,3 +1,5 @@
+#include "test_utils.hpp"
+
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -23,6 +25,8 @@ namespace r = xeus_r::r;
 
 namespace {
 
+using xeus_r::test::check;
+
 int evaluate_sum()
 {
     return r::safe_execute([]() {
@@ -47,21 +51,6 @@ int evaluate_sum()
 
         return result;
     });
-}
-
-void check(bool condition, const char* message)
-{
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
-
-template <class F>
-void run_test(const char* name, F&& f)
-{
-    std::cout << name << " ... " << std::flush;
-    std::forward<F>(f)();
-    std::cout << "passed\n";
 }
 
 void test_safe_execute()
@@ -751,125 +740,53 @@ int main()
             UNPROTECT(2);
         });
 
-        run_test(
-            "test_safe_execute",
-            test_safe_execute
-        );
+        RUN_TEST(test_safe_execute);
 
-        run_test(
-            "test_r_error",
-            test_r_error
-        );
+        RUN_TEST(test_r_error);
 
-        run_test(
-            "test_cpp_exception",
-            test_cpp_exception
-        );
+        RUN_TEST(test_cpp_exception);
 
-        run_test(
-            "test_r_evaluation",
-            test_r_evaluation
-        );
+        RUN_TEST(test_r_evaluation);
 
-        run_test(
-            "test_recovery_after_error",
-            test_recovery_after_error
-        );
+        RUN_TEST(test_recovery_after_error);
 
-        run_test(
-            "test_nested_safe_execute",
-            test_nested_safe_execute
-        );
+        RUN_TEST(test_nested_safe_execute);
 
-        run_test(
-            "test_safe_execute_result",
-            test_safe_execute_result
-        );
+        RUN_TEST(test_safe_execute_result);
 
-        run_test(
-            "test_safe_execute_move_only",
-            test_safe_execute_move_only
-        );
+        RUN_TEST(test_safe_execute_move_only);
 
-        run_test(
-            "test_safe_execute_result_error",
-            test_safe_execute_result_error
-        );
+        RUN_TEST(test_safe_execute_result_error);
 
-        run_test(
-            "test_safe_execute_result_exception",
-            test_safe_execute_result_exception
-        );
+        RUN_TEST(test_safe_execute_result_exception);
 
-        run_test(
-            "test_safe_call",
-            test_safe_call
-        );
+        RUN_TEST(test_safe_call);
 
-        run_test(
-            "test_safe_call_exception",
-            test_safe_call_exception
-        );
+        RUN_TEST(test_safe_call_exception);
 
-        run_test(
-            "test_safe_call_unknown_exception",
-            test_safe_call_unknown_exception
-        );
+        RUN_TEST(test_safe_call_unknown_exception);
 
-        run_test(
-            "test_safe_call_unwinding",
-            test_safe_call_unwinding
-        );
+        RUN_TEST(test_safe_call_unwinding);
 
-        run_test(
-            "test_safe_call_recovery",
-            test_safe_call_recovery
-        );
+        RUN_TEST(test_safe_call_recovery);
 
-        run_test(
-            "test_native_trampoline",
-            test_native_trampoline
-        );
+        RUN_TEST(test_native_trampoline);
 
-        run_test(
-            "test_native_trampoline_exception",
-            test_native_trampoline_exception
-        );
+        RUN_TEST(test_native_trampoline_exception);
 
-        run_test(
-            "test_registered_native_trampoline",
-            test_registered_native_trampoline
-        );
+        RUN_TEST(test_registered_native_trampoline);
 
-        run_test(
-            "test_cpp11_safe_execute",
-            test_cpp11_safe_execute
-        );
+        RUN_TEST(test_cpp11_safe_execute);
 
-        run_test(
-            "test_cpp11_safe_call",
-            test_cpp11_safe_call
-        );
+        RUN_TEST(test_cpp11_safe_call);
 
-        run_test(
-            "test_cpp11_condition_preservation",
-            test_cpp11_condition_preservation
-        );
+        RUN_TEST(test_cpp11_condition_preservation);
 
-        run_test(
-            "test_cpp11_repeated_recovery",
-            test_cpp11_repeated_recovery
-        );
+        RUN_TEST(test_cpp11_repeated_recovery);
 
-        run_test(
-            "test_cpp11_nested_safe_execute",
-            test_cpp11_nested_safe_execute
-        );
+        RUN_TEST(test_cpp11_nested_safe_execute);
 
-        run_test(
-            "test_cpp_exception_protection_stack",
-            test_cpp_exception_protection_stack
-        );
+        RUN_TEST(test_cpp_exception_protection_stack);
 
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

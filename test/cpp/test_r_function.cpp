@@ -1,3 +1,5 @@
+#include "test_utils.hpp"
+
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -17,20 +19,7 @@ using namespace cpp11::literals;
 
 namespace {
 
-void check(bool condition, const char* message)
-{
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
-
-template <class F>
-void run_test(const char* name, F&& f)
-{
-    std::cout << name << " ... " << std::flush;
-    std::forward<F>(f)();
-    std::cout << "passed\n";
-}
+using xeus_r::test::check;
 
 void test_function()
 {
@@ -210,26 +199,17 @@ int main()
         r::safe_execute([]() {
             disable_error_messages();
 
-            run_test("test_function", test_function);
-            run_test("test_named_arguments", test_named_arguments);
+            RUN_TEST(test_function);
+            RUN_TEST(test_named_arguments);
 
-            run_test(
-                "test_function_lifetime",
-                test_function_lifetime
-            );
+            RUN_TEST(test_function_lifetime);
 
-            run_test(
-                "test_preservation_balance",
-                test_preservation_balance
-            );
+            RUN_TEST(test_preservation_balance);
         });
 
-        run_test(
-            "test_evaluation_error",
-            test_evaluation_error
-        );
+        RUN_TEST(test_evaluation_error);
 
-        run_test("test_gctorture", test_gctorture);
+        RUN_TEST(test_gctorture);
 
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
