@@ -389,6 +389,11 @@ namespace
                         result.visible = false;
                         break;
                 }
+
+                // Expression evaluation completed successfully.
+                // Native result delivery starts a new diagnostic scope.
+                r::conditions_reset();
+
                 return r::safe_execute([this, result]() {
                     return driver.deliver(result);
                 });

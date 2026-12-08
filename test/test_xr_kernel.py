@@ -1481,6 +1481,56 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             )
         """)
 
+    def test_native_autoprint_stale_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_failure <- function() {
+                stop("Previous execution failure")
+            }
+
+            print.xeusr_abort <- function(x, ...) {
+                invokeRestart("abort")
+            }
+
+            xeusr_previous_options <- options(
+                jupyter.rich_display = FALSE
+            )
+        """)
+
+        previous = self.assert_native_error(
+            "xeusr_previous_failure()",
+            "simpleError",
+            "Previous execution failure",
+        )
+
+        self.assertTrue(previous["traceback"])
+
+        content = self.assert_native_error(
+            """
+            {
+                signalCondition(simpleError("Nonfatal condition"))
+                structure(42L, class = "xeusr_abort")
+            }
+            """,
+            "REvaluationError",
+            "Native REPL iteration failed",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.execute_comm_helper(code="""
+            options(xeusr_previous_options)
+
+            rm(
+                xeusr_previous_failure,
+                print.xeusr_abort,
+                xeusr_previous_options
+            )
+        """)
+
+        self.assert_text_result("6L * 7L", "42")
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):
