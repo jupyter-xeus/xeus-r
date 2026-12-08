@@ -27,6 +27,7 @@ namespace xeus_r
         session& operator=(const session&) = delete;
 
         void run();
+        bool dispatch_one();
         void stop();
 
         void bind_kernel_thread();
