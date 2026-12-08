@@ -751,15 +751,18 @@ SEXP Comm__target_name(SEXP xp_comm) {
 namespace {
 xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
     xeus::buffer_sequence out;
+
     if (r_buffers == R_NilValue) {
         return out;
     }
-    R_xlen_t n = Rf_xlength(r_buffers);
-    out.reserve(n);
-    for (R_xlen_t i = 0; i < n; ++i) {
-        SEXP raw = VECTOR_ELT(r_buffers, i);
-        R_xlen_t len = Rf_xlength(raw);
-        out.emplace_back(RAW(raw), RAW(raw) + len);
+
+    cpp11::list buffers(r_buffers);
+    out.reserve(buffers.size());
+
+    for (SEXP buffer : buffers) {
+        cpp11::raws raw(buffer);
+        const auto* data = RAW_RO(raw);
+        out.emplace_back(data, data + raw.size());
     }
     return out;
 }
@@ -1004,16 +1007,27 @@ SEXP Message__get_metadata(SEXP xptr_msg) {
 }
 
 SEXP Message__get_buffers(SEXP xptr_msg) {
-    auto* msg = reinterpret_cast<xeus::xmessage*>(R_ExternalPtrAddr(xptr_msg));
+    auto* msg = reinterpret_cast<xeus::xmessage*>(
+        R_ExternalPtrAddr(xptr_msg)
+    );
+
     const auto& bufs = msg->buffers();
-    SEXP out = PROTECT(Rf_allocVector(VECSXP, bufs.size()));
+    cpp11::writable::list out(bufs.size());
+
     for (size_t i = 0; i < bufs.size(); ++i) {
-        SEXP raw = PROTECT(Rf_allocVector(RAWSXP, bufs[i].size()));
-        std::memcpy(RAW(raw), bufs[i].data(), bufs[i].size());
-        SET_VECTOR_ELT(out, i, raw);
-        UNPROTECT(1);
+        cpp11::writable::raws raw(bufs[i].size());
+
+        if (!bufs[i].empty()) {
+            std::memcpy(
+                RAW(raw),
+                bufs[i].data(),
+                bufs[i].size()
+            );
+        }
+
+        out[i] = raw;
     }
-    UNPROTECT(1);
+
     return out;
 }
 }
