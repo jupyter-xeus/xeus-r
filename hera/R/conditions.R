@@ -1,13 +1,17 @@
 conditions_initialize <- function() {
-  globalCallingHandlers(error = conditions_observe_error)
+  globalCallingHandlers(
+    error = conditions_observe,
+    interrupt = conditions_observe
+  )
+
   invisible(NULL)
 }
 
-conditions_observe_error <- function(cnd) {
+conditions_observe <- function(cnd) {
   cell <- the$cell
 
   if (!is.null(cell)) {
-    cell$error_condition <- cnd
+    cell$condition <- cnd
   }
 
   invisible(NULL)
@@ -17,7 +21,7 @@ conditions_reset <- function() {
   cell <- the$cell
 
   if (!is.null(cell)) {
-    cell$error_condition <- NULL
+    cell$condition <- NULL
     cell$previous_traceback <- conditions_traceback()
   }
 
@@ -28,16 +32,6 @@ conditions_traceback <- function() {
   get0(".Traceback", envir = baseenv(), inherits = FALSE)
 }
 
-conditions_error <- function() {
-  cell <- the$cell
-
-  if (is.null(cell)) {
-    return(NULL)
-  }
-
-  cell$error_condition
-}
-
 conditions_snapshot <- function() {
   cell <- the$cell
 
@@ -46,7 +40,7 @@ conditions_snapshot <- function() {
   }
 
   list(
-    condition = cell$error_condition,
+    condition = cell$condition,
     previous = cell$previous_traceback,
     current = conditions_traceback()
   )
@@ -57,7 +51,13 @@ conditions_format_name <- function(cnd) {
 }
 
 conditions_format_message <- function(cnd) {
-  paste(conditionMessage(cnd), collapse = "\n")
+  message <- conditionMessage(cnd)
+
+  if (is.null(message) && inherits(cnd, "interrupt")) {
+    return("Interrupted")
+  }
+
+  paste(message, collapse = "\n")
 }
 
 conditions_format_traceback <- function(trace) {

@@ -13,6 +13,7 @@ import unittest
 import jupyter_kernel_test
 from queue import Empty
 from jupyter_client.manager import start_new_kernel
+from time import monotonic
 
 class KernelTests(jupyter_kernel_test.KernelTests):
 
@@ -243,6 +244,82 @@ class KernelTests(jupyter_kernel_test.KernelTests):
 
         return reply, messages
 
+    def execute_interrupt_helper(
+        self,
+        code,
+        timeout=30,
+        marker="XEUSR_INTERRUPT_READY",
+    ):
+        self.flush_channels()
+
+        msg_id = self.kc.execute(code)
+        messages = []
+        stdout = ""
+        interrupted = False
+        deadline = monotonic() + timeout
+
+        def remaining():
+            duration = deadline - monotonic()
+
+            if duration <= 0:
+                raise TimeoutError(
+                    f"Timeout waiting for request {msg_id}"
+                )
+
+            return duration
+
+        while True:
+            msg = self.kc.get_iopub_msg(timeout=remaining())
+
+            if msg["parent_header"].get("msg_id") != msg_id:
+                continue
+
+            msg_type = msg["msg_type"]
+            content = msg["content"]
+
+            if msg_type == "status":
+                if content["execution_state"] == "idle":
+                    break
+
+                continue
+
+            if msg_type == "execute_input":
+                continue
+
+            messages.append(msg)
+
+            if (
+                msg_type == "stream"
+                and content["name"] == "stdout"
+                and not interrupted
+            ):
+                stdout += content["text"]
+
+                if marker + "\n" in stdout:
+                    self.km.interrupt_kernel()
+                    interrupted = True
+
+            if msg_type == "display_data" and not interrupted:
+                data = content["data"]
+
+                if data.get("text/plain") == marker:
+                    self.km.interrupt_kernel()
+                    interrupted = True
+        while True:
+            reply = self.kc.get_shell_msg(timeout=remaining())
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        self.assertTrue(
+            interrupted,
+            "Execution completed without reaching interrupt marker",
+        )
+
+        self.assertEqual(reply["msg_type"], "execute_reply")
+
+        return reply, messages
+
     def send_comm_message(self, msg_type, content):
         msg = self.kc.session.msg(
             msg_type,
@@ -252,6 +329,53 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.kc.shell_channel.send(msg)
 
         return msg["header"]["msg_id"]
+
+    def test_native_rendering_interrupt(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_interrupt_render <- function(x, ...) {
+                hera:::hera_dot_call(
+                    "xeusr_display_data",
+                    '{"text/plain":"XEUSR_INTERRUPT_READY"}',
+                    "{}"
+                )
+
+                Sys.sleep(10)
+                invisible(x)
+            }
+        """)
+
+        try:
+            reply, messages = self.execute_interrupt_helper("""
+                hera::cell_options(
+                    jupyter.rich_display = TRUE
+                )
+
+                structure(
+                    42L,
+                    class = "xeusr_interrupt_render"
+                )
+            """)
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "interrupt",
+                "Interrupted",
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("Sys.sleep(10)", trace)
+            self.assertIn("print.xeusr_interrupt_render", trace)
+
+            self.assert_text_result("6L * 7L", "42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                rm(print.xeusr_interrupt_render)
+            """)
 
     def test_comm_gc(self):
         self.flush_channels()
@@ -886,6 +1010,11 @@ class KernelTests(jupyter_kernel_test.KernelTests):
 
         reply, messages = self.execute_helper(code=code)
 
+        return self.assert_error_reply(
+            reply, messages, ename, evalue
+        )
+
+    def assert_error_reply(self, reply, messages, ename, evalue):
         content = reply["content"]
 
         self.assertEqual(content["status"], "error", content)
@@ -927,6 +1056,206 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.assertIn(expected, results[0])
 
         return results[0]
+
+    def test_native_interrupt(self):
+        self.require_native_repl()
+
+        reply, messages = self.execute_interrupt_helper("""
+            local({
+                xeusr_interrupt_wait <- function() {
+                    cat("XEUSR_INTERRUPT_READY\\n")
+                    Sys.sleep(10)
+                }
+
+                xeusr_interrupt_wait()
+            })
+        """)
+
+        content = self.assert_error_reply(
+            reply,
+            messages,
+            "interrupt",
+            "Interrupted",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("Sys.sleep(10)", trace)
+        self.assertIn("xeusr_interrupt_wait()", trace)
+
+        self.assert_text_result("6L * 7L", "42")
+
+    def test_native_interrupt_recovery(self):
+        self.require_native_repl()
+
+        reply, messages = self.execute_interrupt_helper("""
+            tryCatch(
+                {
+                    cat("XEUSR_INTERRUPT_READY\\n")
+                    Sys.sleep(10)
+                    0L
+                },
+                interrupt = function(cnd) 42L
+            )
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        errors = [
+            msg for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(errors, [])
+
+        results = [
+            msg["content"]["data"]["text/plain"]
+            for msg in messages
+            if msg["msg_type"] == "execute_result"
+        ]
+
+        self.assertEqual(results, ["[1] 42"])
+
+        self.assert_text_result("6L * 7L", "42")
+
+    def test_native_interrupt_resume(self):
+        self.require_native_repl()
+
+        reply, messages = self.execute_interrupt_helper("""
+            local({
+                resumed <- FALSE
+
+                withCallingHandlers(
+                    {
+                        cat("XEUSR_INTERRUPT_READY\\n")
+                        Sys.sleep(3)
+                    },
+                    interrupt = function(cnd) {
+                        resumed <<- TRUE
+                        invokeRestart("resume")
+                    }
+                )
+
+                stopifnot(resumed)
+
+                42L
+            })
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        errors = [
+            msg for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(errors, [])
+
+        results = [
+            msg["content"]["data"]["text/plain"]
+            for msg in messages
+            if msg["msg_type"] == "execute_result"
+        ]
+
+        self.assertEqual(results, ["[1] 42"])
+
+    def test_native_interrupt_nonfatal(self):
+        self.require_native_repl()
+
+        self.assert_text_result("""
+            {
+                signalCondition(
+                    structure(
+                        list(),
+                        class = c("interrupt", "condition")
+                    )
+                )
+
+                42L
+            }
+        """, "42")
+
+    def test_native_interrupt_stale_condition(self):
+        self.require_native_repl()
+
+        self.assert_text_result("""
+            {
+                signalCondition(
+                    structure(
+                        list(),
+                        class = c("interrupt", "condition")
+                    )
+                )
+
+                42L
+            }
+        """, "42")
+
+        content = self.assert_native_error(
+            'invokeRestart("abort")',
+            "REvaluationError",
+            "R evaluation aborted",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.assert_native_error(
+            'stop("Ordinary error")',
+            "simpleError",
+            "Ordinary error",
+        )
+
+        self.assert_text_result("6L * 7L", "42")
+
+    def test_native_autoprint_interrupt(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_interrupt_print <- function(x, ...) {
+                cat("XEUSR_INTERRUPT_READY\\n")
+                Sys.sleep(10)
+                invisible(x)
+            }
+        """)
+
+        try:
+            reply, messages = self.execute_interrupt_helper("""
+                hera::cell_options(
+                    jupyter.rich_display = FALSE
+                )
+
+                structure(
+                    42L,
+                    class = "xeusr_interrupt_print"
+                )
+            """)
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "interrupt",
+                "Interrupted",
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("Sys.sleep(10)", trace)
+            self.assertIn("print.xeusr_interrupt_print", trace)
+
+            self.assert_text_result("6L * 7L", "42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                rm(print.xeusr_interrupt_print)
+            """)
 
     def test_native_rendering_error(self):
         self.require_native_repl()
