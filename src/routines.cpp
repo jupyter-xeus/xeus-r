@@ -863,7 +863,7 @@ public:
                         return;
                     }
 
-                    cpp11::sexp handler_ref(handler);
+                    cpp11::function callback(handler);
 
                     auto xptr_message = make_message_external_ptr(
                         std::move(message)
@@ -873,11 +873,7 @@ public:
                         "Message", xptr_message
                     );
 
-                    cpp11::sexp call(
-                        r::r_call(handler_ref, msg)
-                    );
-
-                    cpp11::safe[Rf_eval](call, R_GlobalEnv);
+                    callback(msg);
                 });
             }
         );
