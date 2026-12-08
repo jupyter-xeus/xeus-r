@@ -311,12 +311,6 @@ void interpreter::execute_request_impl(
     nl::json /*user_expressions*/
 )
 {
-    if (config.store_history) {
-        const_cast<xeus::xhistory_manager&>(
-            get_history_manager()
-        ).store_inputs(0, execution_count, code);
-    }
-
     #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
         if (r::native_mainloop_active())
         {

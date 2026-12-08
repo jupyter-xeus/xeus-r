@@ -46,6 +46,149 @@ class KernelTests(jupyter_kernel_test.KernelTests):
     incomplete_code_samples = ["fun(", "1 + "]
     invalid_code_samples = ["fun())", "a |> b", "a |> b(_)", "a |> b(c(_))"]
 
+    @staticmethod
+    def message_contents(messages, msg_type):
+        return [
+            msg["content"]
+            for msg in messages
+            if msg["msg_type"] == msg_type
+        ]
+
+    def assert_execution_lifecycle(self, reply, messages):
+        self.assertGreaterEqual(len(messages), 2)
+
+        states = [
+            content["execution_state"]
+            for content in self.message_contents(messages, "status")
+        ]
+
+        self.assertEqual(states, ["busy", "idle"])
+        self.assertEqual(messages[0]["msg_type"], "status")
+        self.assertEqual(messages[-1]["msg_type"], "status")
+
+        parent_id = reply["parent_header"]["msg_id"]
+
+        for msg in messages:
+            self.assertEqual(
+                msg["parent_header"]["msg_id"],
+                parent_id,
+            )
+
+        self.assertIsInstance(reply["content"]["execution_count"], int)
+
+    def test_protocol_execute_error(self):
+        reply, messages = self.execute_request_helper(
+            'stop("Protocol error")'
+        )
+
+        self.assert_execution_lifecycle(reply, messages)
+
+        content = reply["content"]
+
+        self.assertEqual(content["status"], "error")
+
+        errors = [
+            msg["content"]
+            for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(len(errors), 1)
+
+        for field in ("ename", "evalue", "traceback"):
+            self.assertIn(field, content)
+            self.assertEqual(
+                errors[0][field],
+                content[field],
+            )
+
+        self.assertIsInstance(content["ename"], str)
+        self.assertIsInstance(content["evalue"], str)
+        self.assertIsInstance(content["traceback"], list)
+
+        for frame in content["traceback"]:
+            self.assertIsInstance(frame, str)
+
+        self.assertFalse(
+            any(
+                msg["msg_type"] == "execute_result"
+                for msg in messages
+            )
+        )
+
+        self.assert_text_result("6L * 7L", "[1] 42")
+
+    def test_protocol_execute_success(self):
+        reply, messages = self.execute_request_helper(
+            "6L * 7L"
+        )
+
+        self.assert_execution_lifecycle(reply, messages)
+
+        content = reply["content"]
+
+        self.assertEqual(content["status"], "ok")
+
+        inputs = [
+            msg["content"]
+            for msg in messages
+            if msg["msg_type"] == "execute_input"
+        ]
+
+        results = [
+            msg["content"]
+            for msg in messages
+            if msg["msg_type"] == "execute_result"
+        ]
+
+        errors = [
+            msg
+            for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(len(inputs), 1)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(errors, [])
+
+        count = content["execution_count"]
+
+        self.assertEqual(inputs[0]["execution_count"], count)
+        self.assertEqual(results[0]["execution_count"], count)
+
+        self.assertEqual(inputs[0]["code"], "6L * 7L")
+        self.assertEqual(
+            results[0]["data"]["text/plain"],
+            "[1] 42",
+        )
+
+        self.assertEqual(messages[1]["msg_type"], "execute_input")
+
+    def test_protocol_execution_count(self):
+        counts = []
+
+        for code in ("1L", "2L", 'stop("Error")', "3L"):
+            reply, messages = self.execute_request_helper(code)
+
+            self.assert_execution_lifecycle(reply, messages)
+
+            count = reply["content"]["execution_count"]
+            counts.append(count)
+
+            inputs = [
+                msg["content"]
+                for msg in messages
+                if msg["msg_type"] == "execute_input"
+            ]
+
+            self.assertEqual(len(inputs), 1)
+            self.assertEqual(inputs[0]["execution_count"], count)
+
+        self.assertEqual(
+            counts,
+            list(range(counts[0], counts[0] + 4)),
+        )
+
     def test_completion_empty_matches(self):
         self.flush_channels()
 
@@ -199,6 +342,119 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         ]
 
         self.assertIn({"text/plain": "été"}, displays)
+
+    def history_request_helper(self, timeout=30, **kwargs):
+        self.flush_channels()
+
+        deadline = monotonic() + timeout
+        msg_id = self.kc.history(**kwargs)
+
+        while True:
+            remaining = deadline - monotonic()
+
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"Timeout waiting for history_request {msg_id}"
+                )
+
+            reply = self.kc.get_shell_msg(timeout=remaining)
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        self.assertEqual(reply["msg_type"], "history_reply")
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        return reply["content"]["history"]
+
+    def test_protocol_history(self):
+        cases = [
+            ("42L # HISTORY_SUCCESS", False, True, "ok", 1),
+            ('stop("HISTORY_ERROR")', False, True, "error", 1),
+            ("42L # HISTORY_DISABLED", False, False, "ok", 0),
+            ("42L # HISTORY_SILENT", True, True, "ok", 0),
+        ]
+
+        for code, silent, store_history, status, expected in cases:
+            with self.subTest(code=code):
+                reply, messages = self.execute_request_helper(
+                    code,
+                    silent=silent,
+                    store_history=store_history,
+                )
+
+                self.assert_execution_lifecycle(reply, messages)
+                self.assertEqual(reply["content"]["status"], status)
+
+                history = self.history_request_helper(
+                    hist_access_type="tail",
+                    n=10,
+                    raw=True,
+                    output=False,
+                )
+
+                entries = [
+                    entry for entry in history
+                    if entry[2] == code
+                ]
+
+                self.assertEqual(len(entries), expected, history)
+
+                for entry in entries:
+                    self.assertEqual(
+                        entry[1],
+                        reply["content"]["execution_count"],
+                    )
+
+    def execute_request_helper(self, code, timeout=30, **kwargs):
+        self.flush_channels()
+
+        deadline = monotonic() + timeout
+        msg_id = self.kc.execute(code, **kwargs)
+        messages = []
+
+        def remaining():
+            duration = deadline - monotonic()
+
+            if duration <= 0:
+                raise TimeoutError(
+                    f"Timeout waiting for execute_request {msg_id}"
+                )
+
+            return duration
+
+        try:
+            while True:
+                msg = self.kc.get_iopub_msg(timeout=remaining())
+
+                if msg["parent_header"].get("msg_id") != msg_id:
+                    continue
+
+                messages.append(msg)
+
+                if (
+                    msg["msg_type"] == "status"
+                    and msg["content"]["execution_state"] == "idle"
+                ):
+                    break
+
+            while True:
+                reply = self.kc.get_shell_msg(timeout=remaining())
+
+                if reply["parent_header"].get("msg_id") == msg_id:
+                    break
+
+        except (Empty, TimeoutError):
+            print(f"\nTimeout waiting for request {msg_id}")
+
+            for msg in messages:
+                print(msg["msg_type"], msg["content"])
+
+            raise
+
+        self.assertEqual(reply["msg_type"], "execute_reply")
+
+        return reply, messages
 
     def execute_comm_helper(self, code):
         self.flush_channels()
