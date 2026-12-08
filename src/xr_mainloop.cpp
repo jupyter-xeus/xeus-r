@@ -103,7 +103,7 @@ namespace
                 {
                     try
                     {
-                        auto diagnostics = r::conditions_diagnostics();
+                        auto diagnostics = r::conditions_diagnostics(message);
 
                         if (diagnostics)
                         {

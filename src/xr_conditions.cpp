@@ -35,7 +35,9 @@ namespace xeus_r::r
         });
     }
 
-    std::optional<execution_error> conditions_diagnostics()
+    std::optional<execution_error> conditions_diagnostics(
+        const char* fallback_message
+    )
     {
         auto snapshot = safe_execute([]() {
             return invoke_hera_fn("conditions_snapshot");
@@ -46,52 +48,67 @@ namespace xeus_r::r
             return std::nullopt;
         }
 
-        execution_error error{
-            "REvaluationError",
-            "Unable to format R error condition",
-            {}
-        };
-
-        // The owning snapshot keeps all three objects rooted
-        // throughout the independent formatting operations.
         SEXP condition = VECTOR_ELT(snapshot.data(), 0);
         SEXP previous = VECTOR_ELT(snapshot.data(), 1);
         SEXP current = VECTOR_ELT(snapshot.data(), 2);
+
+        const bool has_condition =
+            condition != R_NilValue;
 
         const bool has_traceback =
             current != R_NilValue &&
             current != previous;
 
-        try
+        if (!has_condition && !has_traceback)
         {
-            error.name = safe_execute([&]() {
-                auto name = invoke_hera_fn(
-                    "conditions_format_name",
-                    condition
-                );
-
-                return cpp11::as_cpp<std::string>(name.data());
-            });
-        }
-        catch (...)
-        {
-            // Preserve the fallback condition name.
+            return std::nullopt;
         }
 
-        try
-        {
-            error.message = safe_execute([&]() {
-                auto message = invoke_hera_fn(
-                    "conditions_format_message",
-                    condition
-                );
+        execution_error error{
+            "REvaluationError",
+            fallback_message,
+            {}
+        };
 
-                return cpp11::as_cpp<std::string>(message.data());
-            });
-        }
-        catch (...)
+        if (has_condition)
         {
-            // Preserve the fallback condition message.
+            try
+            {
+                error.name = safe_execute([&]() {
+                    auto name = invoke_hera_fn(
+                        "conditions_format_name",
+                        condition
+                    );
+
+                    return cpp11::as_cpp<std::string>(
+                        name.data()
+                    );
+                });
+            }
+            catch (...)
+            {
+                // Preserve the fallback condition name.
+            }
+
+            error.message = "Unable to format R error condition";
+
+            try
+            {
+                error.message = safe_execute([&]() {
+                    auto message = invoke_hera_fn(
+                        "conditions_format_message",
+                        condition
+                    );
+
+                    return cpp11::as_cpp<std::string>(
+                        message.data()
+                    );
+                });
+            }
+            catch (...)
+            {
+                // Preserve the fallback condition message.
+            }
         }
 
         if (has_traceback)
@@ -111,11 +128,10 @@ namespace xeus_r::r
             }
             catch (...)
             {
-                // Preserve the condition name and message.
+                // Preserve the available condition diagnostics.
             }
         }
 
         return error;
     }
-
 }

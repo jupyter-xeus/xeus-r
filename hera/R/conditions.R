@@ -41,7 +41,7 @@ conditions_error <- function() {
 conditions_snapshot <- function() {
   cell <- the$cell
 
-  if (is.null(cell) || is.null(cell$error_condition)) {
+  if (is.null(cell)) {
     return(NULL)
   }
 

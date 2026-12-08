@@ -1531,6 +1531,108 @@ class KernelTests(jupyter_kernel_test.KernelTests):
 
         self.assert_text_result("6L * 7L", "42")
 
+    def test_native_expression_stack_overflow(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_recurse <- function() xeusr_recurse()
+            xeusr_previous_options <- options(expressions = 100L)
+        """)
+
+        try:
+            self.flush_channels()
+
+            reply, output_msgs = self.execute_helper(
+                "xeusr_recurse()"
+            )
+
+            content = reply["content"]
+
+            self.assertEqual(content["status"], "error")
+            self.assertEqual(
+                content["ename"],
+                "expressionStackOverflowError",
+            )
+            self.assertTrue(content["evalue"])
+            self.assertTrue(content["traceback"])
+
+            trace = "\n".join(content["traceback"])
+            self.assertIn("xeusr_recurse()", trace)
+
+            errors = [
+                msg["content"]
+                for msg in output_msgs
+                if msg["msg_type"] == "error"
+            ]
+
+            self.assertEqual(len(errors), 1)
+
+            for field in ("ename", "evalue", "traceback"):
+                self.assertEqual(errors[0][field], content[field])
+
+            self.assert_text_result("6L * 7L", "42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_recurse, xeusr_previous_options)
+            """)
+
+    def test_native_traceback_without_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_unobserved_failure <- function() {
+                stop("Unobserved execution failure")
+            }
+
+            xeusr_saved_handlers <- globalCallingHandlers()
+            globalCallingHandlers(NULL)
+        """)
+
+        try:
+            content = self.assert_native_error(
+                "xeusr_unobserved_failure()",
+                "REvaluationError",
+                "R evaluation aborted",
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("xeusr_unobserved_failure()", trace)
+            self.assertIn("Unobserved execution failure", trace)
+
+            self.assert_text_result("6L * 7L", "42")
+
+            content = self.assert_native_error(
+                'invokeRestart("abort")',
+                "REvaluationError",
+                "R evaluation aborted",
+            )
+
+            self.assertEqual(content["traceback"], [])
+
+        finally:
+            self.execute_comm_helper(code="""
+                globalCallingHandlers(NULL)
+
+                do.call(
+                    globalCallingHandlers,
+                    xeusr_saved_handlers
+                )
+
+                rm(
+                    xeusr_unobserved_failure,
+                    xeusr_saved_handlers
+                )
+            """)
+
+        self.assert_native_error(
+            'stop("Observation restored")',
+            "simpleError",
+            "Observation restored",
+        )
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):
