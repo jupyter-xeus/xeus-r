@@ -1,7 +1,11 @@
 #ifndef XEUS_R_INTERNALS_HPP
 #define XEUS_R_INTERNALS_HPP
 
-#include <cpp11/R.hpp>
+#ifndef R_NO_REMAP
+#define R_NO_REMAP
+#endif
+
+#include <Rinternals.h>
 
 extern "C"
 {

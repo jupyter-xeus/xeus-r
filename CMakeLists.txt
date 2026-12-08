@@ -196,6 +196,10 @@ if(NOT EMSCRIPTEN)
     )
 endif()
 
+if(UNIX AND NOT EMSCRIPTEN)
+    list(APPEND XEUS_R_SRC src/xr_mainloop.cpp)
+endif()
+
 if(EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)
 endif()
