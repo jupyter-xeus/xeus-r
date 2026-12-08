@@ -2,7 +2,9 @@
 
 #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
 
+#include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <optional>
 
@@ -19,9 +21,12 @@
 
 #include "xr_repl.hpp"
 #include "xr_repl_driver.hpp"
+#include "xr_safe.hpp"
 
 namespace
 {
+    namespace r = xeus_r::r;
+
     struct native_console_state
     {
         xeus_r::session& session;
@@ -30,12 +35,15 @@ namespace
 
         decltype(ptr_R_ReadConsole) nested_read_console;
 
-        const void* outer_context = nullptr;
+        std::optional<r::execution_request> pending;
 
-        std::optional<xeus_r::r::execution_request> pending;
+        r::repl repl;
+        r::repl_driver driver;
 
-        xeus_r::r::repl repl;
-        xeus_r::r::repl_driver driver;
+        bool driver_initialized = false;
+        bool cell_started = false;
+        bool evaluation_in_progress = false;
+        bool terminated = false;
 
         native_console_state(
             xeus_r::session& session,
@@ -49,9 +57,231 @@ namespace
             , nested_read_console(nested_read_console)
         {
         }
+
+        void complete(
+            r::execution_status status,
+            const char* message = ""
+        )
+        {
+            r::execution_outcome outcome{
+                status,
+                message
+            };
+
+            driver.abort_delivery();
+            repl.clear();
+
+            cell_started = false;
+            evaluation_in_progress = false;
+
+            pending->completion.set_value(
+                std::move(outcome)
+            );
+
+            pending.reset();
+        }
+
+        void fail(std::exception_ptr error)
+        {
+            driver.abort_delivery();
+            repl.clear();
+
+            cell_started = false;
+            evaluation_in_progress = false;
+
+            pending->completion.set_exception(
+                std::move(error)
+            );
+
+            pending.reset();
+        }
+
+        void start_cell()
+        {
+            if (!driver_initialized)
+            {
+                driver.initialize();
+                driver_initialized = true;
+            }
+
+            const auto status = repl.parse(
+                pending->code,
+                pending->execution_count
+            );
+
+            switch (status)
+            {
+                case PARSE_OK:
+                    cell_started = true;
+                    break;
+
+                case PARSE_NULL:
+                    complete(
+                        r::execution_status::completed
+                    );
+                    break;
+
+                case PARSE_INCOMPLETE:
+                    complete(
+                        r::execution_status::incomplete,
+                        "Incomplete R expression"
+                    );
+                    break;
+
+                default:
+                    complete(
+                        r::execution_status::parse_error,
+                        "Unable to parse R source"
+                    );
+                    break;
+            }
+        }
+
+        const char* next_input()
+        {
+            for (;;)
+            {
+                if (!pending)
+                {
+                    if (!session.dispatch_one())
+                    {
+                        return nullptr;
+                    }
+
+                    continue;
+                }
+
+                // Reaching another outer prompt while evaluation
+                // is in progress indicates a nonlocal exit.
+                if (evaluation_in_progress || repl.aborted())
+                {
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "R evaluation aborted"
+                    );
+
+                    continue;
+                }
+
+                if (!cell_started)
+                {
+                    start_cell();
+                    continue;
+                }
+
+                if (driver.has_deferred_delivery())
+                {
+                    return r::safe_execute([this]() {
+                        return driver.resume_delivery();
+                    });
+                }
+
+                const auto iteration =
+                    r::safe_execute([this]() {
+                        return driver.check_completion();
+                    });
+
+                if (iteration ==
+                    r::repl_driver::iteration_status::failed)
+                {
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "Native REPL iteration failed"
+                    );
+
+                    continue;
+                }
+
+                if (!repl.has_next())
+                {
+                    complete(
+                        r::execution_status::completed
+                    );
+
+                    continue;
+                }
+
+                driver.begin_evaluation();
+
+                evaluation_in_progress = true;
+
+                // Native R evaluation boundary.
+                //
+                // No nontrivially destructible automatic objects
+                // may remain live across this call.
+                auto result = repl.evaluate_next();
+
+                evaluation_in_progress = false;
+
+                if (pending->silent)
+                {
+                    result.visible = false;
+                }
+
+                return r::safe_execute([this, result]() {
+                    return driver.deliver(result);
+                });
+            }
+        }
+
+        void shutdown()
+        {
+            if (terminated)
+            {
+                return;
+            }
+
+            if (driver_initialized)
+            {
+                driver.shutdown();
+                driver_initialized = false;
+            }
+
+            repl.clear();
+
+            kernel_thread.join();
+
+            terminated = true;
+
+            if (kernel_error)
+            {
+                std::rethrow_exception(kernel_error);
+            }
+        }
     };
 
+    // Accessed exclusively from the R thread.
     native_console_state* native_console = nullptr;
+
+    // Published independently for kernel-thread queries.
+    std::atomic<bool> native_active{false};
+
+    int return_input(
+        const char* code,
+        unsigned char* buffer,
+        int length
+    )
+    {
+        if (code == nullptr)
+        {
+            return 0;
+        }
+
+        const auto size = std::strlen(code);
+
+        if (buffer == nullptr ||
+            length <= 0 ||
+            size >= static_cast<std::size_t>(length))
+        {
+            throw std::runtime_error(
+                "Native REPL input buffer is too small"
+            );
+        }
+
+        std::memcpy(buffer, code, size + 1);
+
+        return 1;
+    }
 
     int native_read_console(
         const char* prompt,
@@ -62,13 +292,24 @@ namespace
     {
         auto& state = *native_console;
 
-        if (state.outer_context == nullptr)
+        if (buffer != nullptr && length > 0)
         {
-            state.outer_context = R_GlobalContext;
+            buffer[0] = '\0';
         }
 
-        if (R_GlobalContext != state.outer_context)
+        if (state.terminated)
         {
+            return 0;
+        }
+
+        state.driver.capture_outer_context();
+
+        if (!state.driver.is_outer_context())
+        {
+            state.driver.note_nested_console(
+                state.repl.evaluating()
+            );
+
             return state.nested_read_console(
                 prompt,
                 buffer,
@@ -77,43 +318,53 @@ namespace
             );
         }
 
-        try
+        for (;;)
         {
-            while (state.session.dispatch_one())
+            try
             {
-                // Ordinary session tasks.
-            }
+                const char* code = state.next_input();
 
-            state.kernel_thread.join();
+                if (code == nullptr)
+                {
+                    state.shutdown();
 
-            if (state.kernel_error)
-            {
-                std::rethrow_exception(
-                    state.kernel_error
+                    native_active.store(false);
+
+                    return 0;
+                }
+
+                return return_input(
+                    code,
+                    buffer,
+                    length
                 );
             }
-        }
-        catch (const std::exception& e)
-        {
-            std::cerr << "Native REPL: "
-                      << e.what() << std::endl;
+            catch (...)
+            {
+                if (state.pending)
+                {
+                    try
+                    {
+                        state.fail(
+                            std::current_exception()
+                        );
 
-            std::exit(EXIT_FAILURE);
-        }
-        catch (...)
-        {
-            std::cerr << "Native REPL: unknown exception"
-                      << std::endl;
+                        continue;
+                    }
+                    catch (...)
+                    {
+                        // Failure to complete a pending request
+                        // is a fatal infrastructure error.
+                    }
+                }
 
-            std::exit(EXIT_FAILURE);
-        }
+                std::cerr
+                    << "Native REPL: infrastructure failure"
+                    << std::endl;
 
-        if (buffer != nullptr && length > 0)
-        {
-            buffer[0] = '\0';
+                std::exit(EXIT_FAILURE);
+            }
         }
-
-        return 0;
     }
 }
 
@@ -133,16 +384,17 @@ void xeus_r::r::run_native_mainloop(
     native_console = &state;
     ptr_R_ReadConsole = native_read_console;
 
+    native_active.store(true);
+
     run_Rmainloop();
 
-    // Defensive: the native mainloop is not
-    // expected to return.
+    // The native R mainloop owns process termination.
     std::abort();
 }
 
 bool xeus_r::r::native_mainloop_active() noexcept
 {
-    return native_console != nullptr;
+    return native_active.load();
 }
 
 xeus_r::r::execution_outcome xeus_r::r::execute_native(
