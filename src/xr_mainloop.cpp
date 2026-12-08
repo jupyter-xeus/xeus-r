@@ -22,6 +22,7 @@
 #include "xr_repl.hpp"
 #include "xr_repl_driver.hpp"
 #include "xr_safe.hpp"
+#include "xr_render.hpp"
 
 namespace
 {
@@ -36,6 +37,7 @@ namespace
         decltype(ptr_R_ReadConsole) nested_read_console;
 
         std::optional<r::execution_request> pending;
+        SEXP pending_render = nullptr;
 
         r::repl repl;
         r::repl_driver driver;
@@ -68,6 +70,16 @@ namespace
                 message
             };
 
+            if (status == r::execution_status::completed &&
+                pending_render != nullptr)
+            {
+                outcome.result.emplace(
+                    r::render_value(pending_render)
+                );
+            }
+
+            pending_render = nullptr;
+
             driver.abort_delivery();
             repl.clear();
 
@@ -94,6 +106,11 @@ namespace
             );
 
             pending.reset();
+
+            pending_render = nullptr;
+
+            driver.abort_delivery();
+            repl.clear();
         }
 
         void start_cell()
@@ -213,11 +230,28 @@ namespace
 
                 evaluation_in_progress = false;
 
-                if (pending->silent)
-                {
-                    result.visible = false;
-                }
+                const auto delivery = r::select_delivery(
+                    result.value,
+                    result.visible,
+                    !repl.has_next(),
+                    pending->silent
+                );
 
+                switch (delivery)
+                {
+                    case r::result_delivery::invisible:
+                        result.visible = false;
+                        break;
+
+                    case r::result_delivery::native_print:
+                        result.visible = true;
+                        break;
+
+                    case r::result_delivery::mime_bundle:
+                        pending_render = result.value;
+                        result.visible = false;
+                        break;
+                }
                 return r::safe_execute([this, result]() {
                     return driver.deliver(result);
                 });

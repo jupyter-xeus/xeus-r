@@ -332,8 +332,17 @@ void interpreter::execute_request_impl(
                 if (outcome.status ==
                     r::execution_status::completed)
                 {
+                    if (outcome.result && !config.silent)
+                    {
+                        publish_execution_result(
+                            execution_count,
+                            nl::json::parse(outcome.result->data),
+                            nl::json::parse(outcome.result->metadata)
+                        );
+                    }
+
                     cb(xeus::create_successful_reply());
-                }
+                } 
                 else
                 {
                     publish_execution_error(
