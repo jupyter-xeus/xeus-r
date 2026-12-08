@@ -41,6 +41,7 @@ print_vignette <- function(x, ...) {
 
 NAMESPACE <- environment()
 the <- NULL
+the$cell <- NULL
 
 .onLoad <- function(libname, pkgname) {
   # - verify this is running within xeus-r
