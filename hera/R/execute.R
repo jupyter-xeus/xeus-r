@@ -31,7 +31,10 @@ handle_error <- function(e) {
       cli::col_red("--- Traceback (most recent call last)"),
       stack
     )
-    the$last_error <- structure(list(ename = "ERROR", evalue = evalue, trace_back), class = "error_reply")
+    the$last_error <- structure(
+      list(ename = "ERROR", evalue = evalue, trace_back),
+      class = "error_reply"
+    )
   }
 }
 
@@ -42,14 +45,23 @@ handle_value <- function(obj, visible) {
     print(obj)
     the$last_visible <- FALSE
   }
-
 }
 
 handle_graphics <- function(plot) {
-  attr(plot, ".irkernel_width")  <- getOption('repr.plot.width' , repr::repr_option_defaults$repr.plot.width)
-  attr(plot, ".irkernel_height") <- getOption('repr.plot.height', repr::repr_option_defaults$repr.plot.height)
-  attr(plot, ".irkernel_res")    <- getOption('repr.plot.res', repr::repr_option_defaults$repr.plot.res)
-  attr(plot, ".irkernel_ppi")    <- attr(plot, ".irkernel_res") / getOption('jupyter.plot_scale', 2)
+  attr(plot, ".irkernel_width") <- getOption(
+    'repr.plot.width',
+    repr::repr_option_defaults$repr.plot.width
+  )
+  attr(plot, ".irkernel_height") <- getOption(
+    'repr.plot.height',
+    repr::repr_option_defaults$repr.plot.height
+  )
+  attr(plot, ".irkernel_res") <- getOption(
+    'repr.plot.res',
+    repr::repr_option_defaults$repr.plot.res
+  )
+  attr(plot, ".irkernel_ppi") <- attr(plot, ".irkernel_res") /
+    getOption('jupyter.plot_scale', 2)
 
   if (!plot_builds_upon(the$last_plot, plot)) {
     send_plot(the$last_plot)
@@ -68,12 +80,17 @@ send_plot <- function(plot) {
   metadata <- namedlist()
 
   for (mime in getOption('jupyter.plot_mimetypes')) {
-    data[[mime]] <- repr::mime2repr[[mime]](plot, width = w, height = h, res = res)
+    data[[mime]] <- repr::mime2repr[[mime]](
+      plot,
+      width = w,
+      height = h,
+      res = res
+    )
 
     if (!identical(mime, 'text/plain')) {
       metadata[[mime]] <- list(
-          width  = w * ppi,
-          height = h * ppi
+        width = w * ppi,
+        height = h * ppi
       )
     }
 
@@ -82,24 +99,33 @@ send_plot <- function(plot) {
     if (identical(mime, 'image/svg+xml')) {
       metadata[[mime]]$isolated <- TRUE
     }
-
   }
   display_data(data, metadata)
 }
 
 # currently not exported, because it is only meant to be called
 # from xeus-r / interpreter::execute_request_impl
-execute <- function(code, execution_counter, silent = FALSE, eval_env = rlang::global_env()) {
+execute <- function(
+  code,
+  execution_counter,
+  silent = FALSE,
+  eval_env = rlang::global_env()
+) {
   the$last_error <- NULL
 
   parsed <- tryCatch(
     parse(text = code, encoding = "UTF-8"),
     error = function(e) {
       msg <- paste(conditionMessage(e), collapse = "\n")
-      the$last_error <- structure(list(ename = "PARSE ERROR", evalue = msg), class = "error_reply")
+      the$last_error <- structure(
+        list(ename = "PARSE ERROR", evalue = msg),
+        class = "error_reply"
+      )
     }
   )
-  if (!is.null(the$last_error)) return(the$last_error)
+  if (!is.null(the$last_error)) {
+    return(the$last_error)
+  }
 
   output_handler <- if (silent) {
     evaluate::new_output_handler()
@@ -127,24 +153,28 @@ execute <- function(code, execution_counter, silent = FALSE, eval_env = rlang::g
     stop_on_error = 1L,
     filename = filename
   )
-  if (!is.null(the$last_error)) return(the$last_error)
+  if (!is.null(the$last_error)) {
+    return(the$last_error)
+  }
 
   if (!silent && !is.null(the$last_plot)) {
     tryCatch(send_plot(the$last_plot), error = handle_error)
   }
-  if (!is.null(the$last_error)) return(the$last_error)
+  if (!is.null(the$last_error)) {
+    return(the$last_error)
+  }
 
   if (isTRUE(the$last_visible)) {
     obj <- .Last.value
 
     bundle <- mime_bundle(obj)
 
-    structure(class = "execution_result",
+    structure(
+      class = "execution_result",
       list(
-        data     = toJSON(bundle$data, auto_unbox = TRUE),
+        data = toJSON(bundle$data, auto_unbox = TRUE),
         metadata = toJSON(bundle$metadata, auto_unbox = TRUE)
       )
     )
   }
-
 }
