@@ -14,15 +14,19 @@ publish_stream <- function(name, text) {
 #'
 #' @export
 display_data <- function(data = NULL, metadata = NULL) {
-  invisible(hera_dot_call("xeusr_display_data",
-                          toJSON(data, auto_unbox = TRUE),
-                          toJSON(metadata, auto_unbox = TRUE)))
+  invisible(hera_dot_call(
+    "xeusr_display_data",
+    toJSON(data, auto_unbox = TRUE),
+    toJSON(metadata, auto_unbox = TRUE)
+  ))
 }
 
 update_display_data <- function(data = NULL, metadata = NULL) {
-  invisible(hera_dot_call("xeusr_update_display_data",
-                          toJSON(data, auto_unbox = TRUE),
-                          toJSON(metadata, auto_unbox = TRUE)))
+  invisible(hera_dot_call(
+    "xeusr_update_display_data",
+    toJSON(data, auto_unbox = TRUE),
+    toJSON(metadata, auto_unbox = TRUE)
+  ))
 }
 
 kernel_info_request <- function() {
@@ -61,7 +65,9 @@ is_complete_request <- function(code) {
 #'
 #' @export
 View <- function(x, title) {
-  if (!missing(title)) IRdisplay::display_text(title)
+  if (!missing(title)) {
+    IRdisplay::display_text(title)
+  }
   IRdisplay::display(x)
   invisible(x)
 }

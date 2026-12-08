@@ -28,3 +28,4 @@ dependencies:
   - jupyterlite-xeus
   # Hera development dependencies
   - r-roxygen2
+  - air =0.13.0

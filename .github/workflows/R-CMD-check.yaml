@@ -5,11 +5,25 @@ on:
     branches: [main, master]
   pull_request:
 
-name: R-CMD-check.yaml
+name: R package checks
 
 permissions: read-all
 
 jobs:
+  air:
+    name: Air formatting
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: posit-dev/setup-air@v1
+        with:
+          version: "0.13.0"
+
+      - name: Check R formatting
+        run: ./dev/format.sh --check
+
   ci-filter:
     runs-on: ubuntu-latest
 

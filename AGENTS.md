@@ -107,6 +107,26 @@ the corresponding R API changes.
 
 Roxygen2 is a development dependency, not a runtime dependency.
 
+### R source formatting
+
+R sources in `hera/R/` are formatted using Air, with the
+repository-level configuration in `air.toml`.
+
+Development build scripts automatically format R sources
+before regenerating documentation.
+
+To format R sources independently:
+
+    ./dev/format.sh
+
+To check formatting without modifying files:
+
+    ./dev/format.sh --check
+
+Use the Air version specified in the development environment
+definitions. Avoid manual formatting changes that conflict
+with Air.
+
 ## C++ conventions
 
 - Use C++17, the current project baseline.

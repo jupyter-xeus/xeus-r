@@ -89,7 +89,7 @@ section() {
     (
         set -e
         "$@"
-    )     ) 2>&1 | while IFS= read -r line || [[ -n "$line" ]]; do
+    ) 2>&1 | while IFS= read -r line || [[ -n "$line" ]]; do
         printf '│  %s\n' "$line"
     done || return $?
 
@@ -107,7 +107,7 @@ validate() {
 
     printf 'xeus-r validation (%s)\n' "$mode"
 
-        if [[ "$target" != wasm ]]; then
+    if [[ "$target" != wasm ]]; then
         section "Native validation" validate_native || return $?
     fi
 
