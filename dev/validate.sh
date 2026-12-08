@@ -13,9 +13,10 @@ Build modes:
   --fresh         Reconfigure from scratch
 
 Targets:
+  --hera          Validate Hera R package only
   --native        Validate native build only
   --wasm          Validate WebAssembly build only
-  --all           Validate both targets (default)
+  --all           Validate all targets (default)
 
 Output:
   --clipboard     Copy validation output to the clipboard (macOS)
@@ -31,6 +32,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --fresh)       fresh=true ;;
         --incremental) fresh=false ;;
+        --hera)        target=hera ;;
         --native)      target=native ;;
         --wasm)        target=wasm ;;
         --all)         target=all ;;
@@ -47,6 +49,10 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+validate_hera() {
+    Rscript --vanilla -e 'testthat::test_local("hera")'
+}
 
 validate_native() {
     if "$fresh"; then
@@ -107,14 +113,18 @@ validate() {
 
     printf 'xeus-r validation (%s)\n' "$mode"
 
-    if [[ "$target" != wasm ]]; then
+    if [[ "$target" == all || "$target" == hera ]]; then
+        section "Hera validation" validate_hera || return $?
+    fi
+
+    if [[ "$target" == all || "$target" == native ]]; then
         section "Native validation" validate_native || return $?
     fi
 
-    if [[ "$target" != native ]]; then
+    if [[ "$target" == all || "$target" == wasm ]]; then
         section "WebAssembly validation" validate_wasm || return $?
     fi
-    
+
     printf '\n✅ All selected validations passed (%ss)\n' \
         "$((SECONDS - start))"
 }

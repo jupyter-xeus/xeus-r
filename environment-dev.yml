@@ -11,7 +11,7 @@ dependencies:
   - xeus >=6.2.0
   - xeus-zmq >=4.1.2,<5.0
   - nlohmann_json
-  - r-base >=4
+  - r-base=4.5.3
   - r-cpp11
   # Run dependencies
   - r-cli
@@ -29,6 +29,7 @@ dependencies:
   - pytest-rerunfailures
   - r-ggplot2
   - r-htmltools
+  - r-testthat
   # Development dependencies
   - r-roxygen2
   - air =0.13.0
