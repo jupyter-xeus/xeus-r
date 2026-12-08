@@ -2258,6 +2258,229 @@ class KernelTests(jupyter_kernel_test.KernelTests):
                 ), envir = .GlobalEnv)
             """)
 
+    def test_native_deferred_warnings(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 0)
+        """)
+
+        try:
+            self.assert_text_result("""
+                warning("Warning A")
+                warning("Warning B")
+                42L
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    identical(
+                        names(last.warning),
+                        "Warning B"
+                    )
+                )
+            """)
+
+            self.assert_text_result("""
+                {
+                    warning("Warning A")
+                    warning("Warning B")
+                    42L
+                }
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    identical(
+                        names(last.warning),
+                        c("Warning A", "Warning B")
+                    )
+                )
+            """)
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_previous_options)
+            """)
+
+    def test_native_warning_modes(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 0)
+        """)
+
+        try:
+            for mode in (-1, 0, 1):
+                with self.subTest(warn=mode):
+                    self.flush_channels()
+
+                    reply, messages = self.execute_helper(
+                        code=f"""
+                            options(warn = {mode})
+
+                            {{
+                                warning("XEUSR_WARNING_MARKER")
+                                42L
+                            }}
+                        """
+                    )
+
+                    self.assertEqual(
+                        reply["content"]["status"], "ok"
+                    )
+
+                    stderr = "".join(
+                        msg["content"]["text"]
+                        for msg in messages
+                        if msg["msg_type"] == "stream"
+                        and msg["content"]["name"] == "stderr"
+                    )
+
+                    if mode == -1:
+                        self.assertNotIn(
+                            "XEUSR_WARNING_MARKER", stderr
+                        )
+                    else:
+                        self.assertIn(
+                            "XEUSR_WARNING_MARKER", stderr
+                        )
+
+                    results = [
+                        msg["content"]["data"]["text/plain"]
+                        for msg in messages
+                        if msg["msg_type"] == "execute_result"
+                    ]
+
+                    self.assertEqual(results, ["[1] 42"])
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_previous_options)
+            """)
+
+    def test_native_warning_as_error(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 2)
+
+            xeusr_warning_fail <- function() {
+                warning("First warning")
+                warning("Second warning")
+                42L
+            }
+        """)
+
+        try:
+            self.execute_comm_helper(code="""
+                cnd <- tryCatch(
+                    xeusr_warning_fail(),
+                    error = identity
+                )
+
+                stopifnot(
+                    inherits(cnd, "simpleError"),
+                    identical(
+                        conditionCall(cnd),
+                        quote(xeusr_warning_fail())
+                    )
+                )
+            """)
+
+            expected = self.assert_text_result(
+                "conditionMessage(cnd)",
+                "First warning",
+            )
+
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                "xeusr_warning_fail()"
+            )
+
+            content = reply["content"]
+
+            self.assertIn("First warning", content["evalue"])
+            self.assertNotIn("Second warning", content["evalue"])
+            self.assertIn(content["evalue"], expected)
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "simpleError",
+                content["evalue"],
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("xeusr_warning_fail()", trace)
+            self.assertIn('warning("First warning")', trace)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(list = intersect(
+                    c(
+                        "xeusr_previous_options",
+                        "xeusr_warning_fail",
+                        "cnd"
+                    ),
+                    ls(envir = .GlobalEnv)
+                ), envir = .GlobalEnv)
+            """)
+
+    def test_native_warning_muffle_restart(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 2)
+        """)
+
+        try:
+            self.assert_text_result("""
+                local({
+                    observed <- character()
+
+                    result <- withCallingHandlers(
+                        {
+                            warning("First warning")
+                            warning("Second warning")
+                            42L
+                        },
+                        warning = function(cnd) {
+                            observed <<- c(
+                                observed,
+                                conditionMessage(cnd)
+                            )
+
+                            invokeRestart("muffleWarning")
+                        }
+                    )
+
+                    stopifnot(
+                        identical(
+                            observed,
+                            c("First warning", "Second warning")
+                        ),
+                        identical(result, 42L)
+                    )
+
+                    result
+                })
+            """, "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_previous_options)
+            """)
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):
