@@ -187,7 +187,13 @@ set(XEUS_R_SRC
     src/xinterpreter.cpp
     src/routines.cpp
     src/xsession.cpp
+    src/xr_repl.cpp
 )
+if(NOT EMSCRIPTEN)
+    list(APPEND XEUS_R_SRC
+        src/xr_repl_native.cpp
+    )
+endif()
 
 if(EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)
