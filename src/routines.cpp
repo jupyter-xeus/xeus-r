@@ -1,6 +1,8 @@
 #define R_NO_REMAP
 #define STRICT_R_HEADERS
 
+#include <cpp11.hpp>
+
 #include "R.h"
 #include "Rinternals.h"
 #include "R_ext/Rdynload.h"
@@ -219,11 +221,8 @@ SEXP xeus_download_file(
 
 SEXP to_r_json(const nl::json& js)
 {
-    SEXP out = PROTECT(r::utf8_string(js.dump(4)));
-
-    Rf_classgets(out, Rf_mkString("json"));
-    UNPROTECT(1);
-
+    cpp11::sexp out(cpp11::as_sexp(js.dump(4)));
+    out.attr("class") = "json";
     return out;
 }
 
@@ -242,8 +241,8 @@ SEXP kernel_info_request()
 
 SEXP publish_stream(SEXP name_, SEXP text_)
 {
-    std::string name = r::as_utf8(STRING_ELT(name_, 0));
-    std::string text = r::as_utf8(STRING_ELT(text_, 0));
+    std::string name = cpp11::as_cpp<std::string>(name_);
+    std::string text = cpp11::as_cpp<std::string>(text_);
 
     auto* interpreter = get_interpreter();
 
@@ -262,8 +261,8 @@ SEXP publish_stream(SEXP name_, SEXP text_)
 
 SEXP display_data(SEXP js_data, SEXP js_metadata)
 {
-    auto data = nl::json::parse(r::as_utf8(STRING_ELT(js_data, 0)));
-    auto metadata = nl::json::parse(r::as_utf8(STRING_ELT(js_metadata, 0)));
+    auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
+    auto metadata = nl::json::parse(cpp11::as_cpp<std::string>(js_metadata));
 
     auto* interpreter = get_interpreter();
 
@@ -286,8 +285,8 @@ SEXP display_data(SEXP js_data, SEXP js_metadata)
 
 SEXP update_display_data(SEXP js_data, SEXP js_metadata)
 {
-    auto data = nl::json::parse(r::as_utf8(STRING_ELT(js_data, 0)));
-    auto metadata = nl::json::parse(r::as_utf8(STRING_ELT(js_metadata, 0)));
+    auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
+    auto metadata = nl::json::parse(cpp11::as_cpp<std::string>(js_metadata));
 
     auto* interpreter = get_interpreter();
 
@@ -310,7 +309,7 @@ SEXP update_display_data(SEXP js_data, SEXP js_metadata)
 
 SEXP clear_output(SEXP wait_)
 {
-    bool wait = LOGICAL_ELT(wait_, 0) == TRUE;
+    bool wait = cpp11::as_cpp<bool>(wait_);
 
     auto* interpreter = get_interpreter();
 
@@ -325,7 +324,7 @@ SEXP clear_output(SEXP wait_)
 
 SEXP is_complete_request(SEXP code_)
 {
-    auto code = r::as_utf8(STRING_ELT(code_, 0));
+    auto code = cpp11::as_cpp<std::string>(code_);
 
     return to_r_json(
         xeus_r::get_interpreter()->is_complete_request(code)
@@ -333,8 +332,8 @@ SEXP is_complete_request(SEXP code_)
 }
 
 SEXP xeusr_log(SEXP level_, SEXP msg_) {
-    std::string level = r::as_utf8(STRING_ELT(level_, 0));
-    std::string msg = r::as_utf8(STRING_ELT(msg_, 0));
+    std::string level = cpp11::as_cpp<std::string>(level_);
+    std::string msg = cpp11::as_cpp<std::string>(msg_);
 
     // TODO: actually do some logging
     return R_NilValue;
@@ -499,7 +498,7 @@ xeus::xcomm& get_comm(SEXP xp) {
 }
 
 SEXP CommManager__register_target(SEXP name_) {
-    std::string name = r::as_utf8(STRING_ELT(name_, 0));
+    std::string name = cpp11::as_cpp<std::string>(name_);
 
     auto* interpreter = get_interpreter();
 
@@ -601,7 +600,7 @@ SEXP CommManager__register_target(SEXP name_) {
 }
 
 SEXP CommManager__unregister_target(SEXP name_) {
-    std::string name = r::as_utf8(STRING_ELT(name_, 0));
+    std::string name = cpp11::as_cpp<std::string>(name_);
 
     auto* interpreter = get_interpreter();
 
@@ -622,7 +621,7 @@ SEXP CommManager__new_comm(
     SEXP target_name_,
     SEXP s_description
 ) {
-    std::string target_name = r::as_utf8(STRING_ELT(target_name_, 0));
+    std::string target_name = cpp11::as_cpp<std::string>(target_name_);
 
     auto* interpreter = get_interpreter();
 
@@ -673,7 +672,7 @@ SEXP CommManager__get_comm_info(SEXP target_name_) {
     bool keep_all = Rf_isNull(target_name_);
 
     std::string target_name(
-        keep_all ? "" : r::as_utf8(STRING_ELT(target_name_, 0))
+        keep_all ? "" : cpp11::as_cpp<std::string>(target_name_)
     );
 
     auto* interpreter = get_interpreter();
@@ -758,7 +757,7 @@ SEXP Comm__id(SEXP xp_comm) {
         }
     );
 
-    return r::utf8_string(id);
+    return cpp11::as_sexp(id);
 }
 
 SEXP Comm__target_name(SEXP xp_comm) {
@@ -770,7 +769,7 @@ SEXP Comm__target_name(SEXP xp_comm) {
         }
     );
 
-    return r::utf8_string(name);
+    return cpp11::as_sexp(name);
 }
 namespace {
 xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
@@ -796,11 +795,11 @@ SEXP Comm__open(
     SEXP r_buffers
 ) {
     auto metadata = nl::json::parse(
-        r::as_utf8(STRING_ELT(js_metadata, 0))
+        cpp11::as_cpp<std::string>(js_metadata)
     );
 
     auto data = nl::json::parse(
-        r::as_utf8(STRING_ELT(js_data, 0))
+        cpp11::as_cpp<std::string>(js_data)
     );
 
     auto buffers = to_buffer_sequence(r_buffers);
@@ -827,11 +826,11 @@ SEXP Comm__close(
     SEXP r_buffers
 ) {
     auto metadata = nl::json::parse(
-        r::as_utf8(STRING_ELT(js_metadata, 0))
+        cpp11::as_cpp<std::string>(js_metadata)
     );
 
     auto data = nl::json::parse(
-        r::as_utf8(STRING_ELT(js_data, 0))
+        cpp11::as_cpp<std::string>(js_data)
     );
 
     auto buffers = to_buffer_sequence(r_buffers);
@@ -858,11 +857,11 @@ SEXP Comm__send(
     SEXP r_buffers
 ) {
     auto metadata = nl::json::parse(
-        r::as_utf8(STRING_ELT(js_metadata, 0))
+        cpp11::as_cpp<std::string>(js_metadata)
     );
 
     auto data = nl::json::parse(
-        r::as_utf8(STRING_ELT(js_data, 0))
+        cpp11::as_cpp<std::string>(js_data)
     );
 
     auto buffers = to_buffer_sequence(r_buffers);
