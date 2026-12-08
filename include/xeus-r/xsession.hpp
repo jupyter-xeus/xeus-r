@@ -13,6 +13,7 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
+#include <optional>
 
 #include "xeus_r_config.hpp"
 
@@ -38,6 +39,123 @@ namespace xeus_r
         void defer_kernel(std::function<void()> task);
         void drain_kernel();
 
+        template <class T>
+        class completion
+        {
+        private:
+            struct state
+            {
+                explicit state(session& owner)
+                    : owner(owner)
+                {
+                }
+
+                session& owner;
+                std::optional<std::promise<T>> promise{std::in_place};
+
+                bool active() const noexcept
+                {
+                    return promise.has_value();
+                }
+
+                void finish() noexcept
+                {
+                    promise.reset();
+                    owner.finish_deferred_invocation();
+                }
+
+                void fail(std::exception_ptr error)
+                {
+                    if (active())
+                    {
+                        promise->set_exception(std::move(error));
+                        finish();
+                    }
+                }
+            };
+
+        public:
+            completion(const completion&) = delete;
+            completion& operator=(const completion&) = delete;
+
+            completion(completion&&) noexcept = default;
+            completion& operator=(completion&&) = delete;
+
+            ~completion()
+            {
+                if (m_state && m_state->active())
+                {
+                    m_state->finish();
+                }
+            }
+
+            template <class U>
+            void set_value(U&& value)
+            {
+                check_active();
+
+                m_state->promise->set_value(
+                    std::forward<U>(value)
+                );
+
+                m_state->finish();
+            }
+
+            void set_value()
+            {
+                static_assert(
+                    std::is_void_v<T>,
+                    "A non-void completion requires a value"
+                );
+
+                check_active();
+
+                m_state->promise->set_value();
+                m_state->finish();
+            }
+
+            void set_exception(std::exception_ptr error)
+            {
+                check_active();
+
+                if (!error)
+                {
+                    throw std::invalid_argument(
+                        "Missing completion exception"
+                    );
+                }
+
+                m_state->fail(std::move(error));
+            }
+
+        private:
+            friend class session;
+
+            explicit completion(std::shared_ptr<state> state)
+                : m_state(std::move(state))
+            {
+            }
+
+            void check_active() const
+            {
+                if (!m_state || !m_state->active())
+                {
+                    throw std::logic_error(
+                        "Invocation already completed"
+                    );
+                }
+
+                if (!m_state->owner.is_session_thread())
+                {
+                    throw std::logic_error(
+                        "Completion called from the wrong thread"
+                    );
+                }
+            }
+
+            std::shared_ptr<state> m_state;
+        };
+
         template <class F>
         void post(F&& f)
         {
@@ -53,6 +171,82 @@ namespace xeus_r
             }
 
             m_cv.notify_one();
+        }
+
+        template <class T, class F>
+        T invoke_deferred(F&& f)
+        {
+            if (!is_kernel_thread() || is_session_thread())
+            {
+                throw std::logic_error(
+                    "Deferred invocation requires a separate kernel thread"
+                );
+            }
+
+            auto state =
+                std::make_shared<typename completion<T>::state>(
+                    *this
+                );
+
+            auto future = state->promise->get_future();
+
+            auto schedule = std::make_shared<std::decay_t<F>>(
+                std::forward<F>(f)
+            );
+
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+
+                if (m_stopping)
+                {
+                    throw std::runtime_error(
+                        "Session is stopping"
+                    );
+                }
+
+                if (m_kernel_waiting)
+                {
+                    throw std::runtime_error(
+                        "Nested kernel invocation is not supported"
+                    );
+                }
+
+                m_tasks.emplace([this, state, schedule]() {
+                    {
+                        std::lock_guard<std::mutex> lock(m_mutex);
+                        m_kernel_invocation_active = true;
+                    }
+
+                    completion<T> result(state);
+
+                    try
+                    {
+                        (*schedule)(result);
+                    }
+                    catch (...)
+                    {
+                        state->fail(std::current_exception());
+                    }
+                });
+
+                m_kernel_waiting = true;
+            }
+
+            m_cv.notify_one();
+
+            try
+            {
+                wait_for_result(future);
+            }
+            catch (...)
+            {
+                finish_kernel_wait();
+                throw;
+            }
+
+            finish_kernel_wait();
+
+            return future.get();
         }
 
         template<class F>
@@ -128,7 +322,7 @@ namespace xeus_r
             finish_kernel_wait();
 
             return future.get();
-}
+        }
 
         template <class F>
         void post_kernel(F&& f)
@@ -192,6 +386,7 @@ namespace xeus_r
 
         void check_running();
         void finish_kernel_wait();
+        void finish_deferred_invocation() noexcept;
 
         template <class T>
         void wait_for_result(std::future<T>& future)

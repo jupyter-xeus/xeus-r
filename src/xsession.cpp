@@ -79,6 +79,12 @@ bool session::dispatch_one()
     {
         std::unique_lock<std::mutex> lock(m_mutex);
 
+        if (m_kernel_invocation_active)
+        {
+            throw std::logic_error(
+                "Cannot dispatch tasks during an active kernel invocation"
+            );
+        }
         m_cv.wait(lock, [this]() {
             return m_stopping || !m_tasks.empty();
         });
@@ -155,4 +161,16 @@ void session::drain_kernel()
         std::rethrow_exception(error);
     }
 }
+
+void session::finish_deferred_invocation() noexcept
+{
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+
+        m_kernel_invocation_active = false;
+    }
+
+    m_kernel_cv.notify_one();
+}
+
 }
