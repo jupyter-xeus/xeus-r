@@ -83,3 +83,23 @@ cell_options <- function(...) {
 
   invisible(old)
 }
+
+cell_start_execution <- function(execution_count, silent) {
+  cell_begin(execution_count, silent)
+
+  if (!silent) {
+    graphics_begin()
+  }
+
+  invisible(NULL)
+}
+
+cell_finish_execution <- function() {
+  on.exit(cell_end())
+
+  if (!is.null(the$cell$graphics_device)) {
+    graphics_end()
+  }
+
+  invisible(NULL)
+}
