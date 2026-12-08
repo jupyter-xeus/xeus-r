@@ -48,3 +48,8 @@ document_hera() {
     step "Checking hera documentation" "Hera documentation ready" \
         ./dev/document.sh
 }
+
+format_hera() {
+    step "Formatting hera" "Hera formatting ready" \
+        ./dev/format.sh
+}

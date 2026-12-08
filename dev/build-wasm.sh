@@ -2,6 +2,7 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
+format_hera
 document_hera "$@"
 
 if [[ "${CONDA_DEFAULT_ENV:-}" != "xeus-r-wasm-build" ]]; then

@@ -2,6 +2,7 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
+format_hera
 document_hera "$@"
 
 cmake -B build/ "$@"
