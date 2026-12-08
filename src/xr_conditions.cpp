@@ -37,66 +37,85 @@ namespace xeus_r::r
 
     std::optional<execution_error> conditions_diagnostics()
     {
-        auto error = safe_execute([]()
-            -> std::optional<execution_error>
-        {
-            cpp11::sexp diagnostics =
-                invoke_hera_fn("conditions_diagnostics");
-
-            if (diagnostics.data() == R_NilValue)
-            {
-                return std::nullopt;
-            }
-
-            cpp11::list fields(diagnostics.data());
-
-            return execution_error{
-                cpp11::as_cpp<std::string>(fields.at(0)),
-                cpp11::as_cpp<std::string>(fields.at(1)),
-                {}
-            };
+        auto snapshot = safe_execute([]() {
+            return invoke_hera_fn("conditions_snapshot");
         });
 
-        if (!error)
+        if (snapshot.data() == R_NilValue)
         {
             return std::nullopt;
         }
 
+        execution_error error{
+            "REvaluationError",
+            "Unable to format R error condition",
+            {}
+        };
+
+        // The owning snapshot keeps all three objects rooted
+        // throughout the independent formatting operations.
+        SEXP condition = VECTOR_ELT(snapshot.data(), 0);
+        SEXP previous = VECTOR_ELT(snapshot.data(), 1);
+        SEXP current = VECTOR_ELT(snapshot.data(), 2);
+
+        const bool has_traceback =
+            current != R_NilValue &&
+            current != previous;
+
         try
         {
-            error->traceback = safe_execute([]()
-                -> std::vector<std::string>
-            {
-                cpp11::sexp diagnostics =
-                    invoke_hera_fn("conditions_traceback_diagnostics");
-
-                cpp11::list fields(diagnostics.data());
-
-                SEXP previous = fields.at(0);
-                SEXP current = fields.at(1);
-
-                if (current == R_NilValue ||
-                    current == previous)
-                {
-                    return {};
-                }
-
-                cpp11::sexp formatted = invoke_hera_fn(
-                    "conditions_format_traceback",
-                    current
+            error.name = safe_execute([&]() {
+                auto name = invoke_hera_fn(
+                    "conditions_format_name",
+                    condition
                 );
 
-                return cpp11::as_cpp<std::vector<std::string>>(
-                    formatted.data()
-                );
+                return cpp11::as_cpp<std::string>(name.data());
             });
         }
         catch (...)
         {
-            // Preserve the original condition diagnostics
-            // even if traceback extraction fails.
+            // Preserve the fallback condition name.
+        }
+
+        try
+        {
+            error.message = safe_execute([&]() {
+                auto message = invoke_hera_fn(
+                    "conditions_format_message",
+                    condition
+                );
+
+                return cpp11::as_cpp<std::string>(message.data());
+            });
+        }
+        catch (...)
+        {
+            // Preserve the fallback condition message.
+        }
+
+        if (has_traceback)
+        {
+            try
+            {
+                error.traceback = safe_execute([&]() {
+                    auto formatted = invoke_hera_fn(
+                        "conditions_format_traceback",
+                        current
+                    );
+
+                    return cpp11::as_cpp<std::vector<std::string>>(
+                        formatted.data()
+                    );
+                });
+            }
+            catch (...)
+            {
+                // Preserve the condition name and message.
+            }
         }
 
         return error;
     }
+
 }

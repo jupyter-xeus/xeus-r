@@ -1338,6 +1338,149 @@ class KernelTests(jupyter_kernel_test.KernelTests):
 
         self.assert_plot_count("plot(1:10)", 1)
 
+    def test_native_condition_custom_message(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            conditionMessage.xeusr_custom_message <- function(c) {
+                paste("Formatted:", c$message)
+            }
+
+            xeusr_custom_message_fail <- function() {
+                stop(errorCondition(
+                    "Original message",
+                    class = "xeusr_custom_message"
+                ))
+            }
+        """)
+
+        content = self.assert_native_error(
+            "xeusr_custom_message_fail()",
+            "xeusr_custom_message",
+            "Formatted: Original message",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("xeusr_custom_message_fail()", trace)
+
+        self.execute_comm_helper(code="""
+            rm(
+                conditionMessage.xeusr_custom_message,
+                xeusr_custom_message_fail
+            )
+        """)
+
+    def test_native_condition_traceback_snapshot(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            conditionMessage.xeusr_mutating_message <- function(c) {
+                if (any(vapply(
+                    sys.calls(),
+                    function(call) {
+                        grepl(
+                            "conditions_format_message",
+                            paste(deparse(call), collapse = " "),
+                            fixed = TRUE
+                        )
+                    },
+                    logical(1)
+                ))) {
+                    assign(
+                        ".Traceback",
+                        list(quote(xeusr_replaced_traceback())),
+                        envir = baseenv()
+                    )
+                }
+
+                c$message
+            }
+
+            xeusr_snapshot_fail <- function() {
+                stop(errorCondition(
+                    "Snapshot test",
+                    class = "xeusr_mutating_message"
+                ))
+            }
+        """)
+
+        content = self.assert_native_error(
+            "xeusr_snapshot_fail()",
+            "xeusr_mutating_message",
+            "Snapshot test",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("xeusr_snapshot_fail()", trace)
+        self.assertNotIn("xeusr_replaced_traceback", trace)
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(
+                    get(".Traceback", envir = baseenv()),
+                    list(quote(xeusr_replaced_traceback()))
+                )
+            )
+
+            rm(
+                conditionMessage.xeusr_mutating_message,
+                xeusr_snapshot_fail
+            )
+        """)
+
+    def test_native_condition_formatting_failure(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            conditionMessage.xeusr_failing_message <- function(c) {
+                if (any(vapply(
+                    sys.calls(),
+                    function(call) {
+                        grepl(
+                            "conditions_format_message",
+                            paste(deparse(call), collapse = " "),
+                            fixed = TRUE
+                        )
+                    },
+                    logical(1)
+                ))) {
+                    stop("Secondary formatting failure")
+                }
+
+                c$message
+            }
+
+            xeusr_formatting_fail <- function() {
+                stop(errorCondition(
+                    "Original execution failure",
+                    class = "xeusr_failing_message"
+                ))
+            }
+        """)
+
+        content = self.assert_native_error(
+            "xeusr_formatting_fail()",
+            "xeusr_failing_message",
+            "Unable to format R error condition",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("xeusr_formatting_fail()", trace)
+        self.assertIn("Original execution failure", trace)
+        self.assertNotIn("Secondary formatting failure", trace)
+
+        self.execute_comm_helper(code="""
+            stopifnot(6L * 7L == 42L)
+
+            rm(
+                conditionMessage.xeusr_failing_message,
+                xeusr_formatting_fail
+            )
+        """)
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):

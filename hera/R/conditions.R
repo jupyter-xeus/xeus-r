@@ -38,24 +38,26 @@ conditions_error <- function() {
   cell$error_condition
 }
 
-conditions_diagnostics <- function() {
-  cnd <- conditions_error()
+conditions_snapshot <- function() {
+  cell <- the$cell
 
-  if (is.null(cnd)) {
+  if (is.null(cell) || is.null(cell$error_condition)) {
     return(NULL)
   }
 
   list(
-    name = class(cnd)[[1L]],
-    message = paste(conditionMessage(cnd), collapse = "\n")
+    condition = cell$error_condition,
+    previous = cell$previous_traceback,
+    current = conditions_traceback()
   )
 }
 
-conditions_traceback_diagnostics <- function() {
-  list(
-    previous = the$cell$previous_traceback,
-    current = conditions_traceback()
-  )
+conditions_format_name <- function(cnd) {
+  class(cnd)[[1L]]
+}
+
+conditions_format_message <- function(cnd) {
+  paste(conditionMessage(cnd), collapse = "\n")
 }
 
 conditions_format_traceback <- function(trace) {
