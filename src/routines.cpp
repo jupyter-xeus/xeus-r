@@ -226,7 +226,7 @@ SEXP to_r_json(const nl::json& js)
     return out;
 }
 
-SEXP kernel_info_request()
+SEXP xeusr_kernel_info_request()
 {
     auto* interpreter = get_interpreter();
 
@@ -239,7 +239,7 @@ SEXP kernel_info_request()
     return to_r_json(info);
 }
 
-SEXP publish_stream(SEXP name_, SEXP text_)
+SEXP xeusr_publish_stream(SEXP name_, SEXP text_)
 {
     std::string name = cpp11::as_cpp<std::string>(name_);
     std::string text = cpp11::as_cpp<std::string>(text_);
@@ -259,7 +259,7 @@ SEXP publish_stream(SEXP name_, SEXP text_)
     return R_NilValue;
 }
 
-SEXP display_data(SEXP js_data, SEXP js_metadata)
+SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
 {
     auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
     auto metadata = nl::json::parse(cpp11::as_cpp<std::string>(js_metadata));
@@ -283,7 +283,7 @@ SEXP display_data(SEXP js_data, SEXP js_metadata)
     return R_NilValue;
 }
 
-SEXP update_display_data(SEXP js_data, SEXP js_metadata)
+SEXP xeusr_update_display_data(SEXP js_data, SEXP js_metadata)
 {
     auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
     auto metadata = nl::json::parse(cpp11::as_cpp<std::string>(js_metadata));
@@ -307,7 +307,7 @@ SEXP update_display_data(SEXP js_data, SEXP js_metadata)
     return R_NilValue;
 }
 
-SEXP clear_output(SEXP wait_)
+SEXP xeusr_clear_output(SEXP wait_)
 {
     bool wait = cpp11::as_cpp<bool>(wait_);
 
@@ -322,7 +322,7 @@ SEXP clear_output(SEXP wait_)
     return R_NilValue;
 }
 
-SEXP is_complete_request(SEXP code_)
+SEXP xeusr_is_complete_request(SEXP code_)
 {
     auto code = cpp11::as_cpp<std::string>(code_);
 
@@ -985,50 +985,73 @@ SEXP Message__get_buffers(SEXP xptr_msg) {
     #pragma GCC diagnostic push
     #pragma GCC diagnostic ignored "-Wcast-function-type"
 #endif
-void register_r_routines() {
+namespace {
+
+template <auto Function>
+R_CallMethodDef call_method(const char* name)
+{
+    return {
+        name,
+        reinterpret_cast<DL_FUNC>(r::safe_native_call<Function>),
+        r::native_call_arity<Function>
+    };
+}
+
+}
+
+#define XEUSR_CALL_METHOD(fn) \
+    call_method<routines::fn>(#fn)
+
+
+void register_r_routines()
+{
     DllInfo *info = R_getEmbeddingDllInfo();
 
     static const R_CallMethodDef callMethods[]  = {
-        {"xeusr_kernel_info_request"       , (DL_FUNC) r::safe_native_call<routines::kernel_info_request>     , 0},
-        {"xeusr_publish_stream"            , (DL_FUNC) r::safe_native_call<routines::publish_stream>          , 2},
-        {"xeusr_display_data"              , (DL_FUNC) r::safe_native_call<routines::display_data>            , 2},
-        {"xeusr_update_display_data"       , (DL_FUNC) r::safe_native_call<routines::update_display_data>     , 2},
-        {"xeusr_clear_output"              , (DL_FUNC) r::safe_native_call<routines::clear_output>            , 1},
-        {"xeusr_is_complete_request"       , (DL_FUNC) r::safe_native_call<routines::is_complete_request>     , 1},
-        {"xeusr_log"                       , (DL_FUNC) r::safe_native_call<routines::xeusr_log>               , 2},
+        XEUSR_CALL_METHOD(xeusr_kernel_info_request),
+        XEUSR_CALL_METHOD(xeusr_publish_stream),
+        XEUSR_CALL_METHOD(xeusr_display_data),
+        XEUSR_CALL_METHOD(xeusr_update_display_data),
+        XEUSR_CALL_METHOD(xeusr_clear_output),
+        XEUSR_CALL_METHOD(xeusr_is_complete_request),
+        XEUSR_CALL_METHOD(xeusr_log),
         
         // CommManager
-        {"CommManager__register_target"    , (DL_FUNC) r::safe_native_call<routines::CommManager__register_target>, 1},
-        {"CommManager__unregister_target"  , (DL_FUNC) r::safe_native_call<routines::CommManager__unregister_target>, 1},
-        {"CommManager__new_comm"           , (DL_FUNC) r::safe_native_call<routines::CommManager__new_comm>, 2},
-        {"CommManager__get_comm_info"      , (DL_FUNC) r::safe_native_call<routines::CommManager__get_comm_info>, 1},
+        XEUSR_CALL_METHOD(CommManager__register_target),
+        XEUSR_CALL_METHOD(CommManager__unregister_target),
+        XEUSR_CALL_METHOD(CommManager__new_comm),
+        XEUSR_CALL_METHOD(CommManager__get_comm_info),
         
         // Comm
-        {"Comm__id"                        , (DL_FUNC) r::safe_native_call<routines::Comm__id>, 1},
-        {"Comm__target_name"               , (DL_FUNC) r::safe_native_call<routines::Comm__target_name>, 1},
-        {"Comm__open"                      , (DL_FUNC) r::safe_native_call<routines::Comm__open>, 4},
-        {"Comm__close"                     , (DL_FUNC) r::safe_native_call<routines::Comm__close>, 4},
-        {"Comm__send"                      , (DL_FUNC) r::safe_native_call<routines::Comm__send>, 4},
-        {"Comm__on_close"                  , (DL_FUNC) r::safe_native_call<routines::Comm__on_close>, 2},
-        {"Comm__on_message"                , (DL_FUNC) r::safe_native_call<routines::Comm__on_message>, 2},
+        XEUSR_CALL_METHOD(Comm__id),
+        XEUSR_CALL_METHOD(Comm__target_name),
+        XEUSR_CALL_METHOD(Comm__open),
+        XEUSR_CALL_METHOD(Comm__close),
+        XEUSR_CALL_METHOD(Comm__send),
+        XEUSR_CALL_METHOD(Comm__on_close),
+        XEUSR_CALL_METHOD(Comm__on_message),
 
         // Message aka xeus::xmessage
-        {"Message__get_content"            , (DL_FUNC) r::safe_native_call<routines::Message__get_content>, 1},
-        {"Message__get_header"             , (DL_FUNC) r::safe_native_call<routines::Message__get_header>, 1},
-        {"Message__get_parent_header"      , (DL_FUNC) r::safe_native_call<routines::Message__get_parent_header>, 1},
-        {"Message__get_metadata"           , (DL_FUNC) r::safe_native_call<routines::Message__get_metadata>, 1},
-        {"Message__get_buffers"            , (DL_FUNC) r::safe_native_call<routines::Message__get_buffers>, 1},
+        XEUSR_CALL_METHOD(Message__get_content),
+        XEUSR_CALL_METHOD(Message__get_header),
+        XEUSR_CALL_METHOD(Message__get_parent_header),
+        XEUSR_CALL_METHOD(Message__get_metadata),
+        XEUSR_CALL_METHOD(Message__get_buffers),
 
         // lite methods / polyfills
         #ifdef EMSCRIPTEN
-        {"xeus_download_file"                , (DL_FUNC) r::safe_native_call<routines::xeus_download_file>, 8},
+        XEUSR_CALL_METHOD(xeus_download_file),
         #endif
 
-        {NULL, NULL, 0}
+        {nullptr, nullptr, 0}
     };
 
-    R_registerRoutines(info, NULL, callMethods, NULL, NULL);
+    R_registerRoutines(
+        info, nullptr, callMethods, nullptr, nullptr
+    );
 }
+
+#undef XEUSR_CALL_METHOD
 #if defined(__clang__)
     #pragma clang diagnostic pop
 #elif defined(__GNUC__)

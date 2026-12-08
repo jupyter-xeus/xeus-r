@@ -350,6 +350,10 @@ static_assert(
     >
 );
 
+static_assert(r::native_call_arity<&native_zero> == 0);
+static_assert(r::native_call_arity<&native_identity> == 1);
+static_assert(r::native_call_arity<&native_add> == 2);
+
 void test_native_trampoline()
 {
     r::safe_execute([]() {
@@ -420,17 +424,17 @@ void test_registered_native_trampoline()
         {
             "test_native_add",
             (DL_FUNC) r::safe_native_call<&native_add>,
-            2
+            r::native_call_arity<&native_add>
         },
         {
             "test_native_throw",
             (DL_FUNC) r::safe_native_call<&native_throw>,
-            1
+            r::native_call_arity<&native_throw>
         },
         {
             "test_native_eval",
             (DL_FUNC) r::safe_native_call<&native_eval>,
-            1
+            r::native_call_arity<&native_eval>
         },
         {nullptr, nullptr, 0}
     };
