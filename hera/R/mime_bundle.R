@@ -41,19 +41,17 @@ mime_types.help_files_with_topic <- function(x) {
 #'
 #' @param x an object
 #' @param mimetypes mime types
-#' @param ... extra currently unused parameters
+#' @param ... Additional arguments for MIME bundle preparation,
+#'   such as `metadata` and `error_handler`.
 #'
 #' @examples
 #' mime_bundle(letters)
-#'
-#' @seealso IRdisplay::prepare_mimebundle which this currently wraps around
 #'
 #' @export
 mime_bundle <- function(x, mimetypes = mime_types(x), ...) {
   UseMethod("mime_bundle")
 }
 
-#' @importFrom IRdisplay prepare_mimebundle
 #' @export
 mime_bundle.default <- function(x, mimetypes = mime_types(x), ...) {
   # done here instead of a method so that the
@@ -71,5 +69,61 @@ mime_bundle.default <- function(x, mimetypes = mime_types(x), ...) {
     return(list(data = data, metadata = metadata))
   }
 
-  prepare_mimebundle(x, mimetypes = mimetypes, ...)
+  prepare_mime_bundle(x, mimetypes = mimetypes, ...)
+}
+
+prepare_mime_bundle <- function(
+  obj,
+  mimetypes,
+  metadata = NULL,
+  error_handler = stop
+) {
+  if (!length(mimetypes)) {
+    cli::cli_abort("No MIME types specified.")
+  }
+
+  represent <- function(mime) {
+    repr_fn <- repr::mime2repr[[mime]]
+
+    if (is.null(repr_fn)) {
+      cli::cli_abort("Unsupported MIME type: {.val {mime}}.")
+    }
+
+    repr_fn(obj)
+  }
+
+  if (identical(error_handler, stop)) {
+    data <- lapply(mimetypes, represent)
+  } else {
+    data <- lapply(mimetypes, function(mime) {
+      tryCatch(
+        withCallingHandlers(
+          represent(mime),
+          error = error_handler
+        ),
+        error = function(cnd) NULL
+      )
+    })
+  }
+
+  names(data) <- mimetypes
+  data <- Filter(Negate(is.null), data)
+
+  list(
+    data = data,
+    metadata = mime_bundle_metadata(data, metadata)
+  )
+}
+
+mime_bundle_metadata <- function(data, metadata = NULL) {
+  html <- data[["text/html"]]
+
+  if (
+    !is.null(html) &&
+      isTRUE(grepl("<html.*>", html, ignore.case = TRUE))
+  ) {
+    metadata[["text/html"]]$isolated <- TRUE
+  }
+
+  metadata
 }
