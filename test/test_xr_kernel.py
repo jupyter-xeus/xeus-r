@@ -2481,6 +2481,64 @@ class KernelTests(jupyter_kernel_test.KernelTests):
                 rm(xeusr_previous_options)
             """)
 
+    def test_native_large_traceback(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_deep_error <- function(n) {
+                if (n == 0L) {
+                    stop("Deep error")
+                }
+
+                xeusr_deep_error(n - 1L)
+            }
+        """)
+
+        try:
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                "xeusr_deep_error(150L)"
+            )
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "simpleError",
+                "Deep error",
+            )
+
+            trace = content["traceback"]
+
+            self.assertEqual(len(trace), 101)
+
+            self.assertEqual(
+                trace[50],
+                "... 52 traceback frames omitted ...",
+            )
+
+            self.assertTrue(trace[0].startswith("152: "))
+            self.assertIn('stop("Deep error")', trace[0])
+
+            self.assertTrue(trace[49].startswith("103: "))
+            self.assertTrue(trace[51].startswith("50: "))
+
+            self.assertTrue(trace[-1].startswith("1: "))
+            self.assertIn("xeusr_deep_error(150L)", trace[-1])
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    length(.Traceback) == 152L
+                )
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                rm(xeusr_deep_error)
+            """)
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):
