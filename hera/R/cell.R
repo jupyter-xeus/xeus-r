@@ -8,6 +8,7 @@ cell_begin <- function(execution_count, silent = FALSE) {
   cell$execution_count <- execution_count
   cell$silent <- silent
   cell$cleanup <- list()
+  cell$error_condition <- NULL
 
   the$cell <- cell
 

@@ -24,6 +24,7 @@
 #include "xr_safe.hpp"
 #include "xr_render.hpp"
 #include "xr_cell.hpp"
+#include "xr_conditions.hpp"
 
 namespace
 {
@@ -146,6 +147,8 @@ namespace
             if (!driver_initialized)
             {
                 driver.initialize();
+                r::conditions_initialize();
+
                 driver_initialized = true;
             }
 
@@ -254,6 +257,7 @@ namespace
                     continue;
                 }
 
+                r::conditions_reset();
                 driver.begin_evaluation();
 
                 evaluation_in_progress = true;
