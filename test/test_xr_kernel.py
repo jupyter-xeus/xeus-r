@@ -1962,6 +1962,302 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             "Observation restored",
         )
 
+    def test_native_error_handler(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_error_count <- 0L
+
+            xeusr_error_f <- function() xeusr_error_g()
+            xeusr_error_g <- function() stop("Original error")
+
+            xeusr_previous_options <- options(
+                error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                    cat("CUSTOM ERROR HANDLER\\n")
+                }
+            )
+        """)
+
+        try:
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                "xeusr_error_f()"
+            )
+
+            content = self.assert_error_reply(
+                reply, messages, "simpleError", "Original error"
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("xeusr_error_f()", trace)
+            self.assertIn("xeusr_error_g()", trace)
+            self.assertIn('stop("Original error")', trace)
+
+            stdout = "".join(
+                msg["content"]["text"]
+                for msg in messages
+                if msg["msg_type"] == "stream"
+                and msg["content"]["name"] == "stdout"
+            )
+
+            self.assertEqual(
+                stdout.count("CUSTOM ERROR HANDLER"), 1
+            )
+
+            self.execute_comm_helper(code="""
+                stopifnot(xeusr_error_count == 1L)
+            """)
+
+            self.assert_text_result("""
+                tryCatch(
+                    xeusr_error_f(),
+                    error = function(cnd) 42L
+                )
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(xeusr_error_count == 1L)
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(
+                    xeusr_previous_options,
+                    xeusr_error_count,
+                    xeusr_error_f,
+                    xeusr_error_g
+                )
+            """)
+
+    def test_native_error_restart(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_error_count <- 0L
+
+            xeusr_previous_options <- options(
+                error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                }
+            )
+        """)
+
+        try:
+            self.assert_text_result("""
+                withRestarts(
+                    withCallingHandlers(
+                        stop("Recoverable error"),
+                        error = function(cnd) {
+                            invokeRestart("recover_value", 42L)
+                        }
+                    ),
+                    recover_value = function(value) value
+                )
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(xeusr_error_count == 0L)
+            """)
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(
+                    xeusr_previous_options,
+                    xeusr_error_count
+                )
+            """)
+
+    def test_native_observed_condition_restart(self):
+        self.require_native_repl()
+
+        self.assert_text_result("""
+            withRestarts(
+                {
+                    signalCondition(simpleError(
+                        "Recoverable condition"
+                    ))
+
+                    invokeRestart("recover_value", 42L)
+                },
+                recover_value = function(value) value
+            )
+        """, "[1] 42")
+
+        content = self.assert_native_error(
+            'invokeRestart("abort")',
+            "REvaluationError",
+            "R evaluation aborted",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.assert_text_result("6L * 7L", "[1] 42")
+
+    def test_native_error_handler_abort(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(error = NULL)
+            xeusr_error_count <- 0L
+        """)
+
+        try:
+            previous = self.assert_native_error(
+                'stop("Previous error")',
+                "simpleError",
+                "Previous error",
+            )
+
+            self.assertTrue(previous["traceback"])
+
+            self.execute_comm_helper(code="""
+                xeusr_previous_traceback <- .Traceback
+
+                options(error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                    invokeRestart("abort")
+                })
+            """)
+
+            content = self.assert_native_error(
+                'stop("Original error")',
+                "simpleError",
+                "Original error",
+            )
+
+            self.assertEqual(content["traceback"], [])
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    xeusr_error_count == 1L,
+                    identical(
+                        .Traceback,
+                        xeusr_previous_traceback
+                    )
+                )
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(list = intersect(
+                    c(
+                        "xeusr_previous_options",
+                        "xeusr_previous_traceback",
+                        "xeusr_error_count"
+                    ),
+                    ls(envir = .GlobalEnv)
+                ), envir = .GlobalEnv)
+            """)
+
+    def test_native_error_handler_recursive(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(error = NULL)
+            xeusr_error_count <- 0L
+        """)
+
+        try:
+            previous = self.assert_native_error(
+                'stop("Previous error")',
+                "simpleError",
+                "Previous error",
+            )
+
+            self.assertTrue(previous["traceback"])
+
+            self.execute_comm_helper(code="""
+                xeusr_previous_traceback <- .Traceback
+
+                options(error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                    cat("CUSTOM ERROR HANDLER\\n")
+                    stop("Secondary error")
+                })
+            """)
+
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                'stop("Original error")'
+            )
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "simpleError",
+                "Original error",
+            )
+
+            self.assertEqual(content["traceback"], [])
+
+            stderr = "".join(
+                msg["content"]["text"]
+                for msg in messages
+                if msg["msg_type"] == "stream"
+                and msg["content"]["name"] == "stderr"
+            )
+
+            self.assertIn("Original error", stderr)
+            self.assertIn("Secondary error", stderr)
+            # Exploratory: establish condition provenance.
+            print("\nRecursive error reply:", content)
+
+            self.assertEqual(content["status"], "error")
+            self.assertEqual(content["traceback"], [])
+
+            errors = [
+                msg["content"]
+                for msg in messages
+                if msg["msg_type"] == "error"
+            ]
+
+            self.assertEqual(len(errors), 1)
+
+            for key in ("ename", "evalue", "traceback"):
+                self.assertEqual(errors[0][key], content[key])
+
+            self.execute_comm_helper(code="""
+                options(error = NULL)
+
+                stopifnot(
+                    xeusr_error_count == 1L,
+                    identical(
+                        .Traceback,
+                        xeusr_previous_traceback
+                    )
+                )
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(list = intersect(
+                    c(
+                        "xeusr_previous_options",
+                        "xeusr_previous_traceback",
+                        "xeusr_error_count"
+                    ),
+                    ls(envir = .GlobalEnv)
+                ), envir = .GlobalEnv)
+            """)
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):
