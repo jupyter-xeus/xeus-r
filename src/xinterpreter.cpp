@@ -337,30 +337,30 @@ void interpreter::execute_request_impl(
                 else
                 {
                     publish_execution_error(
-                        outcome.message,
                         "REvaluationError",
-                        {}
+                        outcome.message,
+                        nl::json::array()
                     );
 
                     cb(xeus::create_error_reply(
-                        outcome.message,
                         "REvaluationError",
-                        {}
+                        outcome.message,
+                        nl::json::array()
                     ));
                 }
             }
             catch (const std::exception& e)
             {
                 publish_execution_error(
-                    e.what(),
                     "REvaluationError",
-                    {}
+                    e.what(),
+                    nl::json::array()
                 );
 
                 cb(xeus::create_error_reply(
-                    e.what(),
                     "REvaluationError",
-                    {}
+                    e.what(),
+                    nl::json::array()
                 ));
             }
 
