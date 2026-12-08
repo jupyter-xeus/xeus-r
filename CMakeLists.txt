@@ -208,6 +208,22 @@ string(TOUPPER "${CMAKE_BUILD_TYPE}" U_CMAKE_BUILD_TYPE)
 
 set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}")
 
+# Conda toolchains may inject the installation RPATH through LDFLAGS.
+# Let CMake manage this RPATH to avoid duplicate entries on macOS.
+if(APPLE AND NOT XEUS_R_CROSS_COMPILING AND NOT CMAKE_SKIP_RPATH
+         AND NOT CMAKE_SKIP_INSTALL_RPATH)
+    foreach(_kind EXE SHARED)
+        set(_flags_var CMAKE_${_kind}_LINKER_FLAGS)
+        string(REPLACE
+            "-Wl,-rpath,${CMAKE_INSTALL_FULL_LIBDIR} " ""
+            ${_flags_var} "${${_flags_var}} "
+        )
+        string(STRIP "${${_flags_var}}" ${_flags_var})
+    endforeach()
+    unset(_kind)
+    unset(_flags_var)
+endif()
+
 macro(xeus_r_set_common_options target_name)
     if(MSVC)
         target_compile_options(${target_name} PUBLIC
