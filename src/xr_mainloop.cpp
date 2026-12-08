@@ -23,6 +23,7 @@
 #include "xr_repl_driver.hpp"
 #include "xr_safe.hpp"
 #include "xr_render.hpp"
+#include "xr_cell.hpp"
 
 namespace
 {
@@ -60,6 +61,17 @@ namespace
         {
         }
 
+        void reset_cell()
+        {
+            pending_render = nullptr;
+
+            driver.abort_delivery();
+            repl.clear();
+
+            cell_started = false;
+            evaluation_in_progress = false;
+        }
+
         void complete(
             r::execution_status status,
             const char* message = ""
@@ -78,13 +90,26 @@ namespace
                 );
             }
 
-            pending_render = nullptr;
+            if (cell_started)
+            {
+                if (status == r::execution_status::completed)
+                {
+                    r::cell_end();
+                }
+                else
+                {
+                    try
+                    {
+                        r::cell_abort();
+                    }
+                    catch (...)
+                    {
+                        // Preserve the original execution error.
+                    }
+                }
+            }
 
-            driver.abort_delivery();
-            repl.clear();
-
-            cell_started = false;
-            evaluation_in_progress = false;
+            reset_cell();
 
             pending->completion.set_value(
                 std::move(outcome)
@@ -95,22 +120,25 @@ namespace
 
         void fail(std::exception_ptr error)
         {
-            driver.abort_delivery();
-            repl.clear();
+            if (cell_started)
+            {
+                try
+                {
+                    r::cell_abort();
+                }
+                catch (...)
+                {
+                    // Preserve the original exception.
+                }
+            }
 
-            cell_started = false;
-            evaluation_in_progress = false;
+            reset_cell();
 
             pending->completion.set_exception(
                 std::move(error)
             );
 
             pending.reset();
-
-            pending_render = nullptr;
-
-            driver.abort_delivery();
-            repl.clear();
         }
 
         void start_cell()
@@ -130,6 +158,12 @@ namespace
             {
                 case PARSE_OK:
                     cell_started = true;
+
+                    r::cell_begin(
+                        pending->execution_count,
+                        pending->silent
+                    );
+
                     break;
 
                 case PARSE_NULL:
@@ -209,6 +243,8 @@ namespace
                     continue;
                 }
 
+                r::cell_capture();
+
                 if (!repl.has_next())
                 {
                     complete(
@@ -221,6 +257,7 @@ namespace
                 driver.begin_evaluation();
 
                 evaluation_in_progress = true;
+                r::cell_capture();
 
                 // Native R evaluation boundary.
                 //

@@ -189,6 +189,7 @@ set(XEUS_R_SRC
     src/xsession.cpp
     src/xr_repl.cpp
     src/xr_render.cpp
+    src/xr_cell.cpp
 )
 if(NOT EMSCRIPTEN)
     list(APPEND XEUS_R_SRC
