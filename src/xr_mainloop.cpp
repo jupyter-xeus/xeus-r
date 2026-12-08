@@ -4,15 +4,21 @@
 
 #include <cstdlib>
 #include <iostream>
-
-#include "xeus-r/xsession.hpp"
+#include <optional>
 
 #ifndef R_INTERFACE_PTRS
 #define R_INTERFACE_PTRS
 #endif
 
+#include <cpp11.hpp>
+
 #include "xr_internals.hpp"
 #include <Rinterface.h>
+
+#include "xeus-r/xsession.hpp"
+
+#include "xr_repl.hpp"
+#include "xr_repl_driver.hpp"
 
 namespace
 {
@@ -25,6 +31,24 @@ namespace
         decltype(ptr_R_ReadConsole) nested_read_console;
 
         const void* outer_context = nullptr;
+
+        std::optional<xeus_r::r::execution_request> pending;
+
+        xeus_r::r::repl repl;
+        xeus_r::r::repl_driver driver;
+
+        native_console_state(
+            xeus_r::session& session,
+            std::thread& kernel_thread,
+            std::exception_ptr& kernel_error,
+            decltype(ptr_R_ReadConsole) nested_read_console
+        )
+            : session(session)
+            , kernel_thread(kernel_thread)
+            , kernel_error(kernel_error)
+            , nested_read_console(nested_read_console)
+        {
+        }
     };
 
     native_console_state* native_console = nullptr;
@@ -114,6 +138,47 @@ void xeus_r::r::run_native_mainloop(
     // Defensive: the native mainloop is not
     // expected to return.
     std::abort();
+}
+
+bool xeus_r::r::native_mainloop_active() noexcept
+{
+    return native_console != nullptr;
+}
+
+xeus_r::r::execution_outcome xeus_r::r::execute_native(
+    session& session,
+    const std::string& code,
+    int execution_count,
+    bool silent
+)
+{
+    return session.invoke_deferred<execution_outcome>(
+        [code, execution_count, silent, &session](
+            session::completion<execution_outcome>& completion
+        ) {
+            if (native_console == nullptr ||
+                &native_console->session != &session)
+            {
+                throw std::logic_error(
+                    "Native mainloop is not active"
+                );
+            }
+
+            if (native_console->pending)
+            {
+                throw std::logic_error(
+                    "An execution request is already pending"
+                );
+            }
+
+            native_console->pending.emplace(
+                code,
+                execution_count,
+                silent,
+                std::move(completion)
+            );
+        }
+    );
 }
 
 #endif

@@ -11,7 +11,6 @@ namespace xeus_r::r
         auto* self = context->self;
         self->m_evaluating = true;
 
-        self->m_evaluating = true;
         ++self->m_index;
 
         R_Srcref = context->srcref;

@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "xeus-r/xeus_r_config.hpp"
+#include "xr_execution_request.hpp"
 
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 
@@ -20,6 +21,15 @@ namespace xeus_r
             session& session,
             std::thread& kernel_thread,
             std::exception_ptr& kernel_error
+        );
+
+        bool native_mainloop_active() noexcept;
+
+        execution_outcome execute_native(
+            session& session,
+            const std::string& code,
+            int execution_count,
+            bool silent
         );
     }
 }

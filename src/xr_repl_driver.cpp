@@ -282,4 +282,9 @@ namespace xeus_r::r
         return m_delivery_state ==
             delivery_state::awaiting_completion;
     }
+
+    bool repl_driver::has_deferred_delivery() const noexcept
+    {
+        return m_delivery_state == delivery_state::deferred;
+    }
 }
