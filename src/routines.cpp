@@ -457,22 +457,20 @@ make_message_external_ptr(xeus::xmessage&& message) {
     return cpp11::sexp(static_cast<SEXP>(xp));
 }
 
-SEXP make_comm_external_ptr(
+cpp11::sexp make_comm_external_ptr(
     std::unique_ptr<xeus::xcomm> comm
 ) {
-    SEXP handlers = PROTECT(
-        Rf_allocVector(VECSXP, HANDLER_COUNT)
-    );
+    cpp11::writable::list handlers(HANDLER_COUNT);
 
-    SEXP xp = PROTECT(
-        R_MakeExternalPtr(
+    cpp11::sexp xp(
+        cpp11::safe[R_MakeExternalPtr](
             nullptr,
             R_NilValue,
             handlers
         )
     );
 
-    R_RegisterCFinalizerEx(
+    cpp11::safe[R_RegisterCFinalizerEx](
         xp,
         comm_finalizer,
         TRUE
@@ -487,8 +485,6 @@ SEXP make_comm_external_ptr(
         )
     );
 
-    UNPROTECT(2);
-
     return xp;
 }
 
@@ -498,7 +494,7 @@ comm_handle& get_comm_handle(SEXP xp) {
     );
 
     if (handle == nullptr) {
-        Rf_error("Invalid comm external pointer");
+        cpp11::stop("Invalid comm external pointer");
     }
 
     return *handle;
@@ -538,11 +534,7 @@ SEXP CommManager__register_target(SEXP name_) {
                 request = std::move(request)
             ]() mutable {
                 r::safe_execute([&]() {
-                    // comm
-                    cpp11::sexp xp_comm(
-                        make_comm_external_ptr(std::move(comm))
-                    );
-
+                    auto xp_comm = make_comm_external_ptr(std::move(comm));
                     auto r6_comm = r::new_hera_r6("Comm", xp_comm);
 
                     // request
