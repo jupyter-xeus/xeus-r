@@ -370,8 +370,10 @@ void test_kernel_task_wait_wakes_on_next_task()
 
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
 
-            // Wakes the waiting task long before its deadline.
-            session.post_kernel([]() {});
+            // Queued behind the waiting task, while the invocation stays
+            // active: only the queued task can end the wait before its
+            // deadline, and this call returns once it has.
+            session.invoke_kernel([]() {});
         });
 
         check(

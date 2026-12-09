@@ -385,6 +385,17 @@ namespace xeus_r
             std::chrono::steady_clock::time_point deadline
         )
         {
+            // The kernel thread is then the only thread waiting on
+            // m_kernel_cv, which post_kernel() notifies with
+            // notify_one().
+            if (!is_kernel_thread())
+            {
+                throw std::logic_error(
+                    "session::wait_while_kernel_task_is_last() called "
+                    "from the wrong thread"
+                );
+            }
+
             std::unique_lock<std::mutex> lock(m_mutex);
 
             m_kernel_cv.wait_until(lock, deadline, [&]() {
