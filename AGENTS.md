@@ -113,6 +113,14 @@ the corresponding R API changes.
 
 Roxygen2 is a development dependency, not a runtime dependency.
 
+### R package dependencies
+
+- Prefer packages from the tidyverse and r-lib ecosystems.
+- Packages may be added to hera's `Imports` or `Suggests` when they are available on conda-forge.
+- Keep the environment definitions in step with `hera/DESCRIPTION`:
+  - runtime dependencies (`Imports`) in `environment-dev.yml`, `environment-wasm-build.yml` and `environment-wasm-host.yml`;
+  - test and development dependencies (`Suggests`, tooling) in `environment-dev.yml`.
+
 ### R source formatting
 
 R sources in `hera/R/` are formatted using Air, with the
