@@ -1,4 +1,5 @@
 #include "xeus-r/xsession.hpp"
+#include "test_utils.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -7,13 +8,7 @@
 
 namespace {
 
-void check(bool condition, const char* message)
-{
-    if (!condition)
-    {
-        throw std::runtime_error(message);
-    }
-}
+using xeus_r::test::check;
 
 void test_dispatch()
 {
@@ -777,51 +772,426 @@ void test_bidirectional_dispatch_stress()
     kernel.join();
 }
 
+void test_deferred_invocation()
+{
+    xeus_r::session session;
+
+    std::optional<xeus_r::session::completion<int>> pending;
+    std::vector<int> events;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        auto result = session.invoke_deferred<int>(
+            [&](auto& completion) {
+                pending.emplace(std::move(completion));
+            }
+        );
+
+        check(result == 42, "Unexpected deferred result");
+
+        check(
+            events == std::vector<int>{1, 2},
+            "Unexpected reverse callback ordering"
+        );
+
+        session.stop();
+    });
+
+    check(
+        session.dispatch_one(),
+        "Scheduling task was not dispatched"
+    );
+
+    check(
+        pending.has_value(),
+        "Missing deferred completion"
+    );
+
+    session.post_kernel([&]() {
+        events.push_back(1);
+    });
+
+    int value = session.invoke_kernel([&]() {
+        events.push_back(2);
+        return 42;
+    });
+
+    pending->set_value(value);
+    pending.reset();
+
+    session.run();
+    kernel.join();
 }
 
-template <class F>
-void run_test(const char* name, F&& f)
+void test_deferred_scheduling_error()
 {
-    std::cout << name << " ... " << std::flush;
-    std::forward<F>(f)();
-    std::cout << "passed\n";
+    xeus_r::session session;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        bool caught = false;
+
+        try
+        {
+            session.invoke_deferred<int>([](auto&) {
+                throw std::runtime_error(
+                    "Expected scheduling error"
+                );
+            });
+        }
+        catch (const std::runtime_error& e)
+        {
+            caught =
+                std::string(e.what()) ==
+                "Expected scheduling error";
+        }
+
+        check(caught, "Scheduling error was not propagated");
+
+        check(
+            session.invoke([]() { return 42; }) == 42,
+            "Session failed to recover"
+        );
+
+        session.stop();
+    });
+
+    session.run();
+    kernel.join();
+}
+
+void test_deferred_invocation_error()
+{
+    xeus_r::session session;
+
+    std::optional<xeus_r::session::completion<int>> pending;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        bool caught = false;
+
+        try
+        {
+            session.invoke_deferred<int>(
+                [&](auto& completion) {
+                    pending.emplace(std::move(completion));
+                }
+            );
+        }
+        catch (const std::runtime_error& e)
+        {
+            caught =
+                std::string(e.what()) ==
+                "Expected deferred error";
+        }
+
+        check(caught, "Deferred error was not propagated");
+
+        check(
+            session.invoke([]() { return 42; }) == 42,
+            "Session failed to recover"
+        );
+
+        session.stop();
+    });
+
+    session.dispatch_one();
+
+    pending->set_exception(
+        std::make_exception_ptr(
+            std::runtime_error("Expected deferred error")
+        )
+    );
+
+    pending.reset();
+
+    session.run();
+    kernel.join();
+}
+
+void test_deferred_invocation_abandoned()
+{
+    xeus_r::session session;
+
+    std::optional<xeus_r::session::completion<int>> pending;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        bool caught = false;
+
+        try
+        {
+            session.invoke_deferred<int>(
+                [&](auto& completion) {
+                    pending.emplace(std::move(completion));
+                }
+            );
+        }
+        catch (const std::future_error& e)
+        {
+            caught =
+                e.code() == std::make_error_code(
+                    std::future_errc::broken_promise
+                );
+        }
+
+        check(caught, "Abandoned invocation was not reported");
+
+        check(
+            session.invoke([]() { return 42; }) == 42,
+            "Session failed to recover"
+        );
+
+        session.stop();
+    });
+
+    session.dispatch_one();
+
+    pending.reset();
+
+    session.run();
+    kernel.join();
+}
+
+void test_deferred_invocation_ownership()
+{
+    xeus_r::session session;
+
+    std::optional<xeus_r::session::completion<void>> pending;
+
+    bool unrelated_task_executed = false;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        session.invoke_deferred<void>(
+            [&](auto& completion) {
+                pending.emplace(std::move(completion));
+            }
+        );
+
+        session.stop();
+    });
+
+    session.dispatch_one();
+
+    session.post([&]() {
+        unrelated_task_executed = true;
+    });
+
+    bool rejected = false;
+
+    try
+    {
+        session.dispatch_one();
+    }
+    catch (const std::logic_error&)
+    {
+        rejected = true;
+    }
+
+    check(rejected, "Unrelated dispatch was accepted");
+
+    check(
+        !unrelated_task_executed,
+        "Unrelated task executed prematurely"
+    );
+
+    pending->set_value();
+    pending.reset();
+
+    session.run();
+    kernel.join();
+
+    check(
+        unrelated_task_executed,
+        "Unrelated task was not eventually executed"
+    );
+}
+
+void test_deferred_scheduling_error_after_transfer()
+{
+    xeus_r::session session;
+
+    std::optional<xeus_r::session::completion<int>> pending;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        bool caught = false;
+
+        try
+        {
+            session.invoke_deferred<int>(
+                [&](auto& completion) {
+                    pending.emplace(std::move(completion));
+
+                    throw std::runtime_error(
+                        "Error after transfer"
+                    );
+                }
+            );
+        }
+        catch (const std::runtime_error& e)
+        {
+            caught =
+                std::string(e.what()) ==
+                "Error after transfer";
+        }
+
+        check(caught, "Scheduling exception was lost");
+
+        check(
+            session.invoke([]() { return 42; }) == 42,
+            "Session failed to recover"
+        );
+
+        session.stop();
+    });
+
+    session.dispatch_one();
+
+    bool rejected = false;
+
+    try
+    {
+        pending->set_value(42);
+    }
+    catch (const std::logic_error&)
+    {
+        rejected = true;
+    }
+
+    check(rejected, "Invalidated completion was accepted");
+
+    pending.reset();
+
+    session.run();
+    kernel.join();
+}
+
+void test_deferred_duplicate_completion()
+{
+    xeus_r::session session;
+
+    std::optional<xeus_r::session::completion<int>> pending;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        int result = session.invoke_deferred<int>(
+            [&](auto& completion) {
+                pending.emplace(std::move(completion));
+            }
+        );
+
+        check(result == 42, "Unexpected result");
+
+        session.stop();
+    });
+
+    session.dispatch_one();
+
+    pending->set_value(42);
+
+    bool rejected = false;
+
+    try
+    {
+        pending->set_value(43);
+    }
+    catch (const std::logic_error&)
+    {
+        rejected = true;
+    }
+
+    check(rejected, "Duplicate completion was accepted");
+
+    pending.reset();
+
+    session.run();
+    kernel.join();
+}
+
+void test_deferred_invocation_shutdown()
+{
+    xeus_r::session session;
+
+    std::optional<xeus_r::session::completion<int>> pending;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        int result = session.invoke_deferred<int>(
+            [&](auto& completion) {
+                pending.emplace(std::move(completion));
+            }
+        );
+
+        check(
+            result == 42,
+            "Shutdown interrupted active invocation"
+        );
+    });
+
+    session.dispatch_one();
+
+    session.stop();
+
+    int value = session.invoke_kernel([]() {
+        return 42;
+    });
+
+    pending->set_value(value);
+    pending.reset();
+
+    check(
+        !session.dispatch_one(),
+        "Stopped session accepted further dispatch"
+    );
+
+    kernel.join();
+}
+
 }
 
 int main()
 {
-    run_test("test_dispatch", test_dispatch);
-    run_test("test_concurrent_producers", test_concurrent_producers);
-    run_test("test_shutdown", test_shutdown);
-    run_test("test_bidirectional_dispatch", test_bidirectional_dispatch);
-    run_test(
-        "test_bidirectional_dispatch_stress",
-        test_bidirectional_dispatch_stress
-    );
+    RUN_TEST(test_dispatch);
+    RUN_TEST(test_concurrent_producers);
+    RUN_TEST(test_shutdown);
+    RUN_TEST(test_bidirectional_dispatch);
+    RUN_TEST(test_bidirectional_dispatch_stress);
 
-    run_test("test_kernel_callback_order", test_kernel_callback_order);
-    run_test("test_kernel_exception", test_kernel_exception);
-    run_test("test_kernel_async_exception", test_kernel_async_exception);
-    run_test("test_kernel_invocation_ownership", test_kernel_invocation_ownership);
-    run_test("test_kernel_reentrancy", test_kernel_reentrancy);
-    run_test("test_kernel_shutdown", test_kernel_shutdown);
-    run_test("test_single_threaded_dispatch", test_single_threaded_dispatch);
-    run_test("test_deferred_kernel_dispatch", test_deferred_kernel_dispatch);
+    RUN_TEST(test_kernel_callback_order);
+    RUN_TEST(test_kernel_exception);
+    RUN_TEST(test_kernel_async_exception);
+    RUN_TEST(test_kernel_invocation_ownership);
+    RUN_TEST(test_kernel_reentrancy);
+    RUN_TEST(test_kernel_shutdown);
+    RUN_TEST(test_single_threaded_dispatch);
+    RUN_TEST(test_deferred_kernel_dispatch);
 
-    run_test("test_deferred_kernel_single_threaded", test_deferred_kernel_single_threaded);
+    RUN_TEST(test_deferred_kernel_single_threaded);
 
-    run_test(
-        "test_deferred_kernel_invocation",
-        test_deferred_kernel_invocation
-    );
+    RUN_TEST(test_deferred_kernel_invocation);
 
-    run_test(
-        "test_deferred_kernel_invocation_error",
-        test_deferred_kernel_invocation_error
-    );
+    RUN_TEST(test_deferred_kernel_invocation_error);
 
-    run_test(
-        "test_deferred_kernel_task_error",
-        test_deferred_kernel_task_error
-    );
+    RUN_TEST(test_deferred_kernel_task_error);
+
+    RUN_TEST(test_deferred_invocation);
+    RUN_TEST(test_deferred_scheduling_error);
+    RUN_TEST(test_deferred_invocation_error);
+    RUN_TEST(test_deferred_invocation_abandoned);
+    RUN_TEST(test_deferred_invocation_ownership);
+    RUN_TEST(test_deferred_scheduling_error_after_transfer);
+    RUN_TEST(test_deferred_duplicate_completion);
+    RUN_TEST(test_deferred_invocation_shutdown);
+
     return 0;
 }

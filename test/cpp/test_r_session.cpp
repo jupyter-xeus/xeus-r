@@ -14,6 +14,9 @@
 
 #include "xr_safe.hpp"
 #include "xeus-r/xsession.hpp"
+#include "test_utils.hpp"
+
+using xeus_r::test::check;
 
 namespace r = xeus_r::r;
 
@@ -289,7 +292,8 @@ int main()
 
     int status = 0;
 
-    try {
+    try
+    {
         r::safe_execute([]() {
             SEXP value = PROTECT(Rf_ScalarLogical(FALSE));
 
@@ -304,27 +308,13 @@ int main()
             UNPROTECT(2);
         });
 
-        run_test(
-            "test_threaded_r_session",
-            test_threaded_r_session
-        );
-
-        run_test(
-            "test_threaded_r_error",
-            test_threaded_r_error
-        );
-
-        run_test(
-            "test_threaded_r_bidirectional",
-            test_threaded_r_bidirectional
-        );
-
-        run_test(
-            "test_cpp11_threaded_error",
-            test_cpp11_threaded_error
-        );
-
-    } catch (const std::exception& e) {
+        RUN_TEST(test_threaded_r_session);
+        RUN_TEST(test_threaded_r_error);
+        RUN_TEST(test_threaded_r_bidirectional);
+        RUN_TEST(test_cpp11_threaded_error);
+    }
+    catch (const std::exception& e)
+    {
         std::cerr << e.what() << '\n';
         status = 1;
     }
