@@ -73,7 +73,7 @@ execute <- function(
   }
 
   output_handler <- if (silent) {
-    evaluate::new_output_handler()
+    evaluate::new_output_handler(error = handle_error)
   } else {
     evaluate::new_output_handler(
       text = function(txt) publish_stream("stdout", txt),

@@ -307,6 +307,48 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             list(range(counts[0], counts[0] + 4)),
         )
 
+    def test_protocol_silent_execution(self):
+        code = """
+            silent_execution_runs <- get0("silent_execution_runs", ifnotfound = 0L) + 1L
+            cat("silent stdout")
+            message("silent stderr")
+            hera:::hera_dot_call(
+                "xeusr_display_data", '{"text/plain":"silent display"}', "{}"
+            )
+            hera:::hera_dot_call(
+                "xeusr_update_display_data", '{"text/plain":"silent update"}', "{}"
+            )
+            hera:::hera_dot_call("xeusr_clear_output", FALSE)
+            42L
+        """
+
+        visible, messages = self.execute_request_helper(code)
+        self.assert_execution_lifecycle(visible, messages)
+        self.assertEqual(visible["content"]["status"], "ok")
+        for msg_type in (
+            "execute_input", "stream", "display_data", "update_display_data",
+            "clear_output", "execute_result",
+        ):
+            self.assertTrue(self.message_contents(messages, msg_type), msg_type)
+
+        count = visible["content"]["execution_count"]
+        for source, status in ((code, "ok"), ('stop("silent error")', "error")):
+            with self.subTest(status=status):
+                reply, messages = self.execute_request_helper(source, silent=True)
+                self.assert_execution_lifecycle(reply, messages)
+                self.assertEqual(reply["content"]["status"], status)
+                self.assertEqual(reply["content"]["execution_count"], count)
+                self.assertEqual(
+                    [msg["msg_type"] for msg in messages], ["status", "status"]
+                )
+
+        reply, messages = self.execute_request_helper("silent_execution_runs")
+        self.assert_execution_lifecycle(reply, messages)
+        self.assertEqual(reply["content"]["execution_count"], count + 1)
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["data"]["text/plain"], "[1] 2")
+
     def test_completion_empty_matches(self):
         self.flush_channels()
 
