@@ -185,6 +185,7 @@ set(XEUS_R_HEADERS
 
 set(XEUS_R_SRC
     src/xinterpreter.cpp
+    src/xr_console.cpp
     src/routines.cpp
     src/xsession.cpp
     src/xr_repl.cpp

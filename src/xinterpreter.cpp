@@ -43,6 +43,7 @@
 
 #include "xr_safe.hpp"
 #include "xr_mainloop.hpp"
+#include "xr_console.hpp"
 
 namespace xeus_r {
 
@@ -250,8 +251,10 @@ interpreter::interpreter(int argc, char* argv[], session& session)
 
     ptr_R_WriteConsole = nullptr;
     ptr_R_WriteConsoleEx = WriteConsoleEx;
-    ptr_R_ReadConsole = ReadConsole;
+    ptr_R_ReadConsole = r::console::read;
 #endif
+
+    r::console::set_reader(ReadConsole);
 
     xeus::register_interpreter(this);
     p_interpreter = this;
