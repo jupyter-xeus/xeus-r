@@ -47,7 +47,6 @@ the <- NULL
   # - handshake
   NAMESPACE$the <- new.env()
   the$cell <- NULL
-  the$frame_cell_execute <- NULL
   the$last_plot <- NULL
   the$last_visible <- TRUE
   the$last_error <- NULL

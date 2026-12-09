@@ -1,6 +1,8 @@
 # Graphics capture and publication inherited from IRkernel.
 
-handle_graphics <- function(plot) {
+# Records the repr plot options in effect when a plot is captured, for
+# send_plot().
+graphics_annotate <- function(plot) {
   attr(plot, ".irkernel_width") <- getOption(
     'repr.plot.width',
     repr::repr_option_defaults$repr.plot.width
@@ -16,11 +18,7 @@ handle_graphics <- function(plot) {
   attr(plot, ".irkernel_ppi") <- attr(plot, ".irkernel_res") /
     getOption('jupyter.plot_scale', 2)
 
-  if (!plot_builds_upon(the$last_plot, plot)) {
-    send_plot(the$last_plot)
-  }
-
-  the$last_plot <- plot
+  plot
 }
 
 send_plot <- function(plot) {
@@ -56,23 +54,13 @@ send_plot <- function(plot) {
   display_data(data, metadata)
 }
 
-plot_builds_upon <- function(prev, current) {
-  if (is.null(prev)) {
-    return(TRUE)
-  }
-
-  lprev <- length(prev[[1]])
-  lcurrent <- length(current[[1]])
-
-  lcurrent >= lprev && identical(current[[1]][1:lprev], prev[[1]][1:lprev])
-}
-
 graphics_begin <- function() {
   grDevices::pdf(file = NULL)
   device <- grDevices::dev.cur()
 
   the$cell$graphics_device <- device
   the$cell$graphics_snapshot <- NULL
+  the$cell$graphics_pending <- NULL
 
   cell_defer(function() {
     if (device %in% grDevices::dev.list()) {
@@ -81,8 +69,6 @@ graphics_begin <- function() {
   })
 
   grDevices::dev.control(displaylist = "enable")
-
-  the$last_plot <- NULL
 
   graphics_register_hooks()
   invisible(device)
@@ -107,18 +93,39 @@ graphics_capture <- function() {
   }
 
   cell$graphics_snapshot <- snapshot
-  handle_graphics(plot)
+  graphics_hold(cell, graphics_annotate(plot))
+
+  invisible(NULL)
+}
+
+# Holds the cell's latest plot until it is complete: a later capture
+# that extends it (more drawing on the same page) replaces it, any
+# other capture publishes it first.
+graphics_hold <- function(cell, plot) {
+  pending <- cell$graphics_pending
+
+  if (
+    !is.null(pending) &&
+      !graphics_snapshot_extends(pending[[1L]], plot[[1L]])
+  ) {
+    send_plot(pending)
+  }
+
+  cell$graphics_pending <- plot
 
   invisible(NULL)
 }
 
 graphics_end <- function() {
+  cell <- the$cell
+
   graphics_capture()
 
-  if (!is.null(the$last_plot)) {
-    plot <- the$last_plot
-    the$last_plot <- NULL
-    send_plot(plot)
+  pending <- cell$graphics_pending
+
+  if (!is.null(pending)) {
+    cell$graphics_pending <- NULL
+    send_plot(pending)
   }
 
   invisible(NULL)
@@ -190,13 +197,18 @@ graphics_snapshot_changed <- function(previous, current) {
 
   n <- length(previous)
 
-  if (
-    n > 0L &&
-      length(current) >= n &&
-      identical(current[seq_len(n)], previous)
-  ) {
+  if (n > 0L && graphics_snapshot_extends(previous, current)) {
     current <- current[-seq_len(n)]
   }
 
   graphics_has_visual_change(current)
+}
+
+# TRUE if display list `current` starts with display list `previous`.
+graphics_snapshot_extends <- function(previous, current) {
+  previous <- as.list(previous)
+  current <- as.list(current)
+  n <- length(previous)
+
+  length(current) >= n && identical(current[seq_len(n)], previous)
 }
