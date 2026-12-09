@@ -8,14 +8,9 @@
 #include <iostream>
 #include <optional>
 
-#ifndef R_INTERFACE_PTRS
-#define R_INTERFACE_PTRS
-#endif
-
 #include <cpp11.hpp>
 
 #include "xr_internals.hpp"
-#include <Rinterface.h>
 
 #include "xeus-r/xsession.hpp"
 

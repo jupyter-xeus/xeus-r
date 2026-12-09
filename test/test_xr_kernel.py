@@ -7,7 +7,6 @@
 #############################################################################
 
 import os
-import sys
 import shutil
 import tempfile
 import unittest
@@ -22,12 +21,9 @@ def native_repl_expected():
     """Whether the kernel under test runs the native R REPL.
 
     Mirrors src/main.cpp: the native R REPL is the default where its
-    mainloop is available (not yet on Windows), and XEUS_R_NATIVE_REPL=0
-    selects the legacy execution path.
+    mainloop is available (every platform the kernel tests run on), and
+    XEUS_R_NATIVE_REPL=0 selects the legacy execution path.
     """
-    if sys.platform == "win32":
-        return False
-
     return os.environ.get("XEUS_R_NATIVE_REPL") != "0"
 
 class BarrierFlushMixin:

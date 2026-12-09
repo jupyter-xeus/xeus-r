@@ -202,7 +202,7 @@ if(NOT EMSCRIPTEN)
     )
 endif()
 
-if(UNIX AND NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xr_mainloop.cpp)
 endif()
 

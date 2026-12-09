@@ -7,7 +7,7 @@
 #include "xeus-r/xeus_r_config.hpp"
 #include "xr_execution_request.hpp"
 
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#ifndef __EMSCRIPTEN__
 
 #define XEUS_R_NATIVE_MAINLOOP_AVAILABLE
 
