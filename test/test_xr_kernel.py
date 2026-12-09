@@ -2115,6 +2115,15 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             plot(10:1)
         """, 1)
 
+    def test_graphics_overlay(self):
+        # par(new = TRUE) starts a new plot on the same page: the page is
+        # published once, with both plots.
+        self.assert_plot_count("""
+            plot(1:3)
+            par(new = TRUE)
+            plot(3:1)
+        """, 1)
+
     def test_cell_options_success(self):
         self.execute_comm_helper(code="""
             options(xeusr.cell.test = "original")

@@ -38,6 +38,39 @@ handle_error <- function(e) {
   }
 }
 
+# Legacy graphics output handler: accumulates plots the way evaluate's
+# graphics output handler reports them. The native REPL holds its plots
+# in the cell instead (graphics_capture()).
+handle_graphics <- function(plot) {
+  plot <- graphics_annotate(plot)
+
+  if (!plot_builds_upon(the$last_plot, plot)) {
+    send_plot(the$last_plot)
+  }
+
+  the$last_plot <- plot
+}
+
+plot_builds_upon <- function(prev, current) {
+  if (is.null(prev)) {
+    return(TRUE)
+  }
+
+  lprev <- length(prev[[1]])
+  lcurrent <- length(current[[1]])
+
+  lcurrent >= lprev && identical(current[[1]][1:lprev], prev[[1]][1:lprev])
+}
+
+# Legacy autoprint state. R's own REPL maintains .Last.value itself.
+set_last_value <- function(obj, visible) {
+  the$last_visible <- visible
+
+  get("unlockBinding", envir = baseenv())(".Last.value", .BaseNamespaceEnv)
+  assign(".Last.value", obj, .BaseNamespaceEnv)
+  get("lockBinding", envir = baseenv())(".Last.value", .BaseNamespaceEnv)
+}
+
 handle_value <- function(obj, visible) {
   set_last_value(obj, visible)
 
@@ -90,7 +123,11 @@ execute <- function(
 
   filename <- glue("[{execution_counter}]")
 
-  the$frame_cell_execute <- environment()
+  # A notebook cell scopes cell_options() and other cell resources to
+  # this execution, as for the native REPL.
+  cell_begin(execution_counter, silent)
+  on.exit(cell_end(), add = TRUE)
+
   evaluate::evaluate(
     code,
     envir = eval_env,

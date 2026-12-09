@@ -68,12 +68,7 @@ cell_end <- function() {
 #' @export
 cell_options <- function(...) {
   if (is.null(the$cell)) {
-    return(
-      rlang::local_options(
-        ...,
-        .frame = the$frame_cell_execute
-      )
-    )
+    cli::cli_abort("{.fn cell_options} must be called from a notebook cell.")
   }
 
   old <- options(...)
