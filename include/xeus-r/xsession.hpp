@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <exception>
 #include <future>
@@ -352,9 +353,56 @@ namespace xeus_r
                 }
 
                 m_kernel_tasks.emplace(std::forward<F>(f));
+                ++m_kernel_tasks_posted;
             }
 
             m_kernel_cv.notify_one();
+        }
+
+        // The number of tasks post_kernel() has queued for the kernel
+        // thread. Task number `n` is still the last one queued while
+        // this is `n`.
+        std::uint64_t kernel_tasks_posted() const
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            return m_kernel_tasks_posted;
+        }
+
+        // R thread: true if task number `posted` is still the last one
+        // queued, during the kernel invocation it was queued for.
+        bool kernel_task_is_last(std::uint64_t posted) const
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            return m_kernel_invocation_active
+                && m_kernel_tasks_posted == posted;
+        }
+
+        // Kernel thread, from a task: waits until task number `posted`
+        // is no longer the last one queued, the kernel invocation ends,
+        // the session stops, or `deadline`.
+        void wait_while_kernel_task_is_last(
+            std::uint64_t posted,
+            std::chrono::steady_clock::time_point deadline
+        )
+        {
+            // The kernel thread is then the only thread waiting on
+            // m_kernel_cv, which post_kernel() notifies with
+            // notify_one().
+            if (!is_kernel_thread())
+            {
+                throw std::logic_error(
+                    "session::wait_while_kernel_task_is_last() called "
+                    "from the wrong thread"
+                );
+            }
+
+            std::unique_lock<std::mutex> lock(m_mutex);
+
+            m_kernel_cv.wait_until(lock, deadline, [&]() {
+                return m_kernel_tasks_posted != posted
+                    || !m_kernel_invocation_active
+                    || m_stopping;
+            });
         }
 
         template <class F>
@@ -453,6 +501,8 @@ namespace xeus_r
         bool m_kernel_waiting = false;
 
         bool m_kernel_invocation_active = false;
+
+        std::uint64_t m_kernel_tasks_posted = 0;
 
         std::queue<std::function<void()>> m_deferred_kernel_tasks;
     };

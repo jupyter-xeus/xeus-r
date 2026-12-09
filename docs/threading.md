@@ -69,6 +69,15 @@ Every execute request gets exactly one `execute_reply`, and so exactly one `busy
 - An exception must not escape `execute_request_impl()`: xeus only logs it, so the request would get no reply and the kernel would stay busy.
 - Interrupted requests, and errors raised while rendering a result or in an error handler, end with an error reply in the same way.
 
+## Stream output
+
+R's console writes arrive on the R thread in small pieces: `print(1)` writes `[1]`, ` 1` and a newline separately. `interpreter::write_console()` merges consecutive writes to one stream into a single `stream` message:
+
+- A write is appended to the last batch posted to the kernel thread if it is for the same stream, no other task has been queued with `post_kernel()` since, the request it was posted for is still running (`session::kernel_task_is_last()`), and the kernel thread has not taken the batch yet. Otherwise it starts a new batch. Output therefore stays in order with display data, comm messages and input requests.
+- The kernel thread publishes a batch once it is about 10 ms old, or as soon as another task is queued behind it, the request ends, or R starts a new batch because this one reached 64 KiB. It waits on the session's condition variable (`session::wait_while_kernel_task_is_last()`), so a synchronous call back into the kernel queued behind a batch is not delayed. Output is delayed by about 10 ms at most, and an endless printing loop produces about a hundred messages a second rather than one per write (#133).
+- Batches of silent requests are discarded without waiting.
+- When R and the kernel share a thread (WebAssembly), each write is published at once.
+
 ## Comm lifecycle
 
 R comm objects may be garbage-collected on the R thread, whereas their underlying xeus resources belong to the kernel thread.
