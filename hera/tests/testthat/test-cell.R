@@ -54,3 +54,40 @@ test_that("a pending plot is replaced by its extensions and published otherwise"
   expect_identical(sent, list(extended))
   expect_identical(cell$graphics_pending, other)
 })
+
+test_that("aborting a cell publishes its graphics, then ends it", {
+  old <- the$cell
+  the$cell <- NULL
+  withr::defer(the$cell <- old)
+
+  published <- FALSE
+  local_mocked_bindings(
+    graphics_end = function() published <<- TRUE,
+    .package = "hera"
+  )
+
+  hera:::cell_begin(1L)
+  the$cell$graphics_device <- 2L
+
+  hera:::cell_abort_execution()
+
+  expect_true(published)
+  expect_null(the$cell)
+})
+
+test_that("a failure to publish graphics does not stop the cell from ending", {
+  old <- the$cell
+  the$cell <- NULL
+  withr::defer(the$cell <- old)
+
+  local_mocked_bindings(
+    graphics_end = function() stop("cannot publish"),
+    .package = "hera"
+  )
+
+  hera:::cell_begin(1L)
+  the$cell$graphics_device <- 2L
+
+  expect_no_error(hera:::cell_abort_execution())
+  expect_null(the$cell)
+})
