@@ -38,6 +38,8 @@
 #include "xeus-r/xsession.hpp"
 #include "xeus-r/xserver.hpp"
 
+#include "xr_mainloop.hpp"
+
 #if defined(__GNUC__) && !defined(XEUS_R_EMSCRIPTEN_WASM_BUILD)
 void handler(int sig)
 {
@@ -70,7 +72,8 @@ std::unique_ptr<xeus::xlogger> make_file_logger(xeus::xlogger::level log_level) 
 void run_kernel(
     xeus_r::session& session,
     std::unique_ptr<xeus_r::interpreter> interpreter,
-    const std::string& connection_filename
+    const std::string& connection_filename,
+    bool native_mainloop = false
 )
 {
     session.bind_kernel_thread();
@@ -103,7 +106,10 @@ void run_kernel(
         }
 
         try {
-            r_interpreter->shutdown_r();
+            if (!native_mainloop)
+            {
+                r_interpreter->shutdown_r();
+            }
         } catch (...) {
             if (!error) {
                 error = std::current_exception();
@@ -223,6 +229,16 @@ int main(int argc, char* argv[]) try
 
     #else
 
+    bool native_mainloop = false;
+
+#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+    if (const char* value =
+            std::getenv("XEUS_R_NATIVE_REPL"))
+    {
+        native_mainloop = std::string(value) == "1";
+    }
+#endif
+
     std::exception_ptr kernel_error;
 
     std::thread kernel_thread([&]() {
@@ -230,7 +246,8 @@ int main(int argc, char* argv[]) try
             run_kernel(
                 session,
                 std::move(interpreter),
-                connection_filename
+                connection_filename,
+                native_mainloop
             );
         } catch (...) {
             kernel_error = std::current_exception();
@@ -238,6 +255,17 @@ int main(int argc, char* argv[]) try
 
         session.stop();
     });
+
+#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+    if (native_mainloop)
+    {
+        xeus_r::r::run_native_mainloop(
+            session,
+            kernel_thread,
+            kernel_error
+        );
+    }
+#endif
 
     session.run();
 

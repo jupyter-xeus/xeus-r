@@ -85,6 +85,18 @@ endif()
 add_r_test(cpp11)
 add_r_test(r_safe)
 add_r_test(r_function)
+add_r_test(r_repl)
+
+target_sources(test_r_repl PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
+)
+
+add_r_test(r_repl_native)
+
+target_sources(test_r_repl_native PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
+    ${PROJECT_SOURCE_DIR}/src/xr_repl_native.cpp
+)
 
 if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)

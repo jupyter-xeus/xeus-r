@@ -42,6 +42,7 @@
 #include <cstdio>
 
 #include "xr_safe.hpp"
+#include "xr_mainloop.hpp"
 
 namespace xeus_r {
 
@@ -315,6 +316,57 @@ void interpreter::execute_request_impl(
             get_history_manager()
         ).store_inputs(0, execution_count, code);
     }
+
+    #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+        if (r::native_mainloop_active())
+        {
+            try
+            {
+                auto outcome = r::execute_native(
+                    m_session,
+                    code,
+                    execution_count,
+                    config.silent
+                );
+
+                if (outcome.status ==
+                    r::execution_status::completed)
+                {
+                    cb(xeus::create_successful_reply());
+                }
+                else
+                {
+                    publish_execution_error(
+                        "REvaluationError",
+                        outcome.message,
+                        nl::json::array()
+                    );
+
+                    cb(xeus::create_error_reply(
+                        "REvaluationError",
+                        outcome.message,
+                        nl::json::array()
+                    ));
+                }
+            }
+            catch (const std::exception& e)
+            {
+                publish_execution_error(
+                    "REvaluationError",
+                    e.what(),
+                    nl::json::array()
+                );
+
+                cb(xeus::create_error_reply(
+                    "REvaluationError",
+                    e.what(),
+                    nl::json::array()
+                ));
+            }
+
+            return;
+        }
+    #endif
 
     execution_result reply;
 
