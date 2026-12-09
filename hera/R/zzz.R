@@ -46,6 +46,7 @@ the <- NULL
   # - verify this is running within xeus-r
   # - handshake
   NAMESPACE$the <- new.env()
+  the$cell <- NULL
   the$frame_cell_execute <- NULL
   the$last_plot <- NULL
   the$last_visible <- TRUE

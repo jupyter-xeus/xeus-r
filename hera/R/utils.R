@@ -24,15 +24,3 @@ set_last_value <- function(obj, visible) {
   assign(".Last.value", obj, .BaseNamespaceEnv)
   get("lockBinding", envir = baseenv())(".Last.value", .BaseNamespaceEnv)
 }
-
-# borrowed from IRkernel
-plot_builds_upon <- function(prev, current) {
-  if (is.null(prev)) {
-    return(TRUE)
-  }
-
-  lprev <- length(prev[[1]])
-  lcurrent <- length(current[[1]])
-
-  lcurrent >= lprev && identical(current[[1]][1:lprev], prev[[1]][1:lprev])
-}

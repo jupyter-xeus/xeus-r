@@ -877,6 +877,191 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             )
         """)
 
+    def assert_plot_count(self, code, expected):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=code)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        plots = [
+            msg for msg in messages
+            if msg["msg_type"] == "display_data"
+            and "image/png" in msg["content"]["data"]
+        ]
+
+        self.assertEqual(len(plots), expected)
+
+    def test_graphics_multiple_pages(self):
+        self.assert_plot_count("""
+            for (i in seq_len(3L)) {
+                plot(seq_len(i + 2L))
+                abline(h = 2)
+            }
+        """, 3)
+
+    def test_graphics_incremental_drawing(self):
+        self.assert_plot_count("""
+            plot(1:10)
+            abline(h = 5)
+            points(5, 5, col = "red")
+        """, 1)
+
+    def test_graphics_configuration_only(self):
+        self.assert_plot_count("""
+            par(mar = c(4, 4, 2, 1))
+            par(col = "red")
+        """, 0)
+
+    def test_graphics_multiple_expressions(self):
+        self.assert_plot_count("""
+            plot(1:10)
+            plot(10:1)
+            plot(1:5)
+        """, 3)
+
+    def test_graphics_multiple_panels(self):
+        self.assert_plot_count("""
+            par(mfrow = c(1, 2))
+            plot(1:10)
+            plot(10:1)
+        """, 1)
+
+    def test_cell_options_success(self):
+        self.execute_comm_helper(code="""
+            options(xeusr.cell.test = "original")
+        """)
+
+        self.execute_comm_helper(code="""
+            hera::cell_options(xeusr.cell.test = "temporary")
+
+            stopifnot(
+                identical(
+                    getOption("xeusr.cell.test"),
+                    "temporary"
+                )
+            )
+        """)
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(
+                    getOption("xeusr.cell.test"),
+                    "original"
+                )
+            )
+
+            options(xeusr.cell.test = NULL)
+        """)
+
+    def test_cell_options_error(self):
+        self.execute_comm_helper(code="""
+            options(xeusr.cell.test = "original")
+        """)
+
+        self.flush_channels()
+
+        reply, _ = self.execute_helper(code="""
+            hera::cell_options(xeusr.cell.test = "temporary")
+            stop("intentional cell error")
+        """)
+
+        self.assertEqual(reply["content"]["status"], "error")
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(
+                    getOption("xeusr.cell.test"),
+                    "original"
+                )
+            )
+
+            options(xeusr.cell.test = NULL)
+        """)
+
+    def test_graphics_cleanup_after_error(self):
+        self.execute_comm_helper(code="""
+            xeusr_saved_devices <- grDevices::dev.list()
+
+            xeusr_graphics_events <- c(
+                "before.plot.new",
+                "before.grid.newpage",
+                "persp"
+            )
+
+            xeusr_user_hook <- function(...) NULL
+
+            setHook(
+                "before.plot.new",
+                xeusr_user_hook,
+                action = "append"
+            )
+
+            xeusr_saved_hook_counts <- lengths(
+                lapply(xeusr_graphics_events, getHook)
+            )
+        """)
+
+        self.flush_channels()
+
+        reply, _ = self.execute_helper(code="""
+            plot(1:10)
+            stop("intentional graphics error")
+        """)
+
+        self.assertEqual(reply["content"]["status"], "error")
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(
+                    grDevices::dev.list(),
+                    xeusr_saved_devices
+                ),
+                identical(
+                    lengths(
+                        lapply(xeusr_graphics_events, getHook)
+                    ),
+                    xeusr_saved_hook_counts
+                ),
+                any(vapply(
+                    getHook("before.plot.new"),
+                    identical,
+                    logical(1),
+                    xeusr_user_hook
+                ))
+            )
+
+            hooks <- getHook("before.plot.new")
+
+            keep <- !vapply(
+                hooks,
+                identical,
+                logical(1),
+                xeusr_user_hook
+            )
+
+            setHook(
+                "before.plot.new",
+                hooks[keep],
+                action = "replace"
+            )
+
+            rm(
+                xeusr_saved_devices,
+                xeusr_graphics_events,
+                xeusr_saved_hook_counts,
+                xeusr_user_hook,
+                hooks,
+                keep
+            )
+        """)
+
+        self.assert_plot_count("plot(1:10)", 1)
+
 class KernelShutdownTests(unittest.TestCase):
 
     def test_shutdown_with_live_comms(self):
@@ -934,6 +1119,8 @@ class KernelShutdownTests(unittest.TestCase):
         finally:
             kc.stop_channels()
             km.shutdown_kernel(now=True)
+
+
 
 class StartupProfileTests(jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
