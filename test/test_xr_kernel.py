@@ -11,11 +11,74 @@ import shutil
 import tempfile
 import unittest
 import jupyter_kernel_test
+from jupyter_kernel_test.msgspec_v5 import validate_message
 from queue import Empty
 from jupyter_client.manager import start_new_kernel
 from time import monotonic
 
-class KernelTests(jupyter_kernel_test.KernelTests):
+class BarrierFlushMixin:
+    """Flush channels with a request barrier instead of a quiet period.
+
+    jupyter_kernel_test's flush_channels() reads each channel until no
+    message arrives for 100 ms. That costs at least 0.2 s per call, most
+    of the kernel test time, and only guarantees that nothing arrived
+    within the timeout.
+
+    xeus-r handles shell requests one at a time, and R can only publish
+    IOPub messages while a request is being handled. Sending a request
+    with no side effects (kernel_info_request) and reading every message
+    up to its reply and its idle status therefore consumes every message
+    caused by earlier requests, however late it was sent. As before, each
+    message read is validated against the message specification.
+
+    Like the original, this reads neither the stdin nor the control
+    channel. Unlike it, it waits for a request that is still running,
+    and fails if the kernel does not become idle within flush_timeout.
+    """
+
+    flush_timeout = 30
+
+    def flush_channels(self):
+        deadline = monotonic() + self.flush_timeout
+        msg_id = self.kc.kernel_info()
+
+        def read(get_msg, waiting_for):
+            timeout = deadline - monotonic()
+
+            try:
+                if timeout <= 0:
+                    raise Empty
+
+                msg = get_msg(timeout=timeout)
+            except Empty:
+                raise TimeoutError(
+                    f"Timeout flushing channels: no {waiting_for} for "
+                    f"kernel_info_request {msg_id} within "
+                    f"{self.flush_timeout} s"
+                ) from None
+
+            validate_message(msg)
+
+            return msg
+
+        while True:
+            reply = read(self.kc.get_shell_msg, "reply")
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        while True:
+            msg = read(self.kc.get_iopub_msg, "idle status")
+
+            if (
+                msg["parent_header"].get("msg_id") == msg_id
+                and msg["msg_type"] == "status"
+                and msg["content"]["execution_state"] == "idle"
+            ):
+                break
+
+
+class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     kernel_name = "xr"
     language_name = "R"
@@ -1388,7 +1451,13 @@ class KernelTests(jupyter_kernel_test.KernelTests):
                 withCallingHandlers(
                     {
                         cat("XEUSR_INTERRUPT_READY\\n")
-                        Sys.sleep(3)
+
+                        # Poll until the interrupt handler has run and
+                        # resumed, for at most 10 s.
+                        deadline <- Sys.time() + 10
+                        while (!resumed && Sys.time() < deadline) {
+                            Sys.sleep(0.05)
+                        }
                     },
                     interrupt = function(cnd) {
                         resumed <<- TRUE
@@ -2855,7 +2924,7 @@ class KernelShutdownTests(unittest.TestCase):
 
 
 
-class StartupProfileTests(jupyter_kernel_test.KernelTests):
+class StartupProfileTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
     the site profile (Rprofile.site) first, then the user profile (.Rprofile),
     so the user profile overrides the site profile."""
