@@ -96,6 +96,27 @@ namespace
                     }
                 );
 
+                if (status == r::execution_status::parse_error ||
+                    status == r::execution_status::incomplete)
+                {
+                    try
+                    {
+                        auto diagnostics = r::conditions_parse_diagnostics(
+                            pending->code,
+                            pending->execution_count
+                        );
+
+                        if (diagnostics)
+                        {
+                            outcome.error = std::move(diagnostics);
+                        }
+                    }
+                    catch (...)
+                    {
+                        // Preserve the fallback parse error.
+                    }
+                }
+
                 if (status == r::execution_status::evaluation_error &&
                     cell_started)
                 {

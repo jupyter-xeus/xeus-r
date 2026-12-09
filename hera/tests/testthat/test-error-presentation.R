@@ -198,6 +198,22 @@ test_that("errors from rlang::abort() are suppressed before rlang prints them", 
   expect_true(getOption("show.error.messages"))
 })
 
+test_that("parse diagnostics report R's message and location", {
+  expect_null(hera:::conditions_parse_diagnostics("1 + 2", "cell-1.R"))
+
+  diagnostics <- hera:::conditions_parse_diagnostics(
+    "x <- 1\ny <- )",
+    "cell-7.R"
+  )
+
+  expect_identical(diagnostics[[1L]], "simpleError")
+  expect_match(diagnostics[[2L]], "^cell-7.R:2:6: unexpected '\\)'")
+  expect_match(diagnostics[[2L]], "2: y <- )", fixed = TRUE)
+
+  incomplete <- hera:::conditions_parse_diagnostics("f <- function(", "cell-1.R")
+  expect_match(incomplete[[2L]], "unexpected end of input", fixed = TRUE)
+})
+
 test_that("errors from stop() are suppressed", {
   local_presentation_state()
 

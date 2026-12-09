@@ -9,6 +9,10 @@
 
 namespace xeus_r::r
 {
+    // The name of the source file of a cell, in srcrefs, tracebacks
+    // and parse error messages.
+    std::string cell_filename(int execution_count);
+
     class repl
     {
     public:

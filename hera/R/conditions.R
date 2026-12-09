@@ -255,6 +255,21 @@ conditions_snapshot <- function() {
   )
 }
 
+# R's error for code that R's parser rejected, as c(name, message), or
+# NULL if parse() accepts it. The message names the cell's source file,
+# with the line and column of the error.
+conditions_parse_diagnostics <- function(code, filename) {
+  tryCatch(
+    {
+      parse(text = code, srcfile = srcfilecopy(filename, code))
+      NULL
+    },
+    error = function(cnd) {
+      c(conditions_format_name(cnd), conditions_format_message(cnd))
+    }
+  )
+}
+
 conditions_format_name <- function(cnd) {
   class(cnd)[[1L]]
 }
