@@ -34,12 +34,15 @@
 
 #ifndef _WIN32
 #include "Rinterface.h"
+#else
+#include "R_ext/RStartup.h"
 #endif
 
 #include "rtools.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <stdexcept>
 
 #include "xr_safe.hpp"
 #include "xr_mainloop.hpp"
@@ -228,6 +231,94 @@ int ReadConsole(
     return 0;
 }
 
+#ifdef _WIN32
+namespace {
+
+void show_message(const char* message) noexcept
+{
+    if (message == nullptr) {
+        return;
+    }
+
+    std::string text(message);
+    text += "\n";
+
+    WriteConsoleEx(text.data(), static_cast<int>(text.size()), 1);
+}
+
+int yes_no_cancel(const char* /*question*/) noexcept
+{
+    // A kernel cannot answer an interactive question. R asks one
+    // mainly at exit when the save action is "ask": answer no.
+    return -1;
+}
+
+void busy(int /*which*/) noexcept
+{
+}
+
+void process_events() noexcept
+{
+}
+
+// Starts R as Rf_initEmbeddedR() does on Windows
+// (src/gnuwin32/embeddedR.c), with xeus-r's console callbacks.
+//
+// On Windows, R takes its console callbacks through the Rstart
+// structure at startup only, and keeps them private: unlike on Unix,
+// they cannot be replaced after Rf_initEmbeddedR().
+void init_embedded_r(int argc, char* argv[])
+{
+    structRstart parameters;
+    Rstart rp = &parameters;
+
+    R_setStartTime();
+    R_DefParamsEx(rp, RSTART_VERSION);
+
+    char* r_home = get_R_HOME();
+    if (r_home == nullptr) {
+        throw std::runtime_error(
+            "R_HOME must be set in the environment or Registry"
+        );
+    }
+    char* r_user = getRUser();
+
+    rp->rhome = r_home;
+    rp->home = r_user;
+    rp->CharacterMode = LinkDLL;
+    rp->EmitEmbeddedUTF8 = FALSE;
+
+    rp->ReadConsole = r::console::read;
+    rp->WriteConsole = nullptr;
+    rp->WriteConsoleEx = WriteConsoleEx;
+    rp->CallBack = process_events;
+    rp->ShowMessage = show_message;
+    rp->YesNoCancel = yes_no_cancel;
+    rp->Busy = busy;
+
+    rp->R_Quiet = TRUE;
+    rp->R_Interactive = TRUE;
+    rp->RestoreAction = SA_RESTORE;
+    rp->SaveAction = SA_NOSAVE;
+
+    R_SetParams(rp);
+    freeRUser(r_user);
+    free_R_HOME(r_home);
+
+    R_set_command_line_arguments(argc, argv);
+
+    // Unlike Rf_initEmbeddedR(), this cannot disable loading the
+    // Rconsole file: R_LoadRconsole is not exported by R.dll. Its
+    // settings only affect the R GUI console.
+    GA_initapp(0, nullptr);
+    readconsolecfg();
+
+    setup_Rmainloop();
+}
+
+}
+#endif
+
 interpreter::interpreter(int argc, char* argv[], session& session)
     : m_session(session)
 {
@@ -239,6 +330,8 @@ interpreter::interpreter(int argc, char* argv[], session& session)
 #ifdef __EMSCRIPTEN__
     const char* argvNew[] = {"--no-readline", "--no-save", "--no-restore", "--no-environ"};
     Rf_initEmbeddedR(sizeof(argvNew) / sizeof(argvNew[0]), const_cast<char**>(argvNew));
+#elif defined(_WIN32)
+    init_embedded_r(argc, argv);
 #else
     Rf_initEmbeddedR(argc, argv);
 #endif
