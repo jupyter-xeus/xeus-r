@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <memory>
 #include <stdexcept>
 
 #include "xr_safe.hpp"
@@ -269,6 +270,17 @@ void process_events() noexcept
 {
 }
 
+// Forwards Jupyter interrupts to R while R is running. See
+// windows::interrupt_watcher.
+std::unique_ptr<windows::interrupt_watcher> p_interrupt_watcher;
+
+void request_user_break() noexcept
+{
+    // Runs on the watcher thread. As in Rterm, set the flag that
+    // R_ProcessEvents() turns into an interrupt on R's thread.
+    UserBreak = 1;
+}
+
 // Starts R as Rf_initEmbeddedR() does on Windows
 // (src/gnuwin32/embeddedR.c), with xeus-r's console callbacks.
 //
@@ -340,6 +352,8 @@ interpreter::interpreter(int argc, char* argv[], session& session)
     Rf_initEmbeddedR(sizeof(argvNew) / sizeof(argvNew[0]), const_cast<char**>(argvNew));
 #elif defined(_WIN32)
     init_embedded_r(argc, argv);
+    p_interrupt_watcher =
+        std::make_unique<windows::interrupt_watcher>(request_user_break);
 #else
     Rf_initEmbeddedR(argc, argv);
 #endif
@@ -366,6 +380,10 @@ interpreter::~interpreter()
     if (p_interpreter == this) {
         p_interpreter = nullptr;
     }
+
+#ifdef _WIN32
+    p_interrupt_watcher.reset();
+#endif
 }
 
 void interpreter::write_console(
@@ -403,6 +421,10 @@ void interpreter::shutdown_r()
         }
 
         m_r_shutdown = true;
+
+#ifdef _WIN32
+        p_interrupt_watcher.reset();
+#endif
 
         Rf_endEmbeddedR(0);
     });
