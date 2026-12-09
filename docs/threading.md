@@ -140,6 +140,7 @@ The threading architecture is covered at three levels:
 
 - C++ session tests exercise dispatch, synchronization, reverse dispatch, thread ownership, deferred tasks and exception propagation.
 - Embedded R tests exercise R evaluation, exception boundaries, protection-stack restoration and exit finalization.
+- Python integration tests check that every execute request gets exactly one reply and one `busy`/`idle` pair, and that nothing for it arrives after its reply (`assert_request_completed()`).
 - Python integration tests exercise the Jupyter protocol and comm lifecycle, including garbage collection, repeated comm creation and destruction, frontend- and R-initiated closure, callback replacement, target unregistration and re-registration, native exception recovery and shutdown with live comms.
 
 ## Scope and limitations
