@@ -3247,6 +3247,14 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "simpleError",
                 "(converted from warning) ww",
             ),
+            # rlang prints uncaught errors itself unless
+            # show.error.messages is FALSE.
+            ('rlang::abort("rlang error")', "rlang_error", "rlang error"),
+            (
+                'f <- function() rlang::abort("classed", class = "xeusr_error"); f()',
+                "xeusr_error",
+                "classed",
+            ),
         ]
 
         for code, ename, evalue in cases:
@@ -3262,6 +3270,19 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     ["error"],
                     messages,
                 )
+
+        # cli's evalue keeps cli's formatting: only the messages are
+        # checked here.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code='cli::cli_abort("cli error")')
+
+        self.assertEqual(reply["content"]["status"], "error")
+        self.assertEqual(
+            [m["msg_type"] for m in messages],
+            ["error"],
+            messages,
+        )
 
         self.assert_show_error_messages("TRUE")
 

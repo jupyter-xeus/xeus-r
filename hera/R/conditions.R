@@ -76,7 +76,14 @@ conditions_handle_error <- function(cnd) {
 
   # signalCondition() runs calling handlers and returns: R's default
   # error handling does not follow, so there is nothing to suppress.
+  # rlang's abort() is the exception: after signalling, it prints the
+  # error itself unless show.error.messages is FALSE, then terminates
+  # with a condition that does not reach this handler.
   if (conditions_signalled_without_default(frame)) {
+    if (conditions_signalled_by_rlang_abort(frame)) {
+      conditions_presentation_begin()
+    }
+
     return(invisible(NULL))
   }
 
@@ -90,6 +97,23 @@ conditions_handle_error <- function(cnd) {
 conditions_signalled_without_default <- function(frame) {
   frame > 1L &&
     identical(sys.function(frame - 1L), base::signalCondition)
+}
+
+# TRUE if the handler running in frame `frame` was invoked by the
+# signalCondition() call of rlang's abort(), whose signal_abort() then
+# prints the error unless show.error.messages is FALSE, and calls
+# stop() with a fallback condition that is not an error.
+conditions_signalled_by_rlang_abort <- function(frame) {
+  signal_abort <- get0(
+    "signal_abort",
+    envir = asNamespace("rlang"),
+    mode = "function",
+    inherits = FALSE
+  )
+
+  frame > 2L &&
+    !is.null(signal_abort) &&
+    identical(sys.function(frame - 2L), signal_abort)
 }
 
 # Called from the last global error handler, immediately before R's
