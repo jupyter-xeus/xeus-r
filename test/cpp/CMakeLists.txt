@@ -59,6 +59,18 @@ function(add_r_test name)
             TIMEOUT 30
             ENVIRONMENT "R_HOME=${R_HOME}"
         )
+
+        # Embedded R must load the runtime DLLs of R_HOME, not those of
+        # another R installation found earlier on PATH (for example the
+        # R preinstalled on CI runners). Package DLLs built for one R
+        # version fail to load against another version's R.dll.
+        if(WIN32)
+            file(TO_NATIVE_PATH "${R_HOME}/bin/x64" _r_bin)
+
+            set_property(TEST ${name} APPEND PROPERTY
+                ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_r_bin}"
+            )
+        endif()
     endif()
 endfunction()
 
