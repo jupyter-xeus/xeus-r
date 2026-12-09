@@ -17,6 +17,7 @@ import jupyter_kernel_test
 from jupyter_kernel_test.msgspec_v5 import validate_message
 from queue import Empty
 from jupyter_client.manager import KernelManager, start_new_kernel
+from string import Template
 from time import monotonic
 
 
@@ -3485,6 +3486,10 @@ class WindowsConsoleTests(unittest.TestCase):
             )
             km.write_connection_file()
             env = os.environ.copy()
+            env.update({
+                key: Template(value).safe_substitute(env)
+                for key, value in km.kernel_spec.env.items()
+            })
             env.pop("JPY_INTERRUPT_EVENT", None)
             env.pop("IPY_INTERRUPT_EVENT", None)
             env.pop(console_test)
