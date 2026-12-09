@@ -294,3 +294,19 @@ Follow `CONTRIBUTING.md` and the Project Jupyter contribution guidelines.
 - Do not commit, push, merge or rewrite Git history unless requested.
 
 When completing a task, summarize the changes, validation results and remaining concerns.
+
+### CI targets
+
+On pushes and pull requests, markers in the message of the latest commit restrict which CI jobs run:
+
+| Marker | Effect |
+| --- | --- |
+| `[ci windows]` | Run only the Windows job of the CI workflow |
+| `[ci unix]` | Run only the Linux and macOS jobs of the CI workflow |
+| `[ci skip-r]` | Skip the R package checks |
+
+Use them to iterate quickly on a platform-specific change, for example `[ci windows] [ci skip-r]` while developing for Windows.
+
+Before a pull request that changes code, build or CI configuration is merged, CI must have run in full and passed on its latest commit. Either the latest commit carries no marker, or a full run of the workflows is started manually.
+
+Pull requests that only change documentation, such as Markdown files, do not need CI: add GitHub's `[skip ci]` to their commit messages.
