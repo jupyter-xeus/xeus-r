@@ -81,6 +81,12 @@ For example:
 ./dev/test.sh -k comm
 ```
 
+Native kernels support two execution modes: the default R-level evaluation and the native R REPL, enabled at runtime with `XEUS_R_NATIVE_REPL=1`. `./dev/validate.sh` runs the kernel tests in both modes. With `dev/test.sh`, select the mode with `--legacy-repl` (default), `--native-repl` or `--all-repls`, before any pytest arguments:
+
+```bash
+./dev/test.sh --native-repl -k error
+```
+
 The validation script builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
 
 Use fresh configuration when changing CMake configuration, dependencies or toolchains.
