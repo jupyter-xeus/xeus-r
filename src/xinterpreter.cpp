@@ -6,6 +6,13 @@
 * The full license is in the file LICENSE, distributed with this software.
 ****************************************************************************/
 
+// R's headers declare the Windows-specific members of Rstart (console
+// callbacks, R_HOME, character mode) only when Win32 is defined, as it
+// is when R itself is built. Define it before any R header is included.
+#if defined(_WIN32) && !defined(Win32)
+#define Win32
+#endif
+
 #include <string>
 #include <vector>
 #include <iostream>
