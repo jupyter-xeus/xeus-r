@@ -258,7 +258,9 @@ SEXP xeusr_publish_stream(SEXP name_, SEXP text_)
             name = std::move(name),
             text = std::move(text)
         ]() {
-            interpreter->publish_stream(name, text);
+            if (!interpreter->is_silent_execution()) {
+                interpreter->publish_stream(name, text);
+            }
         }
     );
 
@@ -278,6 +280,10 @@ SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
             data = std::move(data),
             metadata = std::move(metadata)
         ]() mutable {
+            if (interpreter->is_silent_execution()) {
+                return;
+            }
+
             interpreter->display_data(
                 std::move(data),
                 std::move(metadata),
@@ -302,6 +308,10 @@ SEXP xeusr_update_display_data(SEXP js_data, SEXP js_metadata)
             data = std::move(data),
             metadata = std::move(metadata)
         ]() mutable {
+            if (interpreter->is_silent_execution()) {
+                return;
+            }
+
             interpreter->update_display_data(
                 std::move(data),
                 std::move(metadata),
@@ -321,7 +331,9 @@ SEXP xeusr_clear_output(SEXP wait_)
 
     interpreter->get_session().post_kernel(
         [interpreter, wait]() {
-            interpreter->clear_output(wait);
+            if (!interpreter->is_silent_execution()) {
+                interpreter->clear_output(wait);
+            }
         }
     );
 

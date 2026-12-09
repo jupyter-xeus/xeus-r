@@ -50,6 +50,11 @@ namespace xeus_r
 
         void shutdown_r();
 
+        // Read on the kernel thread when publishing request output.
+        bool is_silent_execution() const noexcept
+        {
+            return m_silent_execution;
+        }
 
     protected:
 
@@ -84,6 +89,7 @@ namespace xeus_r
         auto invoke_r(F&& f) -> std::invoke_result_t<F>;
 
         bool m_r_shutdown = false;
+        bool m_silent_execution = false;
 
     };
 

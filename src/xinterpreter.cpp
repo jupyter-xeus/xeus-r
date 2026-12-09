@@ -50,6 +50,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 #include "xr_safe.hpp"
 #include "xr_mainloop.hpp"
@@ -69,6 +70,17 @@ auto interpreter::invoke_r(F&& f) -> std::invoke_result_t<F>
 }
 
 namespace {
+
+struct silent_execution_scope
+{
+    bool& silent;
+    bool previous;
+
+    ~silent_execution_scope()
+    {
+        silent = previous;
+    }
+};
 
 struct execution_result
 {
@@ -383,6 +395,10 @@ void interpreter::write_console(
 {
     m_session.post_kernel(
         [this, output = std::move(output), otype]() {
+            if (is_silent_execution()) {
+                return;
+            }
+
             publish_stream(
                 otype == 1 ? "stderr" : "stdout",
                 output
@@ -427,6 +443,11 @@ void interpreter::execute_request_impl(
     nl::json /*user_expressions*/
 )
 {
+    const silent_execution_scope silent_scope{
+        m_silent_execution,
+        std::exchange(m_silent_execution, config.silent)
+    };
+
     #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
         if (r::native_mainloop_active())
         {
@@ -457,11 +478,13 @@ void interpreter::execute_request_impl(
                 {
                     const auto& error = outcome.error.value();
 
-                    publish_execution_error(
-                        error.name,
-                        error.message,
-                        error.traceback
-                    );
+                    if (!config.silent) {
+                        publish_execution_error(
+                            error.name,
+                            error.message,
+                            error.traceback
+                        );
+                    }
 
                     cb(xeus::create_error_reply(
                         error.name,
@@ -472,11 +495,13 @@ void interpreter::execute_request_impl(
             }
             catch (const std::exception& e)
             {
-                publish_execution_error(
-                    "REvaluationError",
-                    e.what(),
-                    nl::json::array()
-                );
+                if (!config.silent) {
+                    publish_execution_error(
+                        "REvaluationError",
+                        e.what(),
+                        nl::json::array()
+                    );
+                }
 
                 cb(xeus::create_error_reply(
                     "REvaluationError",
@@ -553,11 +578,13 @@ void interpreter::execute_request_impl(
     }
 
     if (reply.error) {
-        publish_execution_error(
-            reply.ename,
-            reply.evalue,
-            reply.traceback
-        );
+        if (!config.silent) {
+            publish_execution_error(
+                reply.ename,
+                reply.evalue,
+                reply.traceback
+            );
+        }
 
         cb(xeus::create_error_reply(
             reply.ename,
@@ -566,7 +593,7 @@ void interpreter::execute_request_impl(
         ));
 
     } else {
-        if (reply.has_result) {
+        if (reply.has_result && !config.silent) {
             publish_execution_result(
                 execution_count,
                 reply.data,
