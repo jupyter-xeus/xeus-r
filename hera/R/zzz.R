@@ -111,6 +111,10 @@ init_options <- function() {
     repos[['CRAN']] <- 'https://cran.r-project.org'
     options(repos = repos)
   }
+
+  # Complete installed package names in library() and require().
+  # Base R's completer supports it, but leaves it off by default.
+  utils::rc.settings(ipck = TRUE)
 }
 
 NAMESPACE <- environment()
