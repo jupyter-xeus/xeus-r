@@ -81,7 +81,7 @@ For example:
 ./dev/test.sh -k comm
 ```
 
-On Linux and macOS, kernels execute code with the native R REPL by default. The legacy R-level evaluation (hera's `execute()`) is transitional: Windows and WebAssembly still use it, and `XEUS_R_NATIVE_REPL=0` selects it on Linux and macOS (only the value `0` does; any other value keeps the native R REPL). `./dev/validate.sh` runs the kernel tests in both modes. With `dev/test.sh`, select the mode with `--native-repl` (default), `--legacy-repl` or `--all-repls`, before any pytest arguments:
+On Linux, macOS and Windows, kernels execute code with the native R REPL by default. The legacy backend (hera's `legacy_execute()` in `hera/R/legacy.R`, built on evaluate, and `src/xr_legacy.cpp`) is transitional: WebAssembly still uses it, and `XEUS_R_NATIVE_REPL=0` selects it on the other platforms (only the value `0` does; any other value keeps the native R REPL). It is removed once WebAssembly runs the native REPL (#248). `./dev/validate.sh` runs the kernel tests in both modes. With `dev/test.sh`, select the mode with `--native-repl` (default), `--legacy-repl` or `--all-repls`, before any pytest arguments:
 
 ```bash
 ./dev/test.sh --legacy-repl -k error

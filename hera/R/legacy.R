@@ -1,3 +1,13 @@
+# Transitional legacy execution backend.
+#
+# legacy_execute() evaluates a cell with evaluate and reports its
+# output through evaluate's output handlers. The kernel uses it on
+# WebAssembly, and on other platforms when XEUS_R_NATIVE_REPL=0 selects
+# it; native execution (R's own REPL) never reaches this file, and does
+# not load evaluate. Everything here, including the state it keeps in
+# `the` (last_error, last_plot, last_visible), is removed with the
+# legacy backend once WebAssembly runs the native REPL (#248).
+
 handle_message <- function(msg) {
   publish_stream("stderr", conditionMessage(msg))
 }
@@ -81,9 +91,8 @@ handle_value <- function(obj, visible) {
 }
 
 
-# currently not exported, because it is only meant to be called
-# from xeus-r / interpreter::execute_request_impl
-execute <- function(
+# Not exported: only called by the kernel (src/xr_legacy.cpp).
+legacy_execute <- function(
   code,
   execution_counter,
   silent = FALSE,
