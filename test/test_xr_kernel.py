@@ -21,7 +21,9 @@ class KernelTests(jupyter_kernel_test.KernelTests):
     code_stderr = "message('error')"
 
     completion_samples = [
-        {"text": "rnorm(",   "matches": {"n=", "mean=", "sd="}}
+        {"text": "rnorm(",   "matches": {"n=", "mean=", "sd="}},
+        {"text": "library(uti", "matches": {"utils"}},
+        {"text": "require(uti", "matches": {"utils"}},
     ]
     code_execute_result = [
         {"code": "6*7"       , "result": "[1] 42"},
