@@ -54,6 +54,7 @@ namespace
         bool evaluation_in_progress = false;
         bool terminated = false;
         bool rendering_in_progress = false;
+        bool restore_failure_reported = false;
 
         native_console_state(
             xeus_r::session& session,
@@ -175,6 +176,31 @@ namespace
             );
 
             pending.reset();
+        }
+
+        void restore_error_presentation() noexcept
+        {
+            if (!conditions_initialized)
+            {
+                return;
+            }
+
+            try
+            {
+                r::conditions_presentation_end();
+            }
+            catch (...)
+            {
+                // Report once: this runs at every console prompt.
+                if (!restore_failure_reported)
+                {
+                    restore_failure_reported = true;
+
+                    std::cerr
+                        << "Native REPL: unable to restore R error presentation"
+                        << std::endl;
+                }
+            }
         }
 
         void start_cell()
@@ -478,6 +504,11 @@ namespace
         {
             return 0;
         }
+
+        // Whatever path led back to a console prompt (top-level
+        // jump after an error, interrupt, browser or recover()),
+        // restore R's error presentation before any further input.
+        state.restore_error_presentation();
 
         state.driver.capture_outer_context();
 

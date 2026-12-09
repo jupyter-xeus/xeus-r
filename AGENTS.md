@@ -81,6 +81,12 @@ For example:
 ./dev/test.sh -k comm
 ```
 
+Native kernels support two execution modes: the default R-level evaluation and the native R REPL, enabled at runtime with `XEUS_R_NATIVE_REPL=1`. `./dev/validate.sh` runs the kernel tests in both modes. With `dev/test.sh`, select the mode with `--legacy-repl` (default), `--native-repl` or `--all-repls`, before any pytest arguments:
+
+```bash
+./dev/test.sh --native-repl -k error
+```
+
 The validation script builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
 
 Use fresh configuration when changing CMake configuration, dependencies or toolchains.
@@ -114,6 +120,14 @@ Include generated documentation changes in the same contribution as
 the corresponding R API changes.
 
 Roxygen2 is a development dependency, not a runtime dependency.
+
+### R package dependencies
+
+- Prefer packages from the tidyverse and r-lib ecosystems.
+- Packages may be added to hera's `Imports` or `Suggests` when they are available on conda-forge.
+- Keep the environment definitions in step with `hera/DESCRIPTION`:
+  - runtime dependencies (`Imports`) in `environment-dev.yml`, `environment-wasm-build.yml` and `environment-wasm-host.yml`;
+  - test and development dependencies (`Suggests`, tooling) in `environment-dev.yml`.
 
 ### R source formatting
 

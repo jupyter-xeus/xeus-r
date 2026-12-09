@@ -17,15 +17,29 @@ namespace xeus_r::r
             R_FindNamespace(package)
         );
 
+        // The native REPL host presents uncaught errors as Jupyter
+        // error messages.
         SEXP call = PROTECT(
-            Rf_lang1(
-                Rf_install("conditions_initialize")
+            Rf_lang2(
+                Rf_install("conditions_initialize"),
+                Rf_ScalarLogical(TRUE)
             )
         );
 
         Rf_eval(call, ns);
 
         UNPROTECT(3);
+    }
+
+    bool conditions_presentation_end()
+    {
+        return safe_execute([]() {
+            auto restored = invoke_hera_fn(
+                "conditions_presentation_end"
+            );
+
+            return cpp11::as_cpp<bool>(restored.data());
+        });
     }
 
     void conditions_reset()
