@@ -352,6 +352,32 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertIn("<html>", data["text/html"])
         self.assertIn("<h1>hello</h1>", data["text/html"])
 
+    @unittest.skipUnless(
+        os.name == "nt",
+        "xr.exe selects the UTF-8 code page on Windows only"
+    )
+    def test_windows_utf8_locale(self):
+        # xr.exe's manifest selects UTF-8 as the active code page, so
+        # that R runs in a UTF-8 locale, as with Rterm.exe and Rgui.exe.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(
+            code='cat(l10n_info()[["UTF-8"]], Sys.getlocale("LC_CTYPE"))'
+        )
+
+        self.assertEqual(
+            reply["content"]["status"], "ok", reply["content"]
+        )
+
+        output = "".join(
+            msg["content"]["text"]
+            for msg in messages
+            if msg["msg_type"] == "stream"
+            and msg["content"]["name"] == "stdout"
+        )
+
+        self.assertTrue(output.startswith("TRUE "), output)
+
     def test_unicode_source(self):
         self.flush_channels()
 

@@ -402,6 +402,13 @@ if (XEUS_R_BUILD_EXECUTABLE)
     xeus_r_set_common_options(xr)
     xeus_r_set_kernel_options(xr)
     target_link_libraries(xr PRIVATE xeus xeus-zmq)
+
+    # R runs in the locale of the process's active code page on
+    # Windows: select UTF-8, as R's own front ends do. The MSVC
+    # toolchain embeds .manifest sources in the executable.
+    if(WIN32)
+        target_sources(xr PRIVATE src/xr.manifest)
+    endif()
 endif()
 
 if(EMSCRIPTEN)
