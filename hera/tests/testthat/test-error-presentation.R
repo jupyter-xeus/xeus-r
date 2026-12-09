@@ -169,6 +169,35 @@ test_that("errors from signalCondition() are observed but not suppressed", {
   expect_null(the$error_presentation)
 })
 
+test_that("errors from rlang::abort() are suppressed before rlang prints them", {
+  local_presentation_state()
+
+  # rlang prints the error after signalCondition() returns, unless
+  # show.error.messages is FALSE: the next handler sees what rlang
+  # will see, then leaves before rlang prints.
+  seen <- NULL
+
+  withRestarts(
+    withCallingHandlers(
+      withCallingHandlers(
+        rlang::abort("aborted"),
+        error = hera:::conditions_handle_error
+      ),
+      error = function(cnd) {
+        seen <<- getOption("show.error.messages")
+        invokeRestart("xeusr_leave")
+      }
+    ),
+    xeusr_leave = function() NULL
+  )
+
+  expect_false(seen)
+  expect_s3_class(the$cell$condition, "rlang_error")
+
+  hera:::conditions_presentation_end()
+  expect_true(getOption("show.error.messages"))
+})
+
 test_that("errors from stop() are suppressed", {
   local_presentation_state()
 
