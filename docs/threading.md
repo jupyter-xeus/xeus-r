@@ -94,7 +94,22 @@ See [xeus PR #469](https://github.com/jupyter-xeus/xeus/pull/469).
 
 ## Shutdown
 
-The normal native shutdown sequence preserves resource ownership:
+With the native R REPL (the default on Linux and macOS), R's own
+mainloop owns the R thread until R exits:
+
+1. Stop the kernel event loop.
+2. Drain deferred kernel tasks.
+3. Destroy the xeus kernel.
+4. Stop the R session event loop.
+5. On the R thread, the native console reader sees that the session
+   has stopped, releases the native REPL state, joins the kernel
+   worker thread and returns end of input to R's mainloop.
+6. R then exits through its usual cleanup, after the kernel has been
+   destroyed.
+
+With the transitional legacy execution path (Windows, WebAssembly, and
+`XEUS_R_NATIVE_REPL=0`), the sequence preserves resource ownership by
+shutting R down while the kernel is still alive:
 
 1. Stop the kernel event loop.
 2. Shut down the R runtime on the R thread.
@@ -103,7 +118,9 @@ The normal native shutdown sequence preserves resource ownership:
 5. Stop the R session event loop.
 6. Join the kernel worker thread.
 
-In particular, the kernel must remain alive while R shutdown can still trigger comm finalization.
+In this path, the kernel remains alive while R shutdown can still
+trigger comm finalization. In the native path, finalizers that run
+during R's exit run after the kernel is gone.
 
 ## WebAssembly
 

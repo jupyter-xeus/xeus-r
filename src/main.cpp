@@ -232,10 +232,16 @@ int main(int argc, char* argv[]) try
     bool native_mainloop = false;
 
 #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+    // The native R REPL is the default where it is available.
+    // XEUS_R_NATIVE_REPL=0 selects the transitional legacy execution
+    // path (hera's execute()) instead. Only the value "0" does: any
+    // other value keeps the native R REPL.
+    native_mainloop = true;
+
     if (const char* value =
             std::getenv("XEUS_R_NATIVE_REPL"))
     {
-        native_mainloop = std::string(value) == "1";
+        native_mainloop = std::string(value) != "0";
     }
 #endif
 
