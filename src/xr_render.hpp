@@ -1,10 +1,7 @@
 #ifndef XEUS_R_RENDER_HPP
 #define XEUS_R_RENDER_HPP
 
-#include <string>
-
-#include <cpp11.hpp>
-#include "xr_rendered_value.hpp"
+#include <cpp11/R.hpp>
 
 namespace xeus_r::r
 {
@@ -21,8 +18,6 @@ namespace xeus_r::r
         bool final,
         bool silent
     );
-
-    rendered_value render_value(SEXP value);
 }
 
 #endif

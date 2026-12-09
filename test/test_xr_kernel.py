@@ -13,6 +13,7 @@ import unittest
 import jupyter_kernel_test
 from queue import Empty
 from jupyter_client.manager import start_new_kernel
+from time import monotonic
 
 class KernelTests(jupyter_kernel_test.KernelTests):
 
@@ -243,6 +244,82 @@ class KernelTests(jupyter_kernel_test.KernelTests):
 
         return reply, messages
 
+    def execute_interrupt_helper(
+        self,
+        code,
+        timeout=30,
+        marker="XEUSR_INTERRUPT_READY",
+    ):
+        self.flush_channels()
+
+        msg_id = self.kc.execute(code)
+        messages = []
+        stdout = ""
+        interrupted = False
+        deadline = monotonic() + timeout
+
+        def remaining():
+            duration = deadline - monotonic()
+
+            if duration <= 0:
+                raise TimeoutError(
+                    f"Timeout waiting for request {msg_id}"
+                )
+
+            return duration
+
+        while True:
+            msg = self.kc.get_iopub_msg(timeout=remaining())
+
+            if msg["parent_header"].get("msg_id") != msg_id:
+                continue
+
+            msg_type = msg["msg_type"]
+            content = msg["content"]
+
+            if msg_type == "status":
+                if content["execution_state"] == "idle":
+                    break
+
+                continue
+
+            if msg_type == "execute_input":
+                continue
+
+            messages.append(msg)
+
+            if (
+                msg_type == "stream"
+                and content["name"] == "stdout"
+                and not interrupted
+            ):
+                stdout += content["text"]
+
+                if marker + "\n" in stdout:
+                    self.km.interrupt_kernel()
+                    interrupted = True
+
+            if msg_type == "display_data" and not interrupted:
+                data = content["data"]
+
+                if data.get("text/plain") == marker:
+                    self.km.interrupt_kernel()
+                    interrupted = True
+        while True:
+            reply = self.kc.get_shell_msg(timeout=remaining())
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        self.assertTrue(
+            interrupted,
+            "Execution completed without reaching interrupt marker",
+        )
+
+        self.assertEqual(reply["msg_type"], "execute_reply")
+
+        return reply, messages
+
     def send_comm_message(self, msg_type, content):
         msg = self.kc.session.msg(
             msg_type,
@@ -252,6 +329,53 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.kc.shell_channel.send(msg)
 
         return msg["header"]["msg_id"]
+
+    def test_native_rendering_interrupt(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_interrupt_render <- function(x, ...) {
+                hera:::hera_dot_call(
+                    "xeusr_display_data",
+                    '{"text/plain":"XEUSR_INTERRUPT_READY"}',
+                    "{}"
+                )
+
+                Sys.sleep(10)
+                invisible(x)
+            }
+        """)
+
+        try:
+            reply, messages = self.execute_interrupt_helper("""
+                hera::cell_options(
+                    jupyter.rich_display = TRUE
+                )
+
+                structure(
+                    42L,
+                    class = "xeusr_interrupt_render"
+                )
+            """)
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "interrupt",
+                "Interrupted",
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("Sys.sleep(10)", trace)
+            self.assertIn("print.xeusr_interrupt_render", trace)
+
+            self.assert_text_result("6L * 7L", "42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                rm(print.xeusr_interrupt_render)
+            """)
 
     def test_comm_gc(self):
         self.flush_channels()
@@ -877,6 +1001,487 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             )
         """)
 
+    def require_native_repl(self):
+        if os.environ.get("XEUS_R_NATIVE_REPL") != "1":
+            self.skipTest("Requires native R REPL")
+
+    def assert_native_error(self, code, ename, evalue):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=code)
+
+        return self.assert_error_reply(
+            reply, messages, ename, evalue
+        )
+
+    def assert_error_reply(self, reply, messages, ename, evalue):
+        content = reply["content"]
+
+        self.assertEqual(content["status"], "error", content)
+        self.assertEqual(content["ename"], ename)
+        self.assertEqual(content["evalue"], evalue)
+
+        errors = [
+            msg["content"]
+            for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(len(errors), 1, errors)
+
+        for key in ("ename", "evalue", "traceback"):
+            self.assertEqual(errors[0][key], content[key])
+
+        return content
+
+    def assert_text_result(self, code, expected):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=code)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        results = [
+            msg["content"]["data"]["text/plain"]
+            for msg in messages
+            if msg["msg_type"] == "execute_result"
+            and "text/plain" in msg["content"]["data"]
+        ]
+
+        self.assertEqual(len(results), 1, results)
+        self.assertIn(expected, results[0])
+
+        return results[0]
+
+    def test_native_interrupt(self):
+        self.require_native_repl()
+
+        reply, messages = self.execute_interrupt_helper("""
+            local({
+                xeusr_interrupt_wait <- function() {
+                    cat("XEUSR_INTERRUPT_READY\\n")
+                    Sys.sleep(10)
+                }
+
+                xeusr_interrupt_wait()
+            })
+        """)
+
+        content = self.assert_error_reply(
+            reply,
+            messages,
+            "interrupt",
+            "Interrupted",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("Sys.sleep(10)", trace)
+        self.assertIn("xeusr_interrupt_wait()", trace)
+
+        self.assert_text_result("6L * 7L", "42")
+
+    def test_native_interrupt_recovery(self):
+        self.require_native_repl()
+
+        reply, messages = self.execute_interrupt_helper("""
+            tryCatch(
+                {
+                    cat("XEUSR_INTERRUPT_READY\\n")
+                    Sys.sleep(10)
+                    0L
+                },
+                interrupt = function(cnd) 42L
+            )
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        errors = [
+            msg for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(errors, [])
+
+        results = [
+            msg["content"]["data"]["text/plain"]
+            for msg in messages
+            if msg["msg_type"] == "execute_result"
+        ]
+
+        self.assertEqual(results, ["[1] 42"])
+
+        self.assert_text_result("6L * 7L", "42")
+
+    def test_native_interrupt_resume(self):
+        self.require_native_repl()
+
+        reply, messages = self.execute_interrupt_helper("""
+            local({
+                resumed <- FALSE
+
+                withCallingHandlers(
+                    {
+                        cat("XEUSR_INTERRUPT_READY\\n")
+                        Sys.sleep(3)
+                    },
+                    interrupt = function(cnd) {
+                        resumed <<- TRUE
+                        invokeRestart("resume")
+                    }
+                )
+
+                stopifnot(resumed)
+
+                42L
+            })
+        """)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        errors = [
+            msg for msg in messages
+            if msg["msg_type"] == "error"
+        ]
+
+        self.assertEqual(errors, [])
+
+        results = [
+            msg["content"]["data"]["text/plain"]
+            for msg in messages
+            if msg["msg_type"] == "execute_result"
+        ]
+
+        self.assertEqual(results, ["[1] 42"])
+
+    def test_native_interrupt_nonfatal(self):
+        self.require_native_repl()
+
+        self.assert_text_result("""
+            {
+                signalCondition(
+                    structure(
+                        list(),
+                        class = c("interrupt", "condition")
+                    )
+                )
+
+                42L
+            }
+        """, "42")
+
+    def test_native_interrupt_stale_condition(self):
+        self.require_native_repl()
+
+        self.assert_text_result("""
+            {
+                signalCondition(
+                    structure(
+                        list(),
+                        class = c("interrupt", "condition")
+                    )
+                )
+
+                42L
+            }
+        """, "42")
+
+        content = self.assert_native_error(
+            'invokeRestart("abort")',
+            "REvaluationError",
+            "R evaluation aborted",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.assert_native_error(
+            'stop("Ordinary error")',
+            "simpleError",
+            "Ordinary error",
+        )
+
+        self.assert_text_result("6L * 7L", "42")
+
+    def test_native_autoprint_interrupt(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_interrupt_print <- function(x, ...) {
+                cat("XEUSR_INTERRUPT_READY\\n")
+                Sys.sleep(10)
+                invisible(x)
+            }
+        """)
+
+        try:
+            reply, messages = self.execute_interrupt_helper("""
+                hera::cell_options(
+                    jupyter.rich_display = FALSE
+                )
+
+                structure(
+                    42L,
+                    class = "xeusr_interrupt_print"
+                )
+            """)
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "interrupt",
+                "Interrupted",
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("Sys.sleep(10)", trace)
+            self.assertIn("print.xeusr_interrupt_print", trace)
+
+            self.assert_text_result("6L * 7L", "42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                rm(print.xeusr_interrupt_print)
+            """)
+
+    def test_native_rendering_error(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_render_error <- function(x, ...) {
+                stop("Intentional rendering error")
+            }
+
+            xeusr_render_object <- structure(
+                42L,
+                class = "xeusr_render_error"
+            )
+        """)
+
+        content = self.assert_native_error(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+            xeusr_render_object
+            """,
+            "simpleError",
+            "Intentional rendering error",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("print.xeusr_render_error", trace)
+        self.assertIn("stop(", trace)
+        self.assertIn("cell-", trace)
+
+        self.execute_comm_helper(code="""
+            rm(print.xeusr_render_error, xeusr_render_object)
+        """)
+
+    def test_native_rendering_custom_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_custom_render <- function(x, ...) {
+                stop(errorCondition(
+                    "Custom rendering failure",
+                    class = "xeusr_rendering_error"
+                ))
+            }
+
+            xeusr_custom_object <- structure(
+                42L,
+                class = "xeusr_custom_render"
+            )
+        """)
+
+        content = self.assert_native_error(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+            xeusr_custom_object
+            """,
+            "xeusr_rendering_error",
+            "Custom rendering failure",
+        )
+
+        self.assertTrue(content["traceback"])
+
+        _, messages = self.execute_comm_helper(code="""
+            traceback()
+        """)
+
+        output = "".join(
+            msg["content"]["text"]
+            for msg in messages
+            if msg["msg_type"] == "stream"
+            and msg["content"]["name"] == "stdout"
+        )
+
+        self.assertEqual(
+            output.strip(),
+            "\n".join(content["traceback"]).strip(),
+        )
+
+        self.execute_comm_helper(code="""
+            rm(print.xeusr_custom_render, xeusr_custom_object)
+        """)
+
+    def test_native_rendering_nonfatal_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_nonfatal_render <- function(x, ...) {
+                signalCondition(simpleError(
+                    "Nonfatal rendering condition"
+                ))
+
+                cat("Successfully rendered")
+            }
+
+            xeusr_nonfatal_object <- structure(
+                42L,
+                class = "xeusr_nonfatal_render"
+            )
+        """)
+
+        self.assert_text_result(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+            xeusr_nonfatal_object
+            """,
+            "Successfully rendered",
+        )
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(.Last.value, xeusr_nonfatal_object)
+            )
+
+            rm(print.xeusr_nonfatal_render, xeusr_nonfatal_object)
+        """)
+
+    def test_native_rendering_error_recovery(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_recovery_render <- function(x, ...) {
+                stop("Rendering recovery test")
+            }
+
+            xeusr_recovery_object <- structure(
+                42L,
+                class = "xeusr_recovery_render"
+            )
+        """)
+
+        for i in range(10):
+            with self.subTest(iteration=i):
+                self.assert_native_error(
+                    """
+                    hera::cell_options(jupyter.rich_display = TRUE)
+                    xeusr_recovery_object
+                    """,
+                    "simpleError",
+                    "Rendering recovery test",
+                )
+
+                self.execute_comm_helper(code="""
+                    invisible(gc())
+                    stopifnot(6L * 7L == 42L)
+                """)
+
+                self.assert_text_result(
+                    """
+                    hera::cell_options(jupyter.rich_display = TRUE)
+                    42L
+                    """,
+                    "[1] 42",
+                )
+
+        self.execute_comm_helper(code="""
+            rm(print.xeusr_recovery_render, xeusr_recovery_object)
+        """)
+
+    def test_native_rendering_language_objects(self):
+        self.require_native_repl()
+
+        cases = [
+            (
+                "quote(stop('must not execute'))",
+                "must not execute",
+            ),
+            (
+                "quote(.xeusr_unbound_rendering_symbol)",
+                ".xeusr_unbound_rendering_symbol",
+            ),
+        ]
+
+        for code, expected in cases:
+            with self.subTest(code=code):
+                self.assert_text_result(
+                    f"""
+                    hera::cell_options(jupyter.rich_display = TRUE)
+                    {code}
+                    """,
+                    expected,
+                )
+
+    def test_native_rendering_stale_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            print.xeusr_stale_render <- function(x, ...) {
+                invokeRestart("abort")
+            }
+
+            xeusr_stale_object <- structure(
+                42L,
+                class = "xeusr_stale_render"
+            )
+        """)
+
+        self.assert_native_error(
+            'stop("Previous execution error")',
+            "simpleError",
+            "Previous execution error",
+        )
+
+        content = self.assert_native_error(
+            """
+            hera::cell_options(jupyter.rich_display = TRUE)
+
+            {
+                signalCondition(simpleError(
+                    "Nonfatal expression condition"
+                ))
+
+                xeusr_stale_object
+            }
+            """,
+            "REvaluationError",
+            "R rendering aborted",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.execute_comm_helper(code="""
+            stopifnot(6L * 7L == 42L)
+
+            rm(print.xeusr_stale_render, xeusr_stale_object)
+        """)
+
     def assert_plot_count(self, code, expected):
         self.flush_channels()
 
@@ -1061,6 +1666,878 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         """)
 
         self.assert_plot_count("plot(1:10)", 1)
+
+    def test_native_condition_custom_message(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            conditionMessage.xeusr_custom_message <- function(c) {
+                paste("Formatted:", c$message)
+            }
+
+            xeusr_custom_message_fail <- function() {
+                stop(errorCondition(
+                    "Original message",
+                    class = "xeusr_custom_message"
+                ))
+            }
+        """)
+
+        content = self.assert_native_error(
+            "xeusr_custom_message_fail()",
+            "xeusr_custom_message",
+            "Formatted: Original message",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("xeusr_custom_message_fail()", trace)
+
+        self.execute_comm_helper(code="""
+            rm(
+                conditionMessage.xeusr_custom_message,
+                xeusr_custom_message_fail
+            )
+        """)
+
+    def test_native_condition_traceback_snapshot(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            conditionMessage.xeusr_mutating_message <- function(c) {
+                if (any(vapply(
+                    sys.calls(),
+                    function(call) {
+                        grepl(
+                            "conditions_format_message",
+                            paste(deparse(call), collapse = " "),
+                            fixed = TRUE
+                        )
+                    },
+                    logical(1)
+                ))) {
+                    assign(
+                        ".Traceback",
+                        list(quote(xeusr_replaced_traceback())),
+                        envir = baseenv()
+                    )
+                }
+
+                c$message
+            }
+
+            xeusr_snapshot_fail <- function() {
+                stop(errorCondition(
+                    "Snapshot test",
+                    class = "xeusr_mutating_message"
+                ))
+            }
+        """)
+
+        content = self.assert_native_error(
+            "xeusr_snapshot_fail()",
+            "xeusr_mutating_message",
+            "Snapshot test",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("xeusr_snapshot_fail()", trace)
+        self.assertNotIn("xeusr_replaced_traceback", trace)
+
+        self.execute_comm_helper(code="""
+            stopifnot(
+                identical(
+                    get(".Traceback", envir = baseenv()),
+                    list(quote(xeusr_replaced_traceback()))
+                )
+            )
+
+            rm(
+                conditionMessage.xeusr_mutating_message,
+                xeusr_snapshot_fail
+            )
+        """)
+
+    def test_native_condition_formatting_failure(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            conditionMessage.xeusr_failing_message <- function(c) {
+                if (any(vapply(
+                    sys.calls(),
+                    function(call) {
+                        grepl(
+                            "conditions_format_message",
+                            paste(deparse(call), collapse = " "),
+                            fixed = TRUE
+                        )
+                    },
+                    logical(1)
+                ))) {
+                    stop("Secondary formatting failure")
+                }
+
+                c$message
+            }
+
+            xeusr_formatting_fail <- function() {
+                stop(errorCondition(
+                    "Original execution failure",
+                    class = "xeusr_failing_message"
+                ))
+            }
+        """)
+
+        content = self.assert_native_error(
+            "xeusr_formatting_fail()",
+            "xeusr_failing_message",
+            "Unable to format R error condition",
+        )
+
+        trace = "\n".join(content["traceback"])
+
+        self.assertIn("xeusr_formatting_fail()", trace)
+        self.assertIn("Original execution failure", trace)
+        self.assertNotIn("Secondary formatting failure", trace)
+
+        self.execute_comm_helper(code="""
+            stopifnot(6L * 7L == 42L)
+
+            rm(
+                conditionMessage.xeusr_failing_message,
+                xeusr_formatting_fail
+            )
+        """)
+
+    def test_native_autoprint_stale_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_failure <- function() {
+                stop("Previous execution failure")
+            }
+
+            print.xeusr_abort <- function(x, ...) {
+                invokeRestart("abort")
+            }
+
+            xeusr_previous_options <- options(
+                jupyter.rich_display = FALSE
+            )
+        """)
+
+        previous = self.assert_native_error(
+            "xeusr_previous_failure()",
+            "simpleError",
+            "Previous execution failure",
+        )
+
+        self.assertTrue(previous["traceback"])
+
+        content = self.assert_native_error(
+            """
+            {
+                signalCondition(simpleError("Nonfatal condition"))
+                structure(42L, class = "xeusr_abort")
+            }
+            """,
+            "REvaluationError",
+            "Native REPL iteration failed",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.execute_comm_helper(code="""
+            options(xeusr_previous_options)
+
+            rm(
+                xeusr_previous_failure,
+                print.xeusr_abort,
+                xeusr_previous_options
+            )
+        """)
+
+        self.assert_text_result("6L * 7L", "42")
+
+    def test_native_expression_stack_overflow(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_recurse <- function() xeusr_recurse()
+            xeusr_previous_options <- options(expressions = 100L)
+        """)
+
+        try:
+            self.flush_channels()
+
+            reply, output_msgs = self.execute_helper(
+                "xeusr_recurse()"
+            )
+
+            content = reply["content"]
+
+            self.assertEqual(content["status"], "error")
+            self.assertEqual(
+                content["ename"],
+                "expressionStackOverflowError",
+            )
+            self.assertTrue(content["evalue"])
+            self.assertTrue(content["traceback"])
+
+            trace = "\n".join(content["traceback"])
+            self.assertIn("xeusr_recurse()", trace)
+
+            errors = [
+                msg["content"]
+                for msg in output_msgs
+                if msg["msg_type"] == "error"
+            ]
+
+            self.assertEqual(len(errors), 1)
+
+            for field in ("ename", "evalue", "traceback"):
+                self.assertEqual(errors[0][field], content[field])
+
+            self.assert_text_result("6L * 7L", "42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_recurse, xeusr_previous_options)
+            """)
+
+    def test_native_traceback_without_condition(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_unobserved_failure <- function() {
+                stop("Unobserved execution failure")
+            }
+
+            xeusr_saved_handlers <- globalCallingHandlers()
+            globalCallingHandlers(NULL)
+        """)
+
+        try:
+            content = self.assert_native_error(
+                "xeusr_unobserved_failure()",
+                "REvaluationError",
+                "R evaluation aborted",
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("xeusr_unobserved_failure()", trace)
+            self.assertIn("Unobserved execution failure", trace)
+
+            self.assert_text_result("6L * 7L", "42")
+
+            content = self.assert_native_error(
+                'invokeRestart("abort")',
+                "REvaluationError",
+                "R evaluation aborted",
+            )
+
+            self.assertEqual(content["traceback"], [])
+
+        finally:
+            self.execute_comm_helper(code="""
+                globalCallingHandlers(NULL)
+
+                do.call(
+                    globalCallingHandlers,
+                    xeusr_saved_handlers
+                )
+
+                rm(
+                    xeusr_unobserved_failure,
+                    xeusr_saved_handlers
+                )
+            """)
+
+        self.assert_native_error(
+            'stop("Observation restored")',
+            "simpleError",
+            "Observation restored",
+        )
+
+    def test_native_error_handler(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_error_count <- 0L
+
+            xeusr_error_f <- function() xeusr_error_g()
+            xeusr_error_g <- function() stop("Original error")
+
+            xeusr_previous_options <- options(
+                error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                    cat("CUSTOM ERROR HANDLER\\n")
+                }
+            )
+        """)
+
+        try:
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                "xeusr_error_f()"
+            )
+
+            content = self.assert_error_reply(
+                reply, messages, "simpleError", "Original error"
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("xeusr_error_f()", trace)
+            self.assertIn("xeusr_error_g()", trace)
+            self.assertIn('stop("Original error")', trace)
+
+            stdout = "".join(
+                msg["content"]["text"]
+                for msg in messages
+                if msg["msg_type"] == "stream"
+                and msg["content"]["name"] == "stdout"
+            )
+
+            self.assertEqual(
+                stdout.count("CUSTOM ERROR HANDLER"), 1
+            )
+
+            self.execute_comm_helper(code="""
+                stopifnot(xeusr_error_count == 1L)
+            """)
+
+            self.assert_text_result("""
+                tryCatch(
+                    xeusr_error_f(),
+                    error = function(cnd) 42L
+                )
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(xeusr_error_count == 1L)
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(
+                    xeusr_previous_options,
+                    xeusr_error_count,
+                    xeusr_error_f,
+                    xeusr_error_g
+                )
+            """)
+
+    def test_native_error_restart(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_error_count <- 0L
+
+            xeusr_previous_options <- options(
+                error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                }
+            )
+        """)
+
+        try:
+            self.assert_text_result("""
+                withRestarts(
+                    withCallingHandlers(
+                        stop("Recoverable error"),
+                        error = function(cnd) {
+                            invokeRestart("recover_value", 42L)
+                        }
+                    ),
+                    recover_value = function(value) value
+                )
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(xeusr_error_count == 0L)
+            """)
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(
+                    xeusr_previous_options,
+                    xeusr_error_count
+                )
+            """)
+
+    def test_native_observed_condition_restart(self):
+        self.require_native_repl()
+
+        self.assert_text_result("""
+            withRestarts(
+                {
+                    signalCondition(simpleError(
+                        "Recoverable condition"
+                    ))
+
+                    invokeRestart("recover_value", 42L)
+                },
+                recover_value = function(value) value
+            )
+        """, "[1] 42")
+
+        content = self.assert_native_error(
+            'invokeRestart("abort")',
+            "REvaluationError",
+            "R evaluation aborted",
+        )
+
+        self.assertEqual(content["traceback"], [])
+
+        self.assert_text_result("6L * 7L", "[1] 42")
+
+    def test_native_error_handler_abort(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(error = NULL)
+            xeusr_error_count <- 0L
+        """)
+
+        try:
+            previous = self.assert_native_error(
+                'stop("Previous error")',
+                "simpleError",
+                "Previous error",
+            )
+
+            self.assertTrue(previous["traceback"])
+
+            self.execute_comm_helper(code="""
+                xeusr_previous_traceback <- .Traceback
+
+                options(error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                    invokeRestart("abort")
+                })
+            """)
+
+            content = self.assert_native_error(
+                'stop("Original error")',
+                "simpleError",
+                "Original error",
+            )
+
+            self.assertEqual(content["traceback"], [])
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    xeusr_error_count == 1L,
+                    identical(
+                        .Traceback,
+                        xeusr_previous_traceback
+                    )
+                )
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(list = intersect(
+                    c(
+                        "xeusr_previous_options",
+                        "xeusr_previous_traceback",
+                        "xeusr_error_count"
+                    ),
+                    ls(envir = .GlobalEnv)
+                ), envir = .GlobalEnv)
+            """)
+
+    def test_native_error_handler_recursive(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(error = NULL)
+            xeusr_error_count <- 0L
+        """)
+
+        try:
+            previous = self.assert_native_error(
+                'stop("Previous error")',
+                "simpleError",
+                "Previous error",
+            )
+
+            self.assertTrue(previous["traceback"])
+
+            self.execute_comm_helper(code="""
+                xeusr_previous_traceback <- .Traceback
+
+                options(error = function() {
+                    xeusr_error_count <<- xeusr_error_count + 1L
+                    cat("CUSTOM ERROR HANDLER\\n")
+                    stop("Secondary error")
+                })
+            """)
+
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                'stop("Original error")'
+            )
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "simpleError",
+                "Original error",
+            )
+
+            self.assertEqual(content["traceback"], [])
+
+            stderr = "".join(
+                msg["content"]["text"]
+                for msg in messages
+                if msg["msg_type"] == "stream"
+                and msg["content"]["name"] == "stderr"
+            )
+
+            self.assertIn("Original error", stderr)
+            self.assertIn("Secondary error", stderr)
+            # Exploratory: establish condition provenance.
+            print("\nRecursive error reply:", content)
+
+            self.assertEqual(content["status"], "error")
+            self.assertEqual(content["traceback"], [])
+
+            errors = [
+                msg["content"]
+                for msg in messages
+                if msg["msg_type"] == "error"
+            ]
+
+            self.assertEqual(len(errors), 1)
+
+            for key in ("ename", "evalue", "traceback"):
+                self.assertEqual(errors[0][key], content[key])
+
+            self.execute_comm_helper(code="""
+                options(error = NULL)
+
+                stopifnot(
+                    xeusr_error_count == 1L,
+                    identical(
+                        .Traceback,
+                        xeusr_previous_traceback
+                    )
+                )
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(list = intersect(
+                    c(
+                        "xeusr_previous_options",
+                        "xeusr_previous_traceback",
+                        "xeusr_error_count"
+                    ),
+                    ls(envir = .GlobalEnv)
+                ), envir = .GlobalEnv)
+            """)
+
+    def test_native_deferred_warnings(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 0)
+        """)
+
+        try:
+            self.assert_text_result("""
+                warning("Warning A")
+                warning("Warning B")
+                42L
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    identical(
+                        names(last.warning),
+                        "Warning B"
+                    )
+                )
+            """)
+
+            self.assert_text_result("""
+                {
+                    warning("Warning A")
+                    warning("Warning B")
+                    42L
+                }
+            """, "[1] 42")
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    identical(
+                        names(last.warning),
+                        c("Warning A", "Warning B")
+                    )
+                )
+            """)
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_previous_options)
+            """)
+
+    def test_native_warning_modes(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 0)
+        """)
+
+        try:
+            for mode in (-1, 0, 1):
+                with self.subTest(warn=mode):
+                    self.flush_channels()
+
+                    reply, messages = self.execute_helper(
+                        code=f"""
+                            options(warn = {mode})
+
+                            {{
+                                warning("XEUSR_WARNING_MARKER")
+                                42L
+                            }}
+                        """
+                    )
+
+                    self.assertEqual(
+                        reply["content"]["status"], "ok"
+                    )
+
+                    stderr = "".join(
+                        msg["content"]["text"]
+                        for msg in messages
+                        if msg["msg_type"] == "stream"
+                        and msg["content"]["name"] == "stderr"
+                    )
+
+                    if mode == -1:
+                        self.assertNotIn(
+                            "XEUSR_WARNING_MARKER", stderr
+                        )
+                    else:
+                        self.assertIn(
+                            "XEUSR_WARNING_MARKER", stderr
+                        )
+
+                    results = [
+                        msg["content"]["data"]["text/plain"]
+                        for msg in messages
+                        if msg["msg_type"] == "execute_result"
+                    ]
+
+                    self.assertEqual(results, ["[1] 42"])
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_previous_options)
+            """)
+
+    def test_native_warning_as_error(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 2)
+
+            xeusr_warning_fail <- function() {
+                warning("First warning")
+                warning("Second warning")
+                42L
+            }
+        """)
+
+        try:
+            self.execute_comm_helper(code="""
+                cnd <- tryCatch(
+                    xeusr_warning_fail(),
+                    error = identity
+                )
+
+                stopifnot(
+                    inherits(cnd, "simpleError"),
+                    identical(
+                        conditionCall(cnd),
+                        quote(xeusr_warning_fail())
+                    )
+                )
+            """)
+
+            expected = self.assert_text_result(
+                "conditionMessage(cnd)",
+                "First warning",
+            )
+
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                "xeusr_warning_fail()"
+            )
+
+            content = reply["content"]
+
+            self.assertIn("First warning", content["evalue"])
+            self.assertNotIn("Second warning", content["evalue"])
+            self.assertIn(content["evalue"], expected)
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "simpleError",
+                content["evalue"],
+            )
+
+            trace = "\n".join(content["traceback"])
+
+            self.assertIn("xeusr_warning_fail()", trace)
+            self.assertIn('warning("First warning")', trace)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+
+                rm(list = intersect(
+                    c(
+                        "xeusr_previous_options",
+                        "xeusr_warning_fail",
+                        "cnd"
+                    ),
+                    ls(envir = .GlobalEnv)
+                ), envir = .GlobalEnv)
+            """)
+
+    def test_native_warning_muffle_restart(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_previous_options <- options(warn = 2)
+        """)
+
+        try:
+            self.assert_text_result("""
+                local({
+                    observed <- character()
+
+                    result <- withCallingHandlers(
+                        {
+                            warning("First warning")
+                            warning("Second warning")
+                            42L
+                        },
+                        warning = function(cnd) {
+                            observed <<- c(
+                                observed,
+                                conditionMessage(cnd)
+                            )
+
+                            invokeRestart("muffleWarning")
+                        }
+                    )
+
+                    stopifnot(
+                        identical(
+                            observed,
+                            c("First warning", "Second warning")
+                        ),
+                        identical(result, 42L)
+                    )
+
+                    result
+                })
+            """, "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr_previous_options)
+                rm(xeusr_previous_options)
+            """)
+
+    def test_native_large_traceback(self):
+        self.require_native_repl()
+
+        self.execute_comm_helper(code="""
+            xeusr_deep_error <- function(n) {
+                if (n == 0L) {
+                    stop("Deep error")
+                }
+
+                xeusr_deep_error(n - 1L)
+            }
+        """)
+
+        try:
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(
+                "xeusr_deep_error(150L)"
+            )
+
+            content = self.assert_error_reply(
+                reply,
+                messages,
+                "simpleError",
+                "Deep error",
+            )
+
+            trace = content["traceback"]
+
+            self.assertEqual(len(trace), 101)
+
+            self.assertEqual(
+                trace[50],
+                "... 52 traceback frames omitted ...",
+            )
+
+            self.assertTrue(trace[0].startswith("152: "))
+            self.assertIn('stop("Deep error")', trace[0])
+
+            self.assertTrue(trace[49].startswith("103: "))
+            self.assertTrue(trace[51].startswith("50: "))
+
+            self.assertTrue(trace[-1].startswith("1: "))
+            self.assertIn("xeusr_deep_error(150L)", trace[-1])
+
+            self.execute_comm_helper(code="""
+                stopifnot(
+                    length(.Traceback) == 152L
+                )
+            """)
+
+            self.assert_text_result("6L * 7L", "[1] 42")
+
+        finally:
+            self.execute_comm_helper(code="""
+                rm(xeusr_deep_error)
+            """)
 
 class KernelShutdownTests(unittest.TestCase):
 

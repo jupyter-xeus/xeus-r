@@ -91,13 +91,6 @@ target_sources(test_r_repl PRIVATE
     ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
 )
 
-add_r_test(r_repl_native)
-
-target_sources(test_r_repl_native PRIVATE
-    ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
-    ${PROJECT_SOURCE_DIR}/src/xr_repl_native.cpp
-)
-
 if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
 
@@ -119,4 +112,20 @@ if(NOT EMSCRIPTEN)
         xeus-r
         Threads::Threads
     )
+
+    add_r_test(r_repl_native)
+
+    target_sources(test_r_repl_native PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_repl_native.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_native_eval.cpp
+    )
+
+    add_r_test(r_native_renderer)
+
+    target_sources(test_r_native_renderer PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/xr_native_renderer.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_native_eval.cpp
+    )
+
 endif()

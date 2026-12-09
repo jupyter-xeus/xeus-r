@@ -1,5 +1,6 @@
 #include "xr_repl.hpp"
 #include "xr_internals.hpp"
+#include "xr_native_eval.hpp"
 
 namespace xeus_r::r
 {
@@ -15,22 +16,16 @@ namespace xeus_r::r
 
         R_Srcref = context->srcref;
 
-        SEXP value = Rf_eval(
+        const auto result = native_eval(
             context->expression,
-            R_GlobalEnv
+            R_GlobalEnv,
+            self->m_result_slot->data()
         );
 
-        self->m_result_visible = R_Visible == TRUE;
-
-        SET_VECTOR_ELT(
-            self->m_result_slot->data(),
-            0,
-            value
-        );
-
+        self->m_result_visible = result.visible;
         self->m_has_result = true;
 
-        return value;
+        return result.value;
     }
 
     void repl::evaluation_cleanup(

@@ -1,8 +1,5 @@
 #include "xr_render.hpp"
-#include "rtools.hpp"
 #include "xr_safe.hpp"
-
-#include <stdexcept>
 
 namespace xeus_r::r
 {
@@ -13,50 +10,32 @@ namespace xeus_r::r
         bool silent
     )
     {
+        if (silent || !visible)
+        {
+            return result_delivery::invisible;
+        }
+
+        if (!final)
+        {
+            return result_delivery::native_print;
+        }
+
         return safe_execute([&]() {
-            auto result = invoke_hera_fn(
-                "result_delivery",
-                value,
-                visible,
-                final,
-                silent
+            SEXP rich_display = cpp11::safe[Rf_GetOption1](
+                cpp11::safe[Rf_install]("jupyter.rich_display")
             );
 
-            auto policy =
-                cpp11::as_cpp<std::string>(result.data());
+            const bool rich =
+                TYPEOF(rich_display) == LGLSXP &&
+                Rf_xlength(rich_display) == 1 &&
+                LOGICAL_ELT(rich_display, 0) == TRUE;
 
-            if (policy == "invisible")
-            {
-                return result_delivery::invisible;
-            }
-
-            if (policy == "native_print")
+            if (!rich || Rf_inherits(value, "ggplot"))
             {
                 return result_delivery::native_print;
             }
 
-            if (policy == "mime_bundle")
-            {
-                return result_delivery::mime_bundle;
-            }
-
-            throw std::runtime_error(
-                "Unknown result delivery policy: " + policy
-            );
-        });
-    }
-
-    rendered_value render_value(SEXP value)
-    {
-        return safe_execute([&]() {
-            cpp11::list result(
-                invoke_hera_fn("render_value", value)
-            );
-
-            return rendered_value{
-                cpp11::as_cpp<std::string>(result[0]),
-                cpp11::as_cpp<std::string>(result[1])
-            };
+            return result_delivery::mime_bundle;
         });
     }
 }

@@ -190,10 +190,13 @@ set(XEUS_R_SRC
     src/xr_repl.cpp
     src/xr_render.cpp
     src/xr_cell.cpp
+    src/xr_conditions.cpp
 )
 if(NOT EMSCRIPTEN)
     list(APPEND XEUS_R_SRC
         src/xr_repl_native.cpp
+        src/xr_native_eval.cpp
+        src/xr_native_renderer.cpp
         src/xr_repl_driver.cpp
     )
 endif()

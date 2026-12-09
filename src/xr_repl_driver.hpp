@@ -49,6 +49,7 @@ namespace xeus_r::r
         const char* resume_delivery();
 
         void abort_delivery() noexcept;
+        bool consume_nested_console() noexcept;
 
     private:
         std::optional<cpp11::sexp> m_state;

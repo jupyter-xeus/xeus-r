@@ -11,7 +11,8 @@ mime_bundle(x, mimetypes = mime_types(x), ...)
 
 \item{mimetypes}{mime types}
 
-\item{...}{extra currently unused parameters}
+\item{...}{Additional arguments for MIME bundle preparation,
+such as \code{metadata} and \code{error_handler}.}
 }
 \description{
 bundle an object
@@ -19,7 +20,4 @@ bundle an object
 \examples{
 mime_bundle(letters)
 
-}
-\seealso{
-IRdisplay::prepare_mimebundle which this currently wraps around
 }

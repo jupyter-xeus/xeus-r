@@ -24,6 +24,8 @@
 #include "xr_safe.hpp"
 #include "xr_render.hpp"
 #include "xr_cell.hpp"
+#include "xr_conditions.hpp"
+#include "xr_native_renderer.hpp"
 
 namespace
 {
@@ -42,11 +44,16 @@ namespace
 
         r::repl repl;
         r::repl_driver driver;
+        r::native_renderer renderer;
+
 
         bool driver_initialized = false;
+        bool conditions_initialized = false;
+        bool conditions_initializing = false;
         bool cell_started = false;
         bool evaluation_in_progress = false;
         bool terminated = false;
+        bool rendering_in_progress = false;
 
         native_console_state(
             xeus_r::session& session,
@@ -65,11 +72,13 @@ namespace
         {
             pending_render = nullptr;
 
+            renderer.clear();
             driver.abort_delivery();
             repl.clear();
 
             cell_started = false;
             evaluation_in_progress = false;
+            rendering_in_progress = false;
         }
 
         void complete(
@@ -77,16 +86,43 @@ namespace
             const char* message = ""
         )
         {
-            r::execution_outcome outcome{
-                status,
-                message
-            };
+            r::execution_outcome outcome{status};
+
+            if (status != r::execution_status::completed)
+            {
+                outcome.error.emplace(
+                    r::execution_error{
+                        "REvaluationError",
+                        message,
+                        {}
+                    }
+                );
+
+                if (status == r::execution_status::evaluation_error &&
+                    cell_started)
+                {
+                    try
+                    {
+                        auto diagnostics = r::conditions_diagnostics(message);
+
+                        if (diagnostics)
+                        {
+                            outcome.error = std::move(diagnostics);
+                        }
+                    }
+                    catch (...)
+                    {
+                        // Preserve the fallback execution error if
+                        // condition extraction fails.
+                    }
+                }
+            }
 
             if (status == r::execution_status::completed &&
-                pending_render != nullptr)
+                renderer.has_result())
             {
                 outcome.result.emplace(
-                    r::render_value(pending_render)
+                    renderer.result()
                 );
             }
 
@@ -149,6 +185,15 @@ namespace
                 driver_initialized = true;
             }
 
+            if (!conditions_initialized)
+            {
+                conditions_initializing = true;
+
+                r::conditions_initialize();
+
+                conditions_initializing = false;
+                conditions_initialized = true;
+            }
             const auto status = repl.parse(
                 pending->code,
                 pending->execution_count
@@ -202,6 +247,18 @@ namespace
                     continue;
                 }
 
+                if (conditions_initializing)
+                {
+                    conditions_initializing = false;
+
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "Unable to initialize R condition observation"
+                    );
+
+                    continue;
+                }
+
                 // Reaching another outer prompt while evaluation
                 // is in progress indicates a nonlocal exit.
                 if (evaluation_in_progress || repl.aborted())
@@ -209,6 +266,16 @@ namespace
                     complete(
                         r::execution_status::evaluation_error,
                         "R evaluation aborted"
+                    );
+
+                    continue;
+                }
+
+                if (rendering_in_progress || renderer.aborted())
+                {
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "R rendering aborted"
                     );
 
                     continue;
@@ -247,6 +314,38 @@ namespace
 
                 if (!repl.has_next())
                 {
+                    if (pending_render != nullptr &&
+                        !renderer.has_result())
+                    {
+                        r::conditions_reset();
+
+                        renderer.prepare(pending_render);
+
+                        driver.begin_evaluation();
+
+                        rendering_in_progress = true;
+
+                        // Native R rendering boundary.
+                        //
+                        // Representation methods may execute arbitrary R
+                        // code and perform a non-local exit.
+                        //
+                        // No nontrivially destructible automatic objects
+                        // may remain live across this call.
+                        renderer.evaluate();
+
+                        rendering_in_progress = false;
+
+                        pending_render = nullptr;
+
+                        if (driver.consume_nested_console())
+                        {
+                            // Allow the native console to reset its parser
+                            // before completing the cell.
+                            return " \n";
+                        }
+                    }
+
                     complete(
                         r::execution_status::completed
                     );
@@ -254,6 +353,7 @@ namespace
                     continue;
                 }
 
+                r::conditions_reset();
                 driver.begin_evaluation();
 
                 evaluation_in_progress = true;
@@ -289,6 +389,11 @@ namespace
                         result.visible = false;
                         break;
                 }
+
+                // Expression evaluation completed successfully.
+                // Native result delivery starts a new diagnostic scope.
+                r::conditions_reset();
+
                 return r::safe_execute([this, result]() {
                     return driver.deliver(result);
                 });
@@ -309,6 +414,7 @@ namespace
             }
 
             repl.clear();
+            renderer.clear();
 
             kernel_thread.join();
 
@@ -378,7 +484,8 @@ namespace
         if (!state.driver.is_outer_context())
         {
             state.driver.note_nested_console(
-                state.repl.evaluating()
+                state.repl.evaluating() ||
+                state.renderer.evaluating()
             );
 
             return state.nested_read_console(
