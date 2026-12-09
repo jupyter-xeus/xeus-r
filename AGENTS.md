@@ -85,6 +85,14 @@ The validation script builds and installs the kernel before running tests. Do no
 
 Use fresh configuration when changing CMake configuration, dependencies or toolchains.
 
+To validate every commit of a series, for example each boundary of stacked pull requests, use `dev/validate-commits.sh`. It checks out each commit in turn in the current worktree, runs that commit's `dev/validate.sh` with the options given after `--`, and restores the original branch:
+
+```bash
+./dev/validate-commits.sh origin/dev/native-repl..HEAD -- --native
+```
+
+The options after `--` must be supported by every commit validated. Files that validation modifies or creates are reported, because they mean a commit is not up to date, and are discarded before the next commit. Do not edit the worktree while the script runs.
+
 Report the validation actually performed, including failures, skipped tests and unavailable environments. Do not claim that a target has been validated when its tests have not been run.
 
 ### Hera documentation
