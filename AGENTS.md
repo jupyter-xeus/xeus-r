@@ -307,4 +307,6 @@ On pushes and pull requests, markers in the message of the latest commit restric
 
 Use them to iterate quickly on a platform-specific change, for example `[ci windows] [ci skip-r]` while developing for Windows.
 
-Before a pull request is merged, CI must have run in full and passed on its latest commit. Either the latest commit carries no marker, or a full run of the workflows is started manually.
+Before a pull request that changes code, build or CI configuration is merged, CI must have run in full and passed on its latest commit. Either the latest commit carries no marker, or a full run of the workflows is started manually.
+
+Pull requests that only change documentation, such as Markdown files, do not need CI: add GitHub's `[skip ci]` to their commit messages.
