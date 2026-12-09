@@ -80,7 +80,7 @@ test_that("suppression is not nested", {
   expect_true(getOption("show.error.messages"))
 })
 
-test_that("restoration respects later user changes", {
+test_that("restoration keeps a setting re-enabled by the user", {
   local_presentation_state()
 
   hera:::conditions_presentation_begin()
@@ -135,4 +135,76 @@ test_that("the error handler observes the condition", {
   expect_false(getOption("show.error.messages"))
 
   hera:::conditions_presentation_end()
+})
+
+test_that("an abort restart with an exit point keeps console presentation", {
+  local_presentation_state()
+
+  expect_false(
+    withRestarts(
+      hera:::conditions_presentation_begin(),
+      abort = function() NULL
+    )
+  )
+  expect_true(getOption("show.error.messages"))
+})
+
+test_that("errors from signalCondition() are observed but not suppressed", {
+  local_presentation_state()
+
+  cnd <- simpleError("signalled")
+
+  # signalCondition() returns, but testthat's own handlers further up
+  # the stack would treat the signalled error as a test failure.
+  tryCatch(
+    withCallingHandlers(
+      signalCondition(cnd),
+      error = hera:::conditions_handle_error
+    ),
+    error = function(e) NULL
+  )
+
+  expect_identical(the$cell$condition, cnd)
+  expect_true(getOption("show.error.messages"))
+  expect_null(the$error_presentation)
+})
+
+test_that("errors from stop() are suppressed", {
+  local_presentation_state()
+
+  cnd <- simpleError("stopped")
+
+  try(
+    withCallingHandlers(stop(cnd), error = hera:::conditions_handle_error),
+    silent = TRUE
+  )
+
+  expect_identical(the$cell$condition, cnd)
+  expect_false(getOption("show.error.messages"))
+
+  hera:::conditions_presentation_end()
+  expect_true(getOption("show.error.messages"))
+})
+
+test_that("a secondary error releases suppression and keeps the first condition", {
+  local_presentation_state()
+
+  first <- simpleError("first")
+  second <- simpleError("second")
+
+  hera:::conditions_handle_error(first)
+  expect_false(getOption("show.error.messages"))
+
+  hera:::conditions_handle_error(second)
+  expect_identical(the$cell$condition, first)
+  expect_true(getOption("show.error.messages"))
+
+  # Later errors in the same unwind are not suppressed again.
+  hera:::conditions_handle_error(simpleError("third"))
+  expect_true(getOption("show.error.messages"))
+  expect_identical(the$cell$condition, first)
+
+  expect_true(hera:::conditions_presentation_end())
+  expect_null(the$error_presentation)
+  expect_true(getOption("show.error.messages"))
 })

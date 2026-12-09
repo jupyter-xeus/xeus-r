@@ -2810,7 +2810,16 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.flush_channels()
 
         msg_id = self.kc.execute(code, allow_stdin=True)
-        answers = list(answers)
+
+        try:
+            return self._run_stdin_request(msg_id, list(answers), timeout)
+        except BaseException:
+            # Leave the shared kernel usable for later tests: it may be
+            # waiting at a browser or menu prompt.
+            self._recover_stdin_request(msg_id)
+            raise
+
+    def _run_stdin_request(self, msg_id, answers, timeout):
         prompts = []
         messages = []
         deadline = monotonic() + timeout
@@ -2856,6 +2865,34 @@ class KernelTests(jupyter_kernel_test.KernelTests):
         self.assertEqual(answers, [], f"Unused answers after {prompts}")
 
         return reply, messages, prompts
+
+    def _recover_stdin_request(self, msg_id, timeout=15):
+        deadline = monotonic() + timeout
+
+        while monotonic() < deadline:
+            try:
+                request = self.kc.get_stdin_msg(timeout=0.1)
+            except Empty:
+                pass
+            else:
+                prompt = request["content"]["prompt"]
+                # Leave recover() menus with 0, browser prompts with Q.
+                self.kc.input("0" if prompt.startswith("Selection") else "Q")
+                continue
+
+            try:
+                msg = self.kc.get_iopub_msg(timeout=0.1)
+            except Empty:
+                continue
+
+            if (
+                msg["parent_header"].get("msg_id") == msg_id
+                and msg["msg_type"] == "status"
+                and msg["content"]["execution_state"] == "idle"
+            ):
+                break
+
+        self.flush_channels()
 
     @staticmethod
     def stream_text(messages, name):
@@ -3022,6 +3059,85 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             self.stream_text(messages, "stderr"),
         )
         self.assertIn("XEUSR_RESTARTED", self.stream_text(messages, "stdout"))
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_signal_condition(self):
+        self.require_native_repl()
+
+        # signalCondition() runs global calling handlers and returns:
+        # nothing is suppressed, and later errors in the same expression
+        # are still printed.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            local({
+                signalCondition(simpleError("XEUSR_SIGNALLED"))
+                invisible(try(stop("XEUSR_AFTER_SIGNAL")))
+                "completed"
+            })
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertIn("XEUSR_AFTER_SIGNAL", self.stream_text(messages, "stderr"))
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_abort_restart(self):
+        self.require_native_repl()
+
+        # source(catch.aborts = TRUE) establishes an abort restart: R's
+        # default handler jumps there and the script continues, so the
+        # error keeps its console presentation.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            local({
+                file <- tempfile(fileext = ".R")
+                on.exit(unlink(file))
+                writeLines(
+                    c(
+                        'stop("XEUSR_SOURCED_ERROR")',
+                        'cat("XEUSR_CONTINUED\\\\n")',
+                        'invisible(try(stop("XEUSR_LATER_TRY")))'
+                    ),
+                    file
+                )
+                source(file, catch.aborts = TRUE)
+            })
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+        stderr = self.stream_text(messages, "stderr")
+
+        self.assertIn("XEUSR_SOURCED_ERROR", stderr)
+        self.assertIn("XEUSR_LATER_TRY", stderr)
+        self.assertIn("XEUSR_CONTINUED", self.stream_text(messages, "stdout"))
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_secondary_error(self):
+        self.require_native_repl()
+
+        # An error raised while unwinding (on.exit) must not hide the
+        # terminating error: the reply keeps the original condition, and
+        # R presents the secondary error on the console.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            local({
+                f <- function() {
+                    on.exit(stop("XEUSR_CLEANUP_FAILED"))
+                    stop("XEUSR_ORIGINAL")
+                }
+                f()
+            })
+        """)
+
+        self.assert_error_reply(reply, messages, "simpleError", "XEUSR_ORIGINAL")
+
+        stderr = self.stream_text(messages, "stderr")
+
+        self.assertIn("XEUSR_CLEANUP_FAILED", stderr)
+        self.assertNotIn("XEUSR_ORIGINAL", stderr)
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_option_error(self):

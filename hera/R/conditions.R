@@ -60,10 +60,36 @@ conditions_observe <- function(cnd) {
 }
 
 conditions_handle_error <- function(cnd) {
+  frame <- sys.nframe()
+
+  # An error signalled while suppression is active comes from code run
+  # during the unwind of the terminating error (on.exit expressions,
+  # finally clauses, options(error)). Keep the terminating condition for
+  # the error reply, and let R present the secondary error on the
+  # console, as it would without suppression.
+  if (!is.null(the$error_presentation)) {
+    conditions_presentation_release()
+    return(invisible(NULL))
+  }
+
   conditions_observe(cnd)
+
+  # signalCondition() runs calling handlers and returns: R's default
+  # error handling does not follow, so there is nothing to suppress.
+  if (conditions_signalled_without_default(frame)) {
+    return(invisible(NULL))
+  }
+
   conditions_presentation_begin()
 
   invisible(NULL)
+}
+
+# TRUE if the handler running in frame `frame` was invoked directly by
+# signalCondition().
+conditions_signalled_without_default <- function(frame) {
+  frame > 1L &&
+    identical(sys.function(frame - 1L), base::signalCondition)
 }
 
 # Called from the last global error handler, immediately before R's
@@ -75,7 +101,8 @@ conditions_presentation_begin <- function() {
   }
 
   the$error_presentation <- list(
-    show_error_messages = getOption("show.error.messages")
+    show_error_messages = getOption("show.error.messages"),
+    released = FALSE
   )
 
   options(show.error.messages = FALSE)
@@ -104,23 +131,64 @@ conditions_presentation_applies <- function() {
     return(FALSE)
   }
 
-  # R's default handler jumps to these restarts instead of top level.
-  # The error does not terminate the cell, so the console remains the
-  # only place where it is presented.
-  if (
-    !is.null(findRestart("browser")) ||
-      !is.null(findRestart("tryRestart"))
-  ) {
+  # R's default handler jumps to a restart rather than top level: the
+  # error does not terminate the cell, so the console remains the only
+  # place where it is presented.
+  if (conditions_restart_resumes()) {
     return(FALSE)
   }
 
   TRUE
 }
 
+# Mirrors try_jump_to_restart() in R's errors.c: R's default error
+# handler jumps to the first restart named "browser", "tryRestart" or
+# "abort" (for example source(catch.aborts = TRUE)). computeRestarts()
+# also reports a synthetic "abort" restart for top level, which has no
+# exit point and is ignored.
+conditions_restart_resumes <- function() {
+  for (restart in computeRestarts()) {
+    name <- restart[[1L]]
+
+    if (name %in% c("browser", "tryRestart")) {
+      return(TRUE)
+    }
+
+    if (identical(name, "abort") && !is.null(restart[[2L]])) {
+      return(TRUE)
+    }
+  }
+
+  FALSE
+}
+
+# Restores console presentation while keeping the suppression state, so
+# that later errors in the same unwind are not suppressed again.
+conditions_presentation_release <- function() {
+  state <- the$error_presentation
+
+  if (is.null(state) || isTRUE(state$released)) {
+    return(invisible(FALSE))
+  }
+
+  if (identical(getOption("show.error.messages"), FALSE)) {
+    options(show.error.messages = state$show_error_messages)
+  }
+
+  state$released <- TRUE
+  the$error_presentation <- state
+
+  invisible(TRUE)
+}
+
 # Called by the host whenever it regains control at a console prompt,
 # before reading further user input. Idempotent.
 #
-# Restores the user's setting unless it was changed after suppression.
+# Suppression only ever turns a TRUE setting into FALSE, so restoration
+# sets the option back to TRUE if it is still FALSE. A user who
+# explicitly sets it to FALSE while suppression is active (for example
+# in an options(error) handler) cannot be distinguished from the
+# suppression itself, and is overridden.
 conditions_presentation_end <- function() {
   state <- the$error_presentation
 
@@ -128,11 +196,8 @@ conditions_presentation_end <- function() {
     return(invisible(FALSE))
   }
 
+  conditions_presentation_release()
   the$error_presentation <- NULL
-
-  if (identical(getOption("show.error.messages"), FALSE)) {
-    options(show.error.messages = state$show_error_messages)
-  }
 
   invisible(TRUE)
 }

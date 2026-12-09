@@ -63,6 +63,16 @@ for repl in "${repls[@]}"; do
                 legacy_kernel_tests "$@"
             ;;
         native)
+            # The native R mainloop is only available on Unix-like
+            # native builds.
+            case "$(uname -s)" in
+                Linux|Darwin) ;;
+                *)
+                    echo "Skipping native REPL kernel tests: not supported on $(uname -s)"
+                    continue
+                    ;;
+            esac
+
             step_stream "Running native REPL kernel tests" \
                 "Native REPL kernel tests passed" \
                 native_kernel_tests "$@"

@@ -54,6 +54,7 @@ namespace
         bool evaluation_in_progress = false;
         bool terminated = false;
         bool rendering_in_progress = false;
+        bool restore_failure_reported = false;
 
         native_console_state(
             xeus_r::session& session,
@@ -190,9 +191,15 @@ namespace
             }
             catch (...)
             {
-                std::cerr
-                    << "Native REPL: unable to restore R error presentation"
-                    << std::endl;
+                // Report once: this runs at every console prompt.
+                if (!restore_failure_reported)
+                {
+                    restore_failure_reported = true;
+
+                    std::cerr
+                        << "Native REPL: unable to restore R error presentation"
+                        << std::endl;
+                }
             }
         }
 
