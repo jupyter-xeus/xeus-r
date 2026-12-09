@@ -48,6 +48,11 @@
 #include "rtools.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <chrono>
+#include <thread>
 #include <cstdio>
 #include <stdexcept>
 #include <utility>
@@ -388,23 +393,127 @@ interpreter::~interpreter()
     }
 }
 
+namespace {
+
+// Console output queued for one stream message. Written on the R
+// thread until the kernel thread takes it.
+struct stream_batch
+{
+    int otype;
+    std::uint64_t posted = 0;
+    std::chrono::steady_clock::time_point created;
+
+    std::mutex mutex;
+    std::string text;
+    bool taken = false;
+};
+
+// A batch collects writes for at most this long before it is published.
+constexpr auto stream_batch_window = std::chrono::milliseconds(10);
+
+// Larger output starts a new message.
+constexpr std::size_t stream_batch_limit = 64 * 1024;
+
+// The last batch posted. R thread only.
+std::shared_ptr<stream_batch> last_stream_batch;
+
+}
+
+// Each console write would otherwise become its own stream message:
+// print(1) writes "[1]", " 1" and "\n" separately, and printing in a
+// tight loop floods the frontend (#133).
+//
+// A write is appended to the last batch posted if it is for the same
+// stream, nothing else was queued for the kernel thread since (so
+// output order is preserved), and the kernel thread has not taken it
+// yet. The kernel thread publishes a batch once it is
+// stream_batch_window old, or earlier if another task is queued behind
+// it or it reaches stream_batch_limit. Output is delayed by at most
+// stream_batch_window. When R and the kernel share a thread
+// (WebAssembly), each write is published at once, as before.
 void interpreter::write_console(
     std::string output,
     int otype
 )
 {
-    m_session.post_kernel(
-        [this, output = std::move(output), otype]() {
-            if (is_silent_execution()) {
-                return;
-            }
+    if (auto batch = last_stream_batch;
+        batch &&
+        batch->otype == otype &&
+        batch->posted == m_session.kernel_tasks_posted())
+    {
+        std::lock_guard<std::mutex> lock(batch->mutex);
 
-            publish_stream(
-                otype == 1 ? "stderr" : "stdout",
-                output
-            );
+        if (!batch->taken &&
+            batch->text.size() + output.size() <= stream_batch_limit)
+        {
+            batch->text += output;
+            return;
         }
-    );
+    }
+
+    auto batch = std::make_shared<stream_batch>();
+    batch->otype = otype;
+    batch->created = std::chrono::steady_clock::now();
+    batch->text = std::move(output);
+
+    const bool shared_thread = m_session.is_kernel_thread();
+
+    // Set before posting: the kernel thread compares it with the
+    // session's count to know whether a task is queued behind it.
+    batch->posted = m_session.kernel_tasks_posted() + 1;
+
+    m_session.post_kernel([this, batch, shared_thread]() {
+        if (!shared_thread)
+        {
+            const auto deadline = batch->created + stream_batch_window;
+
+            while (std::chrono::steady_clock::now() < deadline)
+            {
+                if (m_session.kernel_tasks_posted() != batch->posted)
+                {
+                    break;
+                }
+
+                {
+                    std::lock_guard<std::mutex> lock(batch->mutex);
+
+                    if (batch->text.size() >= stream_batch_limit)
+                    {
+                        break;
+                    }
+                }
+
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(1)
+                );
+            }
+        }
+
+        std::string text;
+
+        {
+            std::lock_guard<std::mutex> lock(batch->mutex);
+            batch->taken = true;
+            text = std::move(batch->text);
+        }
+
+        if (is_silent_execution()) {
+            return;
+        }
+
+        publish_stream(
+            batch->otype == 1 ? "stderr" : "stdout",
+            text
+        );
+    });
+
+    if (shared_thread)
+    {
+        // Published at once: never append to it.
+        batch->taken = true;
+    }
+
+    last_stream_batch = std::move(batch);
 }
 
 std::string interpreter::read_console(

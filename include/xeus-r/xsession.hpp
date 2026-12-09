@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <exception>
 #include <future>
@@ -352,9 +353,19 @@ namespace xeus_r
                 }
 
                 m_kernel_tasks.emplace(std::forward<F>(f));
+                ++m_kernel_tasks_posted;
             }
 
             m_kernel_cv.notify_one();
+        }
+
+        // The number of tasks post_kernel() has queued for the kernel
+        // thread. A task is still the last one queued while this has
+        // not changed since it was posted.
+        std::uint64_t kernel_tasks_posted() const
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            return m_kernel_tasks_posted;
         }
 
         template <class F>
@@ -453,6 +464,8 @@ namespace xeus_r
         bool m_kernel_waiting = false;
 
         bool m_kernel_invocation_active = false;
+
+        std::uint64_t m_kernel_tasks_posted = 0;
 
         std::queue<std::function<void()>> m_deferred_kernel_tasks;
     };

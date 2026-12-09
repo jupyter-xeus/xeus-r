@@ -245,6 +245,90 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result('isNamespaceLoaded("evaluate")', "[1] FALSE")
 
+    # Stream output (#240): consecutive console writes to one stream are
+    # merged into fewer messages, without reordering output.
+
+    def stream_messages(self, messages):
+        return [m for m in messages if m["msg_type"] == "stream"]
+
+    def test_stream_output_order(self):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            for (i in 1:20) {
+                cat("out", i, "\\n")
+                message("err ", i)
+                IRdisplay::display_html(paste0("<b>", i, "</b>"))
+            }
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        events = [
+            (m["content"]["name"], m["content"]["text"])
+            if m["msg_type"] == "stream"
+            else ("display", m["content"]["data"]["text/html"])
+            for m in messages
+            if m["msg_type"] in ("stream", "display_data")
+        ]
+
+        expected = []
+        for i in range(1, 21):
+            expected += [
+                ("stdout", f"out {i} \n"),
+                ("stderr", f"err {i}\n"),
+                ("display", f"<b>{i}</b>"),
+            ]
+
+        # Writes to one stream may arrive split or merged, but never
+        # across another message.
+        merged = []
+        for kind, text in events:
+            if merged and merged[-1][0] == kind and kind != "display":
+                merged[-1] = (kind, merged[-1][1] + text)
+            else:
+                merged.append((kind, text))
+
+        self.assertEqual(merged, expected)
+
+    def test_stream_output_merged(self):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(
+            code="for (i in seq_len(3000L)) print(i)"
+        )
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        streams = self.stream_messages(messages)
+
+        self.assertEqual(
+            "".join(m["content"]["text"] for m in streams),
+            "".join(f"[1] {i}\n" for i in range(1, 3001)),
+        )
+
+        # Each print() writes three times: one message per write would
+        # be 9000 messages.
+        self.assertLess(len(streams), 1000)
+
+    def test_stream_output_interrupted_loop(self):
+        # #133: an endless loop printing as fast as it can, interrupted.
+        # The legacy REPL shows no output until the loop ends.
+        self.require_native_repl()
+
+        # 2000 lines before the interrupt: 6000 console writes.
+        reply, messages = self.execute_interrupt_helper("""
+            for (i in seq_len(2000L)) print(i)
+            cat("XEUSR_INTERRUPT_READY\\n")
+            repeat print(1)
+        """)
+
+        self.assertEqual(reply["content"]["status"], "error")
+        self.assertEqual(reply["content"]["ename"], "interrupt")
+        self.assertLess(len(self.stream_messages(messages)), 1000)
+
+        self.assert_text_result("6L * 7L", "[1] 42")
+
     def test_protocol_render_error_fields(self):
         # An error raised while printing the result of a cell reaches the
         # reply through a different path from errors in the cell itself

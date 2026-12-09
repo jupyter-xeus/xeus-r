@@ -1,6 +1,7 @@
 #include "xeus-r/xsession.hpp"
 #include "test_utils.hpp"
 
+#include <cstdint>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -267,6 +268,35 @@ void test_kernel_callback_order()
         {
             check(values[i] == i, "Incorrect callback order");
         }
+
+        session.stop();
+    });
+
+    session.run();
+    kernel.join();
+}
+
+void test_kernel_tasks_posted()
+{
+    xeus_r::session session;
+    std::uint64_t before = 0;
+    std::uint64_t after = 0;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        session.invoke([&]() {
+            before = session.kernel_tasks_posted();
+
+            for (int i = 0; i < 3; ++i)
+            {
+                session.post_kernel([]() {});
+            }
+
+            after = session.kernel_tasks_posted();
+        });
+
+        check(after == before + 3, "Expected one count per queued task");
 
         session.stop();
     });
@@ -1168,6 +1198,7 @@ int main()
     RUN_TEST(test_bidirectional_dispatch_stress);
 
     RUN_TEST(test_kernel_callback_order);
+    RUN_TEST(test_kernel_tasks_posted);
     RUN_TEST(test_kernel_exception);
     RUN_TEST(test_kernel_async_exception);
     RUN_TEST(test_kernel_invocation_ownership);
