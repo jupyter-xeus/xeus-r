@@ -52,7 +52,6 @@
 #include <memory>
 #include <mutex>
 #include <chrono>
-#include <thread>
 #include <cstdio>
 #include <stdexcept>
 #include <utility>
@@ -425,12 +424,15 @@ std::shared_ptr<stream_batch> last_stream_batch;
 //
 // A write is appended to the last batch posted if it is for the same
 // stream, nothing else was queued for the kernel thread since (so
-// output order is preserved), and the kernel thread has not taken it
-// yet. The kernel thread publishes a batch once it is
-// stream_batch_window old, or earlier if another task is queued behind
-// it or it reaches stream_batch_limit. Output is delayed by at most
-// stream_batch_window. When R and the kernel share a thread
-// (WebAssembly), each write is published at once, as before.
+// output order is preserved), the request it was posted for is still
+// running, and the kernel thread has not taken it yet. The kernel
+// thread publishes a batch once it is about stream_batch_window old,
+// or as soon as another task is queued behind it, the request ends, or
+// R starts a new batch because this one reached stream_batch_limit.
+// It waits on the session's condition variable, so a task queued
+// behind the batch, such as a synchronous call back into the kernel,
+// is not delayed. When R and the kernel share a thread (WebAssembly),
+// each write is published at once.
 void interpreter::write_console(
     std::string output,
     int otype
@@ -439,7 +441,7 @@ void interpreter::write_console(
     if (auto batch = last_stream_batch;
         batch &&
         batch->otype == otype &&
-        batch->posted == m_session.kernel_tasks_posted())
+        m_session.kernel_task_is_last(batch->posted))
     {
         std::lock_guard<std::mutex> lock(batch->mutex);
 
@@ -463,30 +465,13 @@ void interpreter::write_console(
     batch->posted = m_session.kernel_tasks_posted() + 1;
 
     m_session.post_kernel([this, batch, shared_thread]() {
-        if (!shared_thread)
+        // Output of silent requests is not published: no need to wait.
+        if (!shared_thread && !is_silent_execution())
         {
-            const auto deadline = batch->created + stream_batch_window;
-
-            while (std::chrono::steady_clock::now() < deadline)
-            {
-                if (m_session.kernel_tasks_posted() != batch->posted)
-                {
-                    break;
-                }
-
-                {
-                    std::lock_guard<std::mutex> lock(batch->mutex);
-
-                    if (batch->text.size() >= stream_batch_limit)
-                    {
-                        break;
-                    }
-                }
-
-                std::this_thread::sleep_for(
-                    std::chrono::milliseconds(1)
-                );
-            }
+            m_session.wait_while_kernel_task_is_last(
+                batch->posted,
+                batch->created + stream_batch_window
+            );
         }
 
         std::string text;

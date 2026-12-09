@@ -1,6 +1,7 @@
 #include "xeus-r/xsession.hpp"
 #include "test_utils.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
@@ -297,6 +298,86 @@ void test_kernel_tasks_posted()
         });
 
         check(after == before + 3, "Expected one count per queued task");
+
+        session.stop();
+    });
+
+    session.run();
+    kernel.join();
+}
+
+void test_kernel_task_is_last()
+{
+    xeus_r::session session;
+    bool last_after_post = false;
+    bool last_after_next = true;
+    bool last_after_invocation = true;
+    std::uint64_t first = 0;
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        session.invoke([&]() {
+            session.post_kernel([]() {});
+            first = session.kernel_tasks_posted();
+            last_after_post = session.kernel_task_is_last(first);
+
+            session.post_kernel([]() {});
+            last_after_next = session.kernel_task_is_last(first);
+        });
+
+        last_after_invocation = session.kernel_task_is_last(
+            session.kernel_tasks_posted()
+        );
+
+        check(last_after_post, "Expected the task to be the last one");
+        check(!last_after_next, "Expected a later task");
+        check(
+            !last_after_invocation,
+            "Expected no last task outside an invocation"
+        );
+
+        session.stop();
+    });
+
+    session.run();
+    kernel.join();
+}
+
+void test_kernel_task_wait_wakes_on_next_task()
+{
+    using clock = std::chrono::steady_clock;
+
+    xeus_r::session session;
+    clock::duration waited{};
+
+    std::thread kernel([&]() {
+        session.bind_kernel_thread();
+
+        session.invoke([&]() {
+            const auto posted = session.kernel_tasks_posted() + 1;
+
+            session.post_kernel([&, posted]() {
+                const auto start = clock::now();
+
+                session.wait_while_kernel_task_is_last(
+                    posted,
+                    start + std::chrono::seconds(10)
+                );
+
+                waited = clock::now() - start;
+            });
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+            // Wakes the waiting task long before its deadline.
+            session.post_kernel([]() {});
+        });
+
+        check(
+            waited < std::chrono::seconds(5),
+            "Expected the wait to end when another task is queued"
+        );
 
         session.stop();
     });
@@ -1199,6 +1280,8 @@ int main()
 
     RUN_TEST(test_kernel_callback_order);
     RUN_TEST(test_kernel_tasks_posted);
+    RUN_TEST(test_kernel_task_is_last);
+    RUN_TEST(test_kernel_task_wait_wakes_on_next_task);
     RUN_TEST(test_kernel_exception);
     RUN_TEST(test_kernel_async_exception);
     RUN_TEST(test_kernel_invocation_ownership);
