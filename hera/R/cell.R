@@ -90,6 +90,21 @@ cell_start_execution <- function(execution_count, silent) {
   invisible(NULL)
 }
 
+# Ends a cell that stopped with an error or an interrupt. Graphics
+# produced before the error are still published, before the error
+# itself, as R's console would have shown them.
+cell_abort_execution <- function() {
+  on.exit(cell_end())
+
+  if (!is.null(the$cell$graphics_device)) {
+    # The cell already failed: a failure to publish its graphics must
+    # not replace that error.
+    tryCatch(graphics_end(), error = function(e) NULL)
+  }
+
+  invisible(NULL)
+}
+
 cell_finish_execution <- function() {
   on.exit(cell_end())
 

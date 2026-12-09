@@ -32,7 +32,7 @@ namespace xeus_r::r
     void cell_abort()
     {
         safe_execute([]() {
-            invoke_hera_fn("cell_end");
+            invoke_hera_fn("cell_abort_execution");
         });
     }
 }

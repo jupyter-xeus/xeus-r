@@ -2130,6 +2130,29 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             plot(3:1)
         """, 1)
 
+    def test_graphics_before_error(self):
+        # Graphics produced before an error are published before the
+        # error, as R's console shows them.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            plot(1:3)
+            plot(3:1)
+            stop("after plots")
+        """)
+
+        self.assertEqual(reply["content"]["status"], "error")
+
+        kinds = [
+            "plot" if msg["msg_type"] == "display_data"
+            and "image/png" in msg["content"]["data"]
+            else msg["msg_type"]
+            for msg in messages
+            if msg["msg_type"] in ("display_data", "error")
+        ]
+
+        self.assertEqual(kinds, ["plot", "plot", "error"], messages)
+
     def test_cell_options_success(self):
         self.execute_comm_helper(code="""
             options(xeusr.cell.test = "original")

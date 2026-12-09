@@ -144,12 +144,15 @@ legacy_execute <- function(
     stop_on_error = 1L,
     filename = filename
   )
-  if (!is.null(the$last_error)) {
-    return(the$last_error)
-  }
 
+  # Graphics produced before an error are published before it.
   if (!silent && !is.null(the$last_plot)) {
+    error <- the$last_error
     tryCatch(send_plot(the$last_plot), error = handle_error)
+
+    if (!is.null(error)) {
+      return(error)
+    }
   }
   if (!is.null(the$last_error)) {
     return(the$last_error)
