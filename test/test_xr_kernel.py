@@ -239,11 +239,17 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result("6L * 7L", "[1] 42")
 
+    def test_native_repl_does_not_load_evaluate(self):
+        # evaluate is only used by the transitional legacy backend.
+        self.require_native_repl()
+
+        self.assert_text_result('isNamespaceLoaded("evaluate")', "[1] FALSE")
+
     def test_protocol_render_error_fields(self):
         # An error raised while printing the result of a cell reaches the
         # reply through a different path from errors in the cell itself
         # (in legacy mode, an R evaluation error escaping hera's
-        # execute()). The reply and the error message must report the
+        # legacy_execute()). The reply and the error message must report the
         # error name as ename and its description as evalue.
         self.flush_channels()
 

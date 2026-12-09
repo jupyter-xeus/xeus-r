@@ -54,6 +54,7 @@
 
 #include "xr_safe.hpp"
 #include "xr_mainloop.hpp"
+#include "xr_legacy.hpp"
 #include "xr_console.hpp"
 #include "xr_windows.hpp"
 
@@ -80,19 +81,6 @@ struct silent_execution_scope
     {
         silent = previous;
     }
-};
-
-struct execution_result
-{
-    bool error = false;
-    bool has_result = false;
-
-    std::string evalue;
-    std::string ename;
-    std::vector<std::string> traceback;
-
-    nl::json data;
-    nl::json metadata;
 };
 
 // The message of the exception being handled, for an error reply.
@@ -473,133 +461,61 @@ void interpreter::execute_request_impl(
     };
 
     auto execute = [&]() {
-        #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
-            if (r::native_mainloop_active())
-            {
-                auto outcome = r::execute_native(
-                    m_session,
+        auto outcome = [&]() {
+            #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+                if (r::native_mainloop_active())
+                {
+                    return r::execute_native(
+                        m_session,
+                        code,
+                        execution_count,
+                        config.silent
+                    );
+                }
+            #endif
+
+            // Transitional legacy backend (WebAssembly, or
+            // XEUS_R_NATIVE_REPL=0).
+            return invoke_r([&]() {
+                return r::legacy_execute(
                     code,
                     execution_count,
                     config.silent
                 );
+            });
+        }();
 
-                if (outcome.status ==
-                    r::execution_status::completed)
-                {
-                    if (outcome.result && !config.silent)
-                    {
-                        publish_execution_result(
-                            execution_count,
-                            nl::json::parse(outcome.result->data),
-                            nl::json::parse(outcome.result->metadata)
-                        );
-                    }
+        if (outcome.error)
+        {
+            const auto& error = *outcome.error;
 
-                    reply(xeus::create_successful_reply());
-                }
-                else
-                {
-                    const auto& error = outcome.error.value();
-
-                    if (!config.silent) {
-                        publish_execution_error(
-                            error.name,
-                            error.message,
-                            error.traceback
-                        );
-                    }
-
-                    reply(xeus::create_error_reply(
-                        error.name,
-                        error.message,
-                        error.traceback
-                    ));
-                }
-
-                return;
-            }
-        #endif
-
-        execution_result result = invoke_r([&]() {
-            execution_result result_reply;
-
-            cpp11::strings code_(cpp11::as_sexp(code));
-            cpp11::integers execution_counter_(
-                cpp11::as_sexp(execution_count)
-            );
-            cpp11::logicals silent_(
-                cpp11::as_sexp(config.silent)
-            );
-
-            cpp11::sexp value = r::invoke_hera_fn(
-                "execute",
-                code_,
-                execution_counter_,
-                silent_
-            );
-
-            if (Rf_inherits(value, "error_reply")) {
-                cpp11::list error(value.data());
-
-                result_reply.error = true;
-
-                // hera's error_reply: list(ename, evalue, traceback).
-                result_reply.ename =
-                    cpp11::as_cpp<std::string>(error["ename"]);
-
-                result_reply.evalue =
-                    cpp11::as_cpp<std::string>(error["evalue"]);
-
-                if (error.size() > 2) {
-                    result_reply.traceback =
-                        cpp11::as_cpp<std::vector<std::string>>(
-                            error.at(2)
-                        );
-                }
-
-            } else if (Rf_inherits(value, "execution_result")) {
-                cpp11::list output(value.data());
-
-                result_reply.has_result = true;
-
-                result_reply.data = nl::json::parse(
-                    cpp11::as_cpp<std::string>(output.at(0))
-                );
-
-                result_reply.metadata = nl::json::parse(
-                    cpp11::as_cpp<std::string>(output.at(1))
-                );
-            }
-
-            return result_reply;
-        });
-
-        if (result.error) {
             if (!config.silent) {
                 publish_execution_error(
-                    result.ename,
-                    result.evalue,
-                    result.traceback
+                    error.name,
+                    error.message,
+                    error.traceback
                 );
             }
 
             reply(xeus::create_error_reply(
-                result.ename,
-                result.evalue,
-                std::move(result.traceback)
+                error.name,
+                error.message,
+                error.traceback
             ));
 
-        } else {
-            if (result.has_result && !config.silent) {
-                publish_execution_result(
-                    execution_count,
-                    result.data,
-                    result.metadata
-                );
-            }
-
-            reply(xeus::create_successful_reply());
+            return;
         }
+
+        if (outcome.result && !config.silent)
+        {
+            publish_execution_result(
+                execution_count,
+                nl::json::parse(outcome.result->data),
+                nl::json::parse(outcome.result->metadata)
+            );
+        }
+
+        reply(xeus::create_successful_reply());
     };
 
     try {
