@@ -185,6 +185,7 @@ set(XEUS_R_HEADERS
 
 set(XEUS_R_SRC
     src/xinterpreter.cpp
+    src/xr_console.cpp
     src/routines.cpp
     src/xsession.cpp
     src/xr_repl.cpp
@@ -201,12 +202,16 @@ if(NOT EMSCRIPTEN)
     )
 endif()
 
-if(UNIX AND NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xr_mainloop.cpp)
 endif()
 
 if(EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)
+endif()
+
+if(WIN32)
+    list(APPEND XEUS_R_SRC src/xr_windows.cpp)
 endif()
 
 set(XEUS_R_MAIN_SRC

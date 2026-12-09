@@ -148,3 +148,10 @@ jobs:
 
       - name: Kernel tests
         run: micromamba run -n xeus-r pytest -svx --tb=long test/test_xr_kernel.py
+
+      # The transitional legacy execution path, selectable with
+      # XEUS_R_NATIVE_REPL=0.
+      - name: Kernel tests (legacy execution)
+        env:
+          XEUS_R_NATIVE_REPL: "0"
+        run: micromamba run -n xeus-r pytest -svx --tb=long test/test_xr_kernel.py

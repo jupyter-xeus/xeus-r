@@ -8,14 +8,9 @@
 #include <iostream>
 #include <optional>
 
-#ifndef R_INTERFACE_PTRS
-#define R_INTERFACE_PTRS
-#endif
-
 #include <cpp11.hpp>
 
 #include "xr_internals.hpp"
-#include <Rinterface.h>
 
 #include "xeus-r/xsession.hpp"
 
@@ -26,6 +21,8 @@
 #include "xr_cell.hpp"
 #include "xr_conditions.hpp"
 #include "xr_native_renderer.hpp"
+#include "xr_console.hpp"
+#include "xr_windows.hpp"
 
 namespace
 {
@@ -37,7 +34,7 @@ namespace
         std::thread& kernel_thread;
         std::exception_ptr& kernel_error;
 
-        decltype(ptr_R_ReadConsole) nested_read_console;
+        r::console::read_function nested_read_console;
 
         std::optional<r::execution_request> pending;
         SEXP pending_render = nullptr;
@@ -60,7 +57,7 @@ namespace
             xeus_r::session& session,
             std::thread& kernel_thread,
             std::exception_ptr& kernel_error,
-            decltype(ptr_R_ReadConsole) nested_read_console
+            r::console::read_function nested_read_console
         )
             : session(session)
             , kernel_thread(kernel_thread)
@@ -433,6 +430,10 @@ namespace
                 return;
             }
 
+#ifdef _WIN32
+            xeus_r::windows::stop_interrupt_watcher();
+#endif
+
             if (driver_initialized)
             {
                 driver.shutdown();
@@ -587,11 +588,12 @@ void xeus_r::r::run_native_mainloop(
         session,
         kernel_thread,
         kernel_error,
-        ptr_R_ReadConsole
+        nullptr
     };
 
     native_console = &state;
-    ptr_R_ReadConsole = native_read_console;
+    state.nested_read_console =
+        r::console::set_reader(native_read_console);
 
     native_active.store(true);
 

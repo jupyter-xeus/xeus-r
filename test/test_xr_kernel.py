@@ -7,14 +7,17 @@
 #############################################################################
 
 import os
-import sys
 import shutil
+import signal
+import subprocess
+import sys
 import tempfile
 import unittest
 import jupyter_kernel_test
 from jupyter_kernel_test.msgspec_v5 import validate_message
 from queue import Empty
-from jupyter_client.manager import start_new_kernel
+from jupyter_client.manager import KernelManager, start_new_kernel
+from string import Template
 from time import monotonic
 
 
@@ -22,12 +25,9 @@ def native_repl_expected():
     """Whether the kernel under test runs the native R REPL.
 
     Mirrors src/main.cpp: the native R REPL is the default where its
-    mainloop is available (not yet on Windows), and XEUS_R_NATIVE_REPL=0
-    selects the legacy execution path.
+    mainloop is available (every platform the kernel tests run on), and
+    XEUS_R_NATIVE_REPL=0 selects the legacy execution path.
     """
-    if sys.platform == "win32":
-        return False
-
     return os.environ.get("XEUS_R_NATIVE_REPL") != "0"
 
 class BarrierFlushMixin:
@@ -3458,6 +3458,86 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             self.execute_comm_helper(code="options(error = NULL)")
 
         self.assert_show_error_messages("TRUE")
+
+
+@unittest.skipUnless(sys.platform == "win32", "Requires a Windows console")
+class WindowsConsoleTests(unittest.TestCase):
+    def test_ctrl_break_without_jupyter_interrupt_event(self):
+        console_test = "XEUSR_TEST_CTRL_BREAK_CONSOLE"
+        if console_test not in os.environ:
+            # CI may run without a console. Give the test and its kernel
+            # a private one so GenerateConsoleCtrlEvent can reach the kernel.
+            result = subprocess.run(
+                [sys.executable, __file__,
+                 "WindowsConsoleTests.test_ctrl_break_without_jupyter_interrupt_event"],
+                creationflags=subprocess.CREATE_NEW_CONSOLE,
+                env={**os.environ, console_test: "1"},
+                capture_output=True,
+                text=True,
+                timeout=150,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return
+
+        with tempfile.TemporaryDirectory() as connection_dir:
+            km = KernelManager(
+                kernel_name="xr",
+                connection_file=os.path.join(connection_dir, "kernel.json"),
+            )
+            km.write_connection_file()
+            env = os.environ.copy()
+            env.update({
+                key: Template(value).safe_substitute(env)
+                for key, value in km.kernel_spec.env.items()
+            })
+            env.pop("JPY_INTERRUPT_EVENT", None)
+            env.pop("IPY_INTERRUPT_EVENT", None)
+            env.pop(console_test)
+
+            with subprocess.Popen(
+                km.format_kernel_cmd(),
+                env=env,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+            ) as process:
+                kc = km.client()
+                try:
+                    kc.start_channels()
+                    kc.wait_for_ready(timeout=60)
+                    stdout = ""
+                    sent_break = False
+
+                    def output_hook(msg):
+                        nonlocal stdout, sent_break
+                        if msg["msg_type"] != "stream":
+                            return
+                        stdout += msg["content"]["text"]
+                        if not sent_break and "CTRL_BREAK_READY" in stdout:
+                            os.kill(process.pid, signal.CTRL_BREAK_EVENT)
+                            sent_break = True
+
+                    reply = kc.execute_interactive(
+                        """
+                        caught <- tryCatch({
+                            hera:::hera_dot_call(
+                                "xeusr_publish_stream", "stdout", "CTRL_BREAK_READY"
+                            )
+                            Sys.sleep(10)
+                            FALSE
+                        }, interrupt = function(cnd) TRUE)
+                        stopifnot(caught)
+                        """,
+                        timeout=30,
+                        output_hook=output_hook,
+                    )
+                    self.assertTrue(sent_break, stdout)
+                    self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+                    kc.shutdown(restart=False)
+                    self.assertEqual(process.wait(timeout=30), 0)
+                finally:
+                    kc.stop_channels()
+                    if process.poll() is None:
+                        process.kill()
 
 
 class KernelShutdownTests(unittest.TestCase):
