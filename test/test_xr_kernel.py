@@ -108,6 +108,9 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         {"code": "6*7", "result": "[1] 42"},
         {"code": "is_xeusr()", "result": "[1] TRUE"},
     ]
+
+    supported_history_operations = ("tail",)
+    code_history_pattern = "6*7"
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
         {"code": "ggplot2::ggplot(iris, ggplot2::aes(Sepal.Length, Sepal.Width)) + ggplot2::geom_point()", "mime": "image/png"}, 
