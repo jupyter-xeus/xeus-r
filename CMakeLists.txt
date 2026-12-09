@@ -210,6 +210,10 @@ if(EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)
 endif()
 
+if(WIN32)
+    list(APPEND XEUS_R_SRC src/xr_windows.cpp)
+endif()
+
 set(XEUS_R_MAIN_SRC
     src/main.cpp
     src/xserver.cpp

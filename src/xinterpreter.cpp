@@ -54,6 +54,7 @@
 #include "xr_safe.hpp"
 #include "xr_mainloop.hpp"
 #include "xr_console.hpp"
+#include "xr_windows.hpp"
 
 namespace xeus_r {
 
@@ -317,7 +318,7 @@ void init_embedded_r(int argc, char* argv[])
     // Unlike Rf_initEmbeddedR(), this cannot disable loading the
     // Rconsole file: R_LoadRconsole is not exported by R.dll. Its
     // settings only affect the R GUI console.
-    GA_initapp(0, nullptr);
+    windows::init_graphapp();
     readconsolecfg();
 
     setup_Rmainloop();
