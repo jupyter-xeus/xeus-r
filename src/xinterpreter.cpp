@@ -95,6 +95,18 @@ struct execution_result
     nl::json metadata;
 };
 
+// The message of the exception being handled, for an error reply.
+std::string current_exception_message()
+{
+    try {
+        throw;
+    } catch (const std::exception& e) {
+        return e.what();
+    } catch (...) {
+        return "Unknown C++ exception";
+    }
+}
+
 void report_console_error(
     const char* callback,
     const char* message
@@ -448,10 +460,21 @@ void interpreter::execute_request_impl(
         std::exchange(m_silent_execution, config.silent)
     };
 
-    #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
-        if (r::native_mainloop_active())
-        {
-            try
+    // xeus publishes the idle status when the reply is sent, and only
+    // logs an exception that escapes this function: the request would
+    // then get no reply and the kernel would stay busy. Every request
+    // therefore gets exactly one reply, an error reply if anything
+    // fails before the reply is sent.
+    bool replied = false;
+
+    auto reply = [&](nl::json content) {
+        replied = true;
+        cb(std::move(content));
+    };
+
+    auto execute = [&]() {
+        #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+            if (r::native_mainloop_active())
             {
                 auto outcome = r::execute_native(
                     m_session,
@@ -472,8 +495,8 @@ void interpreter::execute_request_impl(
                         );
                     }
 
-                    cb(xeus::create_successful_reply());
-                } 
+                    reply(xeus::create_successful_reply());
+                }
                 else
                 {
                     const auto& error = outcome.error.value();
@@ -486,38 +509,18 @@ void interpreter::execute_request_impl(
                         );
                     }
 
-                    cb(xeus::create_error_reply(
+                    reply(xeus::create_error_reply(
                         error.name,
                         error.message,
                         error.traceback
                     ));
                 }
+
+                return;
             }
-            catch (const std::exception& e)
-            {
-                if (!config.silent) {
-                    publish_execution_error(
-                        "REvaluationError",
-                        e.what(),
-                        nl::json::array()
-                    );
-                }
+        #endif
 
-                cb(xeus::create_error_reply(
-                    "REvaluationError",
-                    e.what(),
-                    nl::json::array()
-                ));
-            }
-
-            return;
-        }
-    #endif
-
-    execution_result reply;
-
-    try {
-        reply = invoke_r([&]() {
+        execution_result result = invoke_r([&]() {
             execution_result result_reply;
 
             cpp11::strings code_(cpp11::as_sexp(code));
@@ -528,15 +531,15 @@ void interpreter::execute_request_impl(
                 cpp11::as_sexp(config.silent)
             );
 
-            cpp11::sexp result = r::invoke_hera_fn(
+            cpp11::sexp value = r::invoke_hera_fn(
                 "execute",
                 code_,
                 execution_counter_,
                 silent_
             );
 
-            if (Rf_inherits(result, "error_reply")) {
-                cpp11::list error(result.data());
+            if (Rf_inherits(value, "error_reply")) {
+                cpp11::list error(value.data());
 
                 result_reply.error = true;
 
@@ -554,8 +557,8 @@ void interpreter::execute_request_impl(
                         );
                 }
 
-            } else if (Rf_inherits(result, "execution_result")) {
-                cpp11::list output(result.data());
+            } else if (Rf_inherits(value, "execution_result")) {
+                cpp11::list output(value.data());
 
                 result_reply.has_result = true;
 
@@ -571,37 +574,60 @@ void interpreter::execute_request_impl(
             return result_reply;
         });
 
-    } catch (const r::evaluation_error& e) {
-        reply.error = true;
-        reply.ename = "REvaluationError";
-        reply.evalue = e.what();
-    }
+        if (result.error) {
+            if (!config.silent) {
+                publish_execution_error(
+                    result.ename,
+                    result.evalue,
+                    result.traceback
+                );
+            }
 
-    if (reply.error) {
+            reply(xeus::create_error_reply(
+                result.ename,
+                result.evalue,
+                std::move(result.traceback)
+            ));
+
+        } else {
+            if (result.has_result && !config.silent) {
+                publish_execution_result(
+                    execution_count,
+                    result.data,
+                    result.metadata
+                );
+            }
+
+            reply(xeus::create_successful_reply());
+        }
+    };
+
+    try {
+        execute();
+    } catch (...) {
+        if (replied) {
+            throw;
+        }
+
+        const std::string message = current_exception_message();
+
         if (!config.silent) {
-            publish_execution_error(
-                reply.ename,
-                reply.evalue,
-                reply.traceback
-            );
+            try {
+                publish_execution_error(
+                    "REvaluationError",
+                    message,
+                    nl::json::array()
+                );
+            } catch (...) {
+                // Still reply: the reply ends the request.
+            }
         }
 
-        cb(xeus::create_error_reply(
-            reply.ename,
-            reply.evalue,
-            std::move(reply.traceback)
+        reply(xeus::create_error_reply(
+            "REvaluationError",
+            message,
+            nl::json::array()
         ));
-
-    } else {
-        if (reply.has_result && !config.silent) {
-            publish_execution_result(
-                execution_count,
-                reply.data,
-                reply.metadata
-            );
-        }
-
-        cb(xeus::create_successful_reply());
     }
 }
 

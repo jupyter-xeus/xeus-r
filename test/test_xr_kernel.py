@@ -45,6 +45,10 @@ class BarrierFlushMixin:
     caused by earlier requests, however late it was sent. As before, each
     message read is validated against the message specification.
 
+    The same barrier checks that a request is complete: nothing more
+    for it arrives once its reply and idle status have been read
+    (assert_request_completed).
+
     Like the original, this reads neither the stdin nor the control
     channel. Unlike it, it waits for a request that is still running,
     and fails if the kernel does not become idle within flush_timeout.
@@ -52,9 +56,14 @@ class BarrierFlushMixin:
 
     flush_timeout = 30
 
-    def flush_channels(self):
+    def read_until_barrier(self):
+        """Read every shell and IOPub message up to a barrier request.
+
+        Returns the messages read that do not belong to the barrier.
+        """
         deadline = monotonic() + self.flush_timeout
         msg_id = self.kc.kernel_info()
+        messages = []
 
         def read(get_msg, waiting_for):
             timeout = deadline - monotonic()
@@ -81,18 +90,52 @@ class BarrierFlushMixin:
             if reply["parent_header"].get("msg_id") == msg_id:
                 break
 
+            messages.append(reply)
+
         while True:
             msg = read(self.kc.get_iopub_msg, "idle status")
 
-            if (
-                msg["parent_header"].get("msg_id") == msg_id
-                and msg["msg_type"] == "status"
+            if msg["parent_header"].get("msg_id") != msg_id:
+                messages.append(msg)
+            elif (
+                msg["msg_type"] == "status"
                 and msg["content"]["execution_state"] == "idle"
             ):
                 break
 
+        return messages
+
+    def flush_channels(self):
+        self.read_until_barrier()
+
+    def assert_request_completed(self, msg_id):
+        """Check that nothing arrives for a request after it completed.
+
+        Call once the request's reply and idle status have been read.
+        A second reply, a second status or a late output message for
+        the request would be read before the barrier completes.
+        """
+        late = [
+            (msg["msg_type"], msg["content"])
+            for msg in self.read_until_barrier()
+            if msg["parent_header"].get("msg_id") == msg_id
+        ]
+
+        self.assertEqual(
+            late,
+            [],
+            f"Messages for request {msg_id} after its reply and idle status",
+        )
+
 
 class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
+
+    def execute_helper(self, code, *args, **kwargs):
+        reply, output_msgs = super().execute_helper(code, *args, **kwargs)
+
+        self.assert_request_completed(reply["parent_header"]["msg_id"])
+
+        return reply, output_msgs
 
     kernel_name = "xr"
     language_name = "R"
@@ -236,6 +279,68 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
             for key in ("ename", "evalue", "traceback"):
                 self.assertEqual(errors[0][key], content[key])
+
+    def test_protocol_reply_after_internal_failure(self):
+        # A failure outside R evaluation, here hera's render_value()
+        # returning invalid JSON, must still end the request with
+        # exactly one error reply and its idle status, in both REPLs,
+        # and leave the kernel usable.
+        self.execute_comm_helper(code="""
+            local({
+                ns <- asNamespace("hera")
+                original <- get("render_value", envir = ns)
+                assign("xeusr_render_value", original, envir = globalenv())
+                unlockBinding("render_value", ns)
+                assign(
+                    "render_value",
+                    function(obj) {
+                        structure(
+                            list(data = "{", metadata = "{}"),
+                            class = "execution_result"
+                        )
+                    },
+                    envir = ns
+                )
+                lockBinding("render_value", ns)
+            })
+            invisible(NULL)
+        """)
+
+        try:
+            reply, messages = self.execute_request_helper("42L")
+        finally:
+            self.execute_comm_helper(code="""
+                local({
+                    ns <- asNamespace("hera")
+                    unlockBinding("render_value", ns)
+                    assign("render_value", xeusr_render_value, envir = ns)
+                    lockBinding("render_value", ns)
+                })
+                rm(xeusr_render_value)
+                invisible(NULL)
+            """)
+
+        self.assert_execution_lifecycle(reply, messages)
+
+        content = reply["content"]
+
+        self.assertEqual(content["status"], "error", content)
+        self.assertEqual(content["ename"], "REvaluationError")
+        self.assertTrue(content["evalue"])
+
+        errors = self.message_contents(messages, "error")
+
+        self.assertEqual(len(errors), 1, errors)
+
+        for key in ("ename", "evalue", "traceback"):
+            self.assertEqual(errors[0][key], content[key])
+
+        self.assertEqual(
+            self.message_contents(messages, "execute_result"),
+            [],
+        )
+
+        self.assert_text_result("6L * 7L", "42")
 
     def test_protocol_execute_success(self):
         reply, messages = self.execute_request_helper(
@@ -647,8 +752,18 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             raise
 
         self.assertEqual(reply["msg_type"], "execute_reply")
+        self.assert_single_busy_idle(messages)
+        self.assert_request_completed(msg_id)
 
         return reply, messages
+
+    def assert_single_busy_idle(self, messages):
+        states = [
+            content["execution_state"]
+            for content in self.message_contents(messages, "status")
+        ]
+
+        self.assertEqual(states, ["busy", "idle"])
 
     def execute_comm_helper(self, code):
         self.flush_channels()
@@ -692,6 +807,9 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             reply["content"],
         )
 
+        self.assert_single_busy_idle(messages)
+        self.assert_request_completed(msg_id)
+
         return reply, messages
 
     def execute_interrupt_helper(
@@ -705,6 +823,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         msg_id = self.kc.execute(code)
         messages = []
         stdout = ""
+        states = []
         interrupted = False
         deadline = monotonic() + timeout
 
@@ -728,6 +847,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             content = msg["content"]
 
             if msg_type == "status":
+                states.append(content["execution_state"])
+
                 if content["execution_state"] == "idle":
                     break
 
@@ -767,6 +888,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         )
 
         self.assertEqual(reply["msg_type"], "execute_reply")
+        self.assertEqual(states, ["busy", "idle"])
+        self.assert_request_completed(msg_id)
 
         return reply, messages
 

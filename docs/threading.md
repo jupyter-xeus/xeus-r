@@ -58,6 +58,17 @@ Registered native R routines use these exception trampolines.
 
 These boundaries do not provide general RAII guarantees for C++ objects whose lifetimes are interrupted by R non-local jumps.
 
+## Execute request boundaries
+
+xeus publishes the `busy` status of a request when it starts handling it, and its `idle` status when the interpreter sends the reply. A request therefore ends with its reply.
+
+Every execute request gets exactly one `execute_reply`, and so exactly one `busy`/`idle` pair, in both execution paths:
+
+- Unless the request is silent, xeus publishes `execute_input` first. Output produced by R while the request runs, such as streams and display data, follows, then the execution result or the error of the request, then the reply.
+- `execute_request_impl()` sends the reply after publishing the result or error. If anything throws before the reply is sent, for example an R evaluation aborted outside a handled condition, invalid JSON in a rendered MIME bundle, or another internal error, it publishes an `REvaluationError`, unless the request is silent, and sends it as the error reply.
+- An exception must not escape `execute_request_impl()`: xeus only logs it, so the request would get no reply and the kernel would stay busy.
+- Interrupted requests, and errors raised while rendering a result or in an error handler, end with an error reply in the same way.
+
 ## Comm lifecycle
 
 R comm objects may be garbage-collected on the R thread, whereas their underlying xeus resources belong to the kernel thread.
@@ -140,6 +151,7 @@ The threading architecture is covered at three levels:
 
 - C++ session tests exercise dispatch, synchronization, reverse dispatch, thread ownership, deferred tasks and exception propagation.
 - Embedded R tests exercise R evaluation, exception boundaries, protection-stack restoration and exit finalization.
+- Python integration tests check that every execute request gets exactly one reply and one `busy`/`idle` pair, and that nothing for it arrives after its reply (`assert_request_completed()`).
 - Python integration tests exercise the Jupyter protocol and comm lifecycle, including garbage collection, repeated comm creation and destruction, frontend- and R-initiated closure, callback replacement, target unregistration and re-registration, native exception recovery and shutdown with live comms.
 
 ## Scope and limitations
