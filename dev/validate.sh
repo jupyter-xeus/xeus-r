@@ -15,7 +15,7 @@ Build modes:
 Targets:
   --hera          Validate Hera R package only
   --native        Validate native build only (kernel tests run with
-                  both the legacy and the native R REPL)
+                  the native R REPL and the transitional legacy path)
   --wasm          Validate WebAssembly build only
   --all           Validate all targets (default)
 

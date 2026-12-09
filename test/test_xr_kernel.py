@@ -7,6 +7,7 @@
 #############################################################################
 
 import os
+import sys
 import shutil
 import tempfile
 import unittest
@@ -15,6 +16,19 @@ from jupyter_kernel_test.msgspec_v5 import validate_message
 from queue import Empty
 from jupyter_client.manager import start_new_kernel
 from time import monotonic
+
+
+def native_repl_expected():
+    """Whether the kernel under test runs the native R REPL.
+
+    Mirrors src/main.cpp: the native R REPL is the default where its
+    mainloop is available (not yet on Windows), and XEUS_R_NATIVE_REPL=0
+    selects the legacy execution path.
+    """
+    if sys.platform == "win32":
+        return False
+
+    return os.environ.get("XEUS_R_NATIVE_REPL") != "0"
 
 class BarrierFlushMixin:
     """Flush channels with a request barrier instead of a quiet period.
@@ -203,7 +217,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = reply["content"]
 
-        if os.environ.get("XEUS_R_NATIVE_REPL") == "1":
+        if native_repl_expected():
             self.assert_error_reply(
                 reply, messages, "simpleError", "XEUSR_RENDER_FAILED"
             )
@@ -1362,7 +1376,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def require_native_repl(self):
-        if os.environ.get("XEUS_R_NATIVE_REPL") != "1":
+        if not native_repl_expected():
             self.skipTest("Requires native R REPL")
 
     def assert_native_error(self, code, ename, evalue):

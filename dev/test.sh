@@ -3,17 +3,21 @@
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 # Kernel execution modes:
-#   --legacy-repl  R-level evaluation (default)
-#   --native-repl  native R REPL (XEUS_R_NATIVE_REPL=1)
-#   --all-repls    both, legacy first
+#   --native-repl  native R REPL (default on Linux and macOS)
+#   --legacy-repl  transitional legacy execution (XEUS_R_NATIVE_REPL=0,
+#                  and the default where the native R REPL is unavailable)
+#   --all-repls    both, native first
 # Remaining arguments are passed to pytest.
-repls=(legacy)
+case "$(uname -s)" in
+    Linux|Darwin) repls=(native) ;;
+    *)            repls=(legacy) ;;
+esac
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --legacy-repl) repls=(legacy) ;;
         --native-repl) repls=(native) ;;
-        --all-repls)   repls=(legacy native) ;;
+        --all-repls)   repls=(native legacy) ;;
         *) break ;;
     esac
     shift
@@ -47,19 +51,20 @@ step "Running C++ tests" "C++ tests passed" \
 grep -E 'tests passed' "$log"
 
 legacy_kernel_tests() (
-    unset XEUS_R_NATIVE_REPL
+    export XEUS_R_NATIVE_REPL=0
     kernel_tests "$@"
 )
 
 native_kernel_tests() (
-    export XEUS_R_NATIVE_REPL=1
+    unset XEUS_R_NATIVE_REPL
     kernel_tests "$@"
 )
 
 for repl in "${repls[@]}"; do
     case "$repl" in
         legacy)
-            step_stream "Running kernel tests" "Kernel tests passed" \
+            step_stream "Running legacy kernel tests" \
+                "Legacy kernel tests passed" \
                 legacy_kernel_tests "$@"
             ;;
         native)
@@ -73,8 +78,7 @@ for repl in "${repls[@]}"; do
                     ;;
             esac
 
-            step_stream "Running native REPL kernel tests" \
-                "Native REPL kernel tests passed" \
+            step_stream "Running kernel tests" "Kernel tests passed" \
                 native_kernel_tests "$@"
             ;;
     esac
