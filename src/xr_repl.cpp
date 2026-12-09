@@ -8,6 +8,11 @@
 namespace xeus_r::r
 {
 
+std::string cell_filename(int execution_count)
+{
+    return "cell-" + std::to_string(execution_count) + ".R";
+}
+
 bool repl::has_cell() const noexcept
 {
     return m_expressions.has_value();
@@ -69,8 +74,7 @@ ParseStatus repl::parse(
         );
     }
 
-    const auto filename =
-        "cell-" + std::to_string(execution_count) + ".R";
+    const auto filename = cell_filename(execution_count);
 
     ParseStatus status = PARSE_NULL;
 

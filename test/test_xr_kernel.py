@@ -3286,6 +3286,34 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_show_error_messages("TRUE")
 
+    def test_native_parse_error(self):
+        self.require_native_repl()
+
+        # R's own parse message, with the cell's file, line and column.
+        cases = [
+            ("1 +* 2", r"cell-\d+\.R:1:4: unexpected '\*'\n1: 1 \+\*\n"),
+            ("x <- 1\ny <- )", r"cell-\d+\.R:2:6: unexpected '\)'\n1: x <- 1\n2: y <- \)\n"),
+            ("f <- function(", r"cell-\d+\.R:2:0: unexpected end of input\n"),
+        ]
+
+        for code, evalue in cases:
+            with self.subTest(code=code):
+                self.flush_channels()
+
+                reply, messages = self.execute_helper(code=code)
+
+                content = reply["content"]
+
+                self.assertEqual(content["status"], "error")
+                self.assertEqual(content["ename"], "simpleError")
+                self.assertRegex(content["evalue"], evalue)
+                self.assertEqual(
+                    [m["msg_type"] for m in messages],
+                    ["error"],
+                    messages,
+                )
+                self.assertEqual(messages[0]["content"]["evalue"], content["evalue"])
+
     def test_native_error_presentation_preserves_r_state(self):
         self.require_native_repl()
 

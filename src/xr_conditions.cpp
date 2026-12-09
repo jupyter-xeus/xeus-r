@@ -2,6 +2,7 @@
 #include "xr_conditions.hpp"
 #include "rtools.hpp"
 #include "xr_safe.hpp"
+#include "xr_repl.hpp"
 
 namespace xeus_r::r
 {
@@ -47,6 +48,42 @@ namespace xeus_r::r
         safe_execute([]() {
             invoke_hera_fn("conditions_reset");
         });
+    }
+
+    std::optional<execution_error> conditions_parse_diagnostics(
+        const std::string& code,
+        int execution_count
+    )
+    {
+        auto diagnostics = safe_execute([&]() {
+            return invoke_hera_fn(
+                "conditions_parse_diagnostics",
+                cpp11::as_sexp(code),
+                cpp11::as_sexp(cell_filename(execution_count))
+            );
+        });
+
+        if (diagnostics.data() == R_NilValue)
+        {
+            return std::nullopt;
+        }
+
+        auto fields = safe_execute([&]() {
+            return cpp11::as_cpp<std::vector<std::string>>(
+                diagnostics.data()
+            );
+        });
+
+        if (fields.size() != 2)
+        {
+            return std::nullopt;
+        }
+
+        return execution_error{
+            std::move(fields[0]),
+            std::move(fields[1]),
+            {}
+        };
     }
 
     std::optional<execution_error> conditions_diagnostics(
