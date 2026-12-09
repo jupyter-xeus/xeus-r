@@ -177,6 +177,25 @@ namespace
             pending.reset();
         }
 
+        void restore_error_presentation() noexcept
+        {
+            if (!conditions_initialized)
+            {
+                return;
+            }
+
+            try
+            {
+                r::conditions_presentation_end();
+            }
+            catch (...)
+            {
+                std::cerr
+                    << "Native REPL: unable to restore R error presentation"
+                    << std::endl;
+            }
+        }
+
         void start_cell()
         {
             if (!driver_initialized)
@@ -478,6 +497,11 @@ namespace
         {
             return 0;
         }
+
+        // Whatever path led back to a console prompt (top-level
+        // jump after an error, interrupt, browser or recover()),
+        // restore R's error presentation before any further input.
+        state.restore_error_presentation();
 
         state.driver.capture_outer_context();
 

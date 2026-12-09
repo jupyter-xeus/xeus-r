@@ -30,6 +30,7 @@ dependencies:
   - r-ggplot2
   - r-htmltools
   - r-testthat
+  - r-withr
   # Development dependencies
   - r-roxygen2
   - air =0.13.0

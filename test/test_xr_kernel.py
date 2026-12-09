@@ -2467,7 +2467,11 @@ class KernelTests(jupyter_kernel_test.KernelTests):
                 and msg["content"]["name"] == "stderr"
             )
 
-            self.assertIn("Original error", stderr)
+            # The original error is presented by the Jupyter error
+            # reply, not by R's console rendering. The secondary error
+            # is reported by R's recursive error handling ("Error during
+            # wrapup"), which is not subject to show.error.messages.
+            self.assertNotIn("Original error", stderr)
             self.assertIn("Secondary error", stderr)
             # Exploratory: establish condition provenance.
             print("\nRecursive error reply:", content)
@@ -2794,6 +2798,401 @@ class KernelTests(jupyter_kernel_test.KernelTests):
             self.execute_comm_helper(code="""
                 rm(xeusr_deep_error)
             """)
+
+    # Uncaught error presentation (native REPL).
+    #
+    # Jupyter protocol requirements: an error execute_reply and exactly
+    # one IOPub error message per failed request. R semantics that must
+    # be preserved: geterrmessage(), options(error), deferred warnings,
+    # .Traceback, restarts and the user's show.error.messages setting.
+
+    def execute_stdin_helper(self, code, answers, timeout=30):
+        self.flush_channels()
+
+        msg_id = self.kc.execute(code, allow_stdin=True)
+        answers = list(answers)
+        prompts = []
+        messages = []
+        deadline = monotonic() + timeout
+
+        while True:
+            if monotonic() > deadline:
+                raise TimeoutError(f"Timeout waiting for request {msg_id}")
+
+            try:
+                request = self.kc.get_stdin_msg(timeout=0.1)
+            except Empty:
+                pass
+            else:
+                prompts.append(request["content"]["prompt"])
+                self.assertTrue(
+                    answers,
+                    f"Unexpected input request: {prompts}",
+                )
+                self.kc.input(answers.pop(0))
+
+            try:
+                msg = self.kc.get_iopub_msg(timeout=0.1)
+            except Empty:
+                continue
+
+            if msg["parent_header"].get("msg_id") != msg_id:
+                continue
+
+            msg_type = msg["msg_type"]
+
+            if msg_type == "status":
+                if msg["content"]["execution_state"] == "idle":
+                    break
+
+                continue
+
+            if msg_type != "execute_input":
+                messages.append(msg)
+
+        reply = self.kc.get_shell_msg(timeout=timeout)
+
+        self.assertEqual(reply["parent_header"].get("msg_id"), msg_id)
+        self.assertEqual(answers, [], f"Unused answers after {prompts}")
+
+        return reply, messages, prompts
+
+    @staticmethod
+    def stream_text(messages, name):
+        return "".join(
+            msg["content"]["text"]
+            for msg in messages
+            if msg["msg_type"] == "stream"
+            and msg["content"]["name"] == name
+        )
+
+    def assert_show_error_messages(self, expected):
+        self.assert_text_result(
+            'getOption("show.error.messages")',
+            f"[1] {expected}",
+        )
+
+    def test_native_error_presentation_single_error(self):
+        self.require_native_repl()
+
+        cases = [
+            ('stop("ouch")', "simpleError", "ouch"),
+            (
+                'sqrt("a")',
+                "simpleError",
+                "non-numeric argument to mathematical function",
+            ),
+            (
+                'local({ old <- options(warn = 2); on.exit(options(old)); warning("ww") })',
+                "simpleError",
+                "(converted from warning) ww",
+            ),
+        ]
+
+        for code, ename, evalue in cases:
+            with self.subTest(code=code):
+                self.flush_channels()
+
+                reply, messages = self.execute_helper(code=code)
+
+                self.assert_error_reply(reply, messages, ename, evalue)
+
+                self.assertEqual(
+                    [m["msg_type"] for m in messages],
+                    ["error"],
+                    messages,
+                )
+
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_preserves_r_state(self):
+        self.require_native_repl()
+
+        self.assert_native_error('stop("ouch")', "simpleError", "ouch")
+
+        self.assert_text_result("geterrmessage()", '[1] "Error: ouch\\n"')
+        self.assert_text_result("length(.Traceback) > 0L", "[1] TRUE")
+        self.assert_show_error_messages("TRUE")
+
+        # try() relies on show.error.messages to print.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code='invisible(try(stop("in try")))')
+
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertIn(
+            "Error in try(stop(\"in try\")) : in try",
+            self.stream_text(messages, "stderr"),
+        )
+
+    def test_native_error_presentation_user_setting(self):
+        self.require_native_repl()
+
+        try:
+            self.execute_comm_helper(code="options(show.error.messages = FALSE)")
+
+            # The protocol still requires an error reply.
+            self.assert_native_error(
+                'stop("user disabled")',
+                "simpleError",
+                "user disabled",
+            )
+
+            self.assert_show_error_messages("FALSE")
+
+        finally:
+            self.execute_comm_helper(code="options(show.error.messages = TRUE)")
+
+    def test_native_error_presentation_deferred_warnings(self):
+        self.require_native_repl()
+
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            local({
+                f <- function() {
+                    warning("XEUSR_DEFERRED_WARNING")
+                    stop("after warning")
+                }
+                f()
+            })
+        """)
+
+        self.assert_error_reply(reply, messages, "simpleError", "after warning")
+
+        stderr = self.stream_text(messages, "stderr")
+
+        self.assertIn("XEUSR_DEFERRED_WARNING", stderr)
+        self.assertNotIn("after warning", stderr)
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_handled_errors(self):
+        self.require_native_repl()
+
+        # Errors handled before reaching the top level are unaffected.
+        for code, expected in [
+            (
+                'tryCatch(stop("caught"), error = function(e) "handled")',
+                '[1] "handled"',
+            ),
+            (
+                """
+                withRestarts(
+                    withCallingHandlers(
+                        stop("restarted"),
+                        error = function(e) invokeRestart("xeusr_restart")
+                    ),
+                    xeusr_restart = function() "recovered"
+                )
+                """,
+                '[1] "recovered"',
+            ),
+        ]:
+            with self.subTest(code=code):
+                self.flush_channels()
+
+                reply, messages = self.execute_helper(code=code)
+
+                self.assertEqual(reply["content"]["status"], "ok")
+                self.assertEqual(self.stream_text(messages, "stderr"), "")
+                self.assertIn(
+                    expected,
+                    [
+                        m["content"]["data"]["text/plain"]
+                        for m in messages
+                        if m["msg_type"] == "execute_result"
+                    ],
+                )
+
+        # R's default handler jumps to a browser restart rather than
+        # top level: the error does not terminate the cell, so R's
+        # console presentation is kept.
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            withRestarts(
+                stop("to browser restart"),
+                browser = function() cat("XEUSR_RESTARTED\\n")
+            )
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertIn(
+            "to browser restart",
+            self.stream_text(messages, "stderr"),
+        )
+        self.assertIn("XEUSR_RESTARTED", self.stream_text(messages, "stdout"))
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_option_error(self):
+        self.require_native_repl()
+
+        try:
+            self.execute_comm_helper(code="""
+                options(error = function() {
+                    cat("XEUSR_OPTION_ERROR", geterrmessage())
+                })
+            """)
+
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(code='stop("with handler")')
+
+            self.assert_error_reply(reply, messages, "simpleError", "with handler")
+
+            self.assertIn(
+                "XEUSR_OPTION_ERROR Error: with handler",
+                self.stream_text(messages, "stdout"),
+            )
+            self.assertNotIn("with handler", self.stream_text(messages, "stderr"))
+
+        finally:
+            self.execute_comm_helper(code="options(error = NULL)")
+
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_handler_order(self):
+        self.require_native_repl()
+
+        # Ensure hera's handlers are registered.
+        self.assert_text_result("1L", "[1] 1")
+
+        try:
+            self.execute_comm_helper(code="""
+                globalCallingHandlers(
+                    error = function(cnd) cat("XEUSR_USER_HANDLER\\n")
+                )
+            """)
+
+            # hera's error handler remains the last error handler.
+            self.assert_text_result(
+                """
+                local({
+                    h <- globalCallingHandlers()
+                    h <- h[names(h) == "error"]
+                    identical(h[[length(h)]], hera:::conditions_handle_error)
+                })
+                """,
+                "[1] TRUE",
+            )
+
+            self.flush_channels()
+
+            reply, messages = self.execute_helper(code='stop("ordered")')
+
+            self.assert_error_reply(reply, messages, "simpleError", "ordered")
+            self.assertIn("XEUSR_USER_HANDLER", self.stream_text(messages, "stdout"))
+            self.assertNotIn("ordered", self.stream_text(messages, "stderr"))
+
+        finally:
+            # Remove the user handler, the most recently registered.
+            self.execute_comm_helper(code="""
+                local({
+                    h <- globalCallingHandlers(NULL)
+                    do.call(globalCallingHandlers, h[-1L])
+                })
+            """)
+
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_interrupt(self):
+        self.require_native_repl()
+
+        try:
+            # Interrupt while R's default handler runs options(error),
+            # with console presentation suppressed.
+            self.execute_comm_helper(code="""
+                options(error = function() {
+                    cat("XEUSR_INTERRUPT_READY\\n")
+                    Sys.sleep(10)
+                })
+            """)
+
+            reply, _ = self.execute_interrupt_helper('stop("before interrupt")')
+
+            self.assertEqual(reply["content"]["status"], "error")
+
+        finally:
+            self.execute_comm_helper(code="options(error = NULL)")
+
+        self.assert_show_error_messages("TRUE")
+        self.assert_text_result("6L * 7L", "[1] 42")
+
+    def test_native_error_presentation_browser(self):
+        self.require_native_repl()
+
+        reply, messages, prompts = self.execute_stdin_helper(
+            """
+            local({
+                f <- function() {
+                    browser()
+                    42L
+                }
+                f()
+            })
+            """,
+            [
+                'stop("XEUSR_BROWSER_ERROR")',
+                'getOption("show.error.messages")',
+                "c",
+            ],
+        )
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        self.assertTrue(all(p.startswith("Browse[") for p in prompts), prompts)
+
+        # Errors at the browser prompt return to the browser: R's console
+        # presentation is the only one.
+        self.assertIn("XEUSR_BROWSER_ERROR", self.stream_text(messages, "stderr"))
+        self.assertEqual(
+            [m for m in messages if m["msg_type"] == "error"],
+            [],
+        )
+        self.assertIn("[1] TRUE", self.stream_text(messages, "stdout"))
+        self.assert_show_error_messages("TRUE")
+
+    def test_native_error_presentation_recover(self):
+        self.require_native_repl()
+
+        try:
+            self.execute_comm_helper(code="options(error = recover)")
+
+            # Leave the recover() menu immediately.
+            reply, messages, prompts = self.execute_stdin_helper(
+                'local({ g <- function() stop("XEUSR_RECOVER"); g() })',
+                ["0"],
+            )
+
+            self.assertEqual(prompts, ["Selection: "])
+            self.assert_error_reply(
+                reply, messages, "simpleError", "XEUSR_RECOVER"
+            )
+            self.assertNotIn("XEUSR_RECOVER", self.stream_text(messages, "stderr"))
+
+            # Browse a frame: presentation is restored at the nested
+            # prompt, so errors there are printed.
+            reply, messages, prompts = self.execute_stdin_helper(
+                'local({ g <- function() stop("XEUSR_RECOVER"); g() })',
+                [
+                    "1",
+                    'getOption("show.error.messages")',
+                    'stop("XEUSR_IN_FRAME")',
+                    "c",
+                    "0",
+                ],
+            )
+
+            self.assert_error_reply(
+                reply, messages, "simpleError", "XEUSR_RECOVER"
+            )
+            self.assertIn("[1] TRUE", self.stream_text(messages, "stdout"))
+            self.assertIn("XEUSR_IN_FRAME", self.stream_text(messages, "stderr"))
+
+        finally:
+            self.execute_comm_helper(code="options(error = NULL)")
+
+        self.assert_show_error_messages("TRUE")
+
 
 class KernelShutdownTests(unittest.TestCase):
 
