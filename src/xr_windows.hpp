@@ -20,16 +20,11 @@ namespace xeus_r::windows
     // On Windows, Jupyter does not interrupt a kernel with a signal:
     // it signals the Win32 event whose handle the kernel inherits in
     // the JPY_INTERRUPT_EVENT environment variable. A watcher thread
-    // waits on that event and calls on_interrupt, then wakes the
-    // thread that constructed the watcher, which must be R's thread,
-    // as Rterm's interrupt handler does.
+    // waits on that event and posts to a message-only window on R's
+    // thread. R dispatches the message before checking UserBreak.
     //
-    // on_interrupt runs on the watcher thread: it must not use the R
-    // API. Setting R's UserBreak flag, which R_ProcessEvents() checks
-    // on R's thread, is what Rterm does.
-    //
-    // Without JPY_INTERRUPT_EVENT, the watcher does nothing. The
-    // destructor stops and joins the watcher thread.
+    // Construction and destruction must run on R's thread.
+    // Without JPY_INTERRUPT_EVENT, the watcher does nothing.
     class interrupt_watcher
     {
     public:
@@ -45,11 +40,14 @@ namespace xeus_r::windows
         void watch() noexcept;
 
         callback m_on_interrupt;
-        unsigned long m_r_thread_id;
+        void* m_window = nullptr;
         void* m_interrupt_event = nullptr;
         void* m_stop_event = nullptr;
         std::thread m_thread;
     };
+
+    void start_interrupt_watcher(interrupt_watcher::callback on_interrupt);
+    void stop_interrupt_watcher() noexcept;
 }
 
 #endif

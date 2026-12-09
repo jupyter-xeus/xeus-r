@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <stdexcept>
 
 namespace xeus_r::windows
@@ -51,6 +52,36 @@ namespace xeus_r::windows
 
     namespace
     {
+        constexpr char interrupt_window_class[] = "xeus-r interrupt";
+        constexpr UINT interrupt_message = WM_APP;
+        std::unique_ptr<interrupt_watcher> watcher;
+
+        LRESULT CALLBACK interrupt_window_proc(
+            HWND window, UINT message, WPARAM wparam, LPARAM lparam
+        ) noexcept
+        {
+            if (message == WM_NCCREATE)
+            {
+                auto* creation = reinterpret_cast<const CREATESTRUCTA*>(lparam);
+                SetWindowLongPtrA(
+                    window, GWLP_USERDATA,
+                    reinterpret_cast<LONG_PTR>(creation->lpCreateParams)
+                );
+                return TRUE;
+            }
+
+            if (message == interrupt_message)
+            {
+                auto* on_interrupt = reinterpret_cast<interrupt_watcher::callback*>(
+                    GetWindowLongPtrA(window, GWLP_USERDATA)
+                );
+                (*on_interrupt)();
+                return 0;
+            }
+
+            return DefWindowProcA(window, message, wparam, lparam);
+        }
+
         // Parses the event handle Jupyter passes in
         // JPY_INTERRUPT_EVENT, as a decimal integer.
         HANDLE interrupt_event_from_environment() noexcept
@@ -79,7 +110,6 @@ namespace xeus_r::windows
 
     interrupt_watcher::interrupt_watcher(callback on_interrupt)
         : m_on_interrupt(on_interrupt)
-        , m_r_thread_id(GetCurrentThreadId())
         , m_interrupt_event(interrupt_event_from_environment())
     {
         if (m_interrupt_event == nullptr)
@@ -96,12 +126,39 @@ namespace xeus_r::windows
             );
         }
 
+        HINSTANCE instance = GetModuleHandleA(nullptr);
+        WNDCLASSA window_class{};
+        window_class.lpfnWndProc = interrupt_window_proc;
+        window_class.hInstance = instance;
+        window_class.lpszClassName = interrupt_window_class;
+
+        if (!RegisterClassA(&window_class))
+        {
+            CloseHandle(m_stop_event);
+            throw std::runtime_error("Could not register the interrupt window class");
+        }
+
+        m_window = CreateWindowExA(
+            0, interrupt_window_class, nullptr, 0,
+            0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, &m_on_interrupt
+        );
+
         try
         {
+            if (m_window == nullptr)
+            {
+                throw std::runtime_error("Could not create the interrupt window");
+            }
+
             m_thread = std::thread([this]() { watch(); });
         }
         catch (...)
         {
+            if (m_window != nullptr)
+            {
+                DestroyWindow(static_cast<HWND>(m_window));
+            }
+            UnregisterClassA(interrupt_window_class, instance);
             CloseHandle(m_stop_event);
             throw;
         }
@@ -113,6 +170,12 @@ namespace xeus_r::windows
         {
             SetEvent(m_stop_event);
             m_thread.join();
+        }
+
+        if (m_window != nullptr)
+        {
+            DestroyWindow(static_cast<HWND>(m_window));
+            UnregisterClassA(interrupt_window_class, GetModuleHandleA(nullptr));
         }
 
         if (m_stop_event != nullptr)
@@ -140,9 +203,18 @@ namespace xeus_r::windows
 
             // Jupyter creates an auto-reset event: the wait has
             // already reset it.
-            m_on_interrupt();
-            PostThreadMessageA(m_r_thread_id, WM_NULL, 0, 0);
+            PostMessageA(static_cast<HWND>(m_window), interrupt_message, 0, 0);
         }
+    }
+
+    void start_interrupt_watcher(interrupt_watcher::callback on_interrupt)
+    {
+        watcher = std::make_unique<interrupt_watcher>(on_interrupt);
+    }
+
+    void stop_interrupt_watcher() noexcept
+    {
+        watcher.reset();
     }
 }
 

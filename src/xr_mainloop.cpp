@@ -22,6 +22,7 @@
 #include "xr_conditions.hpp"
 #include "xr_native_renderer.hpp"
 #include "xr_console.hpp"
+#include "xr_windows.hpp"
 
 namespace
 {
@@ -428,6 +429,10 @@ namespace
             {
                 return;
             }
+
+#ifdef _WIN32
+            xeus_r::windows::stop_interrupt_watcher();
+#endif
 
             if (driver_initialized)
             {
