@@ -146,6 +146,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     completion_samples = [
         {"text": "rnorm(", "matches": {"n=", "mean=", "sd="}},
         {"text": "zzzz_xeusr_nonexistent_symbol_", "matches": set()},
+        {"text": "library(uti", "matches": {"utils"}},
+        {"text": "require(uti", "matches": {"utils"}},
     ]
     code_execute_result = [
         {"code": "6*7", "result": "[1] 42"},
