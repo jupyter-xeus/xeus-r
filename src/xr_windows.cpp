@@ -55,6 +55,36 @@ namespace xeus_r::windows
         constexpr char interrupt_window_class[] = "xeus-r interrupt";
         constexpr UINT interrupt_message = WM_APP;
         std::unique_ptr<interrupt_watcher> watcher;
+        SRWLOCK console_interrupt_lock = SRWLOCK_INIT;
+        HWND console_interrupt_window = nullptr;
+
+        BOOL WINAPI console_control_handler(DWORD event) noexcept
+        {
+            if (event != CTRL_BREAK_EVENT)
+            {
+                return FALSE;
+            }
+
+            AcquireSRWLockShared(&console_interrupt_lock);
+            const BOOL posted = console_interrupt_window != nullptr &&
+                PostMessageA(console_interrupt_window, interrupt_message, 0, 0);
+            ReleaseSRWLockShared(&console_interrupt_lock);
+            return posted;
+        }
+
+        void set_console_interrupt_window(HWND window) noexcept
+        {
+            AcquireSRWLockExclusive(&console_interrupt_lock);
+            console_interrupt_window = window;
+            ReleaseSRWLockExclusive(&console_interrupt_lock);
+        }
+
+        void remove_console_control_handler() noexcept
+        {
+            // Wait for any in-flight PostMessage before destroying the window.
+            set_console_interrupt_window(nullptr);
+            SetConsoleCtrlHandler(console_control_handler, FALSE);
+        }
 
         LRESULT CALLBACK interrupt_window_proc(
             HWND window, UINT message, WPARAM wparam, LPARAM lparam
@@ -112,18 +142,10 @@ namespace xeus_r::windows
         : m_on_interrupt(on_interrupt)
         , m_interrupt_event(interrupt_event_from_environment())
     {
-        if (m_interrupt_event == nullptr)
+        const bool has_console = GetConsoleCP() != 0;
+        if (m_interrupt_event == nullptr && !has_console)
         {
             return;
-        }
-
-        m_stop_event = CreateEventA(nullptr, TRUE, FALSE, nullptr);
-
-        if (m_stop_event == nullptr)
-        {
-            throw std::runtime_error(
-                "Could not create the interrupt watcher stop event"
-            );
         }
 
         HINSTANCE instance = GetModuleHandleA(nullptr);
@@ -134,7 +156,6 @@ namespace xeus_r::windows
 
         if (!RegisterClassA(&window_class))
         {
-            CloseHandle(m_stop_event);
             throw std::runtime_error("Could not register the interrupt window class");
         }
 
@@ -150,22 +171,56 @@ namespace xeus_r::windows
                 throw std::runtime_error("Could not create the interrupt window");
             }
 
-            m_thread = std::thread([this]() { watch(); });
+            if (has_console)
+            {
+                set_console_interrupt_window(static_cast<HWND>(m_window));
+                if (!SetConsoleCtrlHandler(console_control_handler, TRUE))
+                {
+                    set_console_interrupt_window(nullptr);
+                    throw std::runtime_error("Could not install the Ctrl+Break handler");
+                }
+                m_console_handler_installed = true;
+            }
+
+            if (m_interrupt_event != nullptr)
+            {
+                m_stop_event = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+                if (m_stop_event == nullptr)
+                {
+                    throw std::runtime_error(
+                        "Could not create the interrupt watcher stop event"
+                    );
+                }
+
+                m_thread = std::thread([this]() { watch(); });
+            }
         }
         catch (...)
         {
+            if (m_console_handler_installed)
+            {
+                remove_console_control_handler();
+            }
             if (m_window != nullptr)
             {
                 DestroyWindow(static_cast<HWND>(m_window));
             }
             UnregisterClassA(interrupt_window_class, instance);
-            CloseHandle(m_stop_event);
+            if (m_stop_event != nullptr)
+            {
+                CloseHandle(m_stop_event);
+            }
             throw;
         }
     }
 
     interrupt_watcher::~interrupt_watcher()
     {
+        if (m_console_handler_installed)
+        {
+            remove_console_control_handler();
+        }
+
         if (m_thread.joinable())
         {
             SetEvent(m_stop_event);

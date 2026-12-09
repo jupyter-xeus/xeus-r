@@ -15,7 +15,7 @@ namespace xeus_r::windows
     // run time instead of linking against an import library for it.
     void init_graphapp();
 
-    // Forwards Jupyter interrupts to R.
+    // Forwards Jupyter interrupts and console Ctrl+Break to R.
     //
     // On Windows, Jupyter does not interrupt a kernel with a signal:
     // it signals the Win32 event whose handle the kernel inherits in
@@ -24,7 +24,7 @@ namespace xeus_r::windows
     // thread. R dispatches the message before checking UserBreak.
     //
     // Construction and destruction must run on R's thread.
-    // Without JPY_INTERRUPT_EVENT, the watcher does nothing.
+    // An attached console can send Ctrl+Break without JPY_INTERRUPT_EVENT.
     class interrupt_watcher
     {
     public:
@@ -43,6 +43,7 @@ namespace xeus_r::windows
         void* m_window = nullptr;
         void* m_interrupt_event = nullptr;
         void* m_stop_event = nullptr;
+        bool m_console_handler_installed = false;
         std::thread m_thread;
     };
 
