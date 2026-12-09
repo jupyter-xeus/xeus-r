@@ -280,6 +280,68 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             for key in ("ename", "evalue", "traceback"):
                 self.assertEqual(errors[0][key], content[key])
 
+    def test_protocol_reply_after_internal_failure(self):
+        # A failure outside R evaluation, here hera's render_value()
+        # returning invalid JSON, must still end the request with
+        # exactly one error reply and its idle status, in both REPLs,
+        # and leave the kernel usable.
+        self.execute_comm_helper(code="""
+            local({
+                ns <- asNamespace("hera")
+                original <- get("render_value", envir = ns)
+                assign("xeusr_render_value", original, envir = globalenv())
+                unlockBinding("render_value", ns)
+                assign(
+                    "render_value",
+                    function(obj) {
+                        structure(
+                            list(data = "{", metadata = "{}"),
+                            class = "execution_result"
+                        )
+                    },
+                    envir = ns
+                )
+                lockBinding("render_value", ns)
+            })
+            invisible(NULL)
+        """)
+
+        try:
+            reply, messages = self.execute_request_helper("42L")
+        finally:
+            self.execute_comm_helper(code="""
+                local({
+                    ns <- asNamespace("hera")
+                    unlockBinding("render_value", ns)
+                    assign("render_value", xeusr_render_value, envir = ns)
+                    lockBinding("render_value", ns)
+                })
+                rm(xeusr_render_value)
+                invisible(NULL)
+            """)
+
+        self.assert_execution_lifecycle(reply, messages)
+
+        content = reply["content"]
+
+        self.assertEqual(content["status"], "error", content)
+        self.assertEqual(content["ename"], "REvaluationError")
+        self.assertTrue(content["evalue"])
+
+        errors = self.message_contents(messages, "error")
+
+        self.assertEqual(len(errors), 1, errors)
+
+        for key in ("ename", "evalue", "traceback"):
+            self.assertEqual(errors[0][key], content[key])
+
+        self.assertEqual(
+            self.message_contents(messages, "execute_result"),
+            [],
+        )
+
+        self.assert_text_result("6L * 7L", "42")
+
     def test_protocol_execute_success(self):
         reply, messages = self.execute_request_helper(
             "6L * 7L"
