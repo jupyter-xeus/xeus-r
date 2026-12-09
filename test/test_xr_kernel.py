@@ -143,12 +143,10 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertEqual(messages[0]["msg_type"], "status")
         self.assertEqual(messages[-1]["msg_type"], "status")
 
-        parent_id = reply["parent_header"]["msg_id"]
-
         for msg in messages:
             self.assertEqual(
-                msg["parent_header"]["msg_id"],
-                parent_id,
+                msg["parent_header"],
+                reply["parent_header"],
             )
 
         self.assertIsInstance(reply["content"]["execution_count"], int)
@@ -555,13 +553,15 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_protocol_history(self):
         cases = [
-            ("42L # HISTORY_SUCCESS", False, True, "ok", 1),
-            ('stop("HISTORY_ERROR")', False, True, "error", 1),
-            ("42L # HISTORY_DISABLED", False, False, "ok", 0),
-            ("42L # HISTORY_SILENT", True, True, "ok", 0),
+            ("42L # HISTORY_SUCCESS", False, True, "ok"),
+            ('stop("HISTORY_ERROR")', False, True, "error"),
+            ("42L # HISTORY_DISABLED", False, False, "ok"),
+            ("42L # HISTORY_SILENT", True, True, "ok"),
         ]
+        expected_history = []
+        previous_count = None
 
-        for code, silent, store_history, status, expected in cases:
+        for code, silent, store_history, status in cases:
             with self.subTest(code=code):
                 reply, messages = self.execute_request_helper(
                     code,
@@ -571,26 +571,31 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
                 self.assert_execution_lifecycle(reply, messages)
                 self.assertEqual(reply["content"]["status"], status)
+                count = reply["content"]["execution_count"]
+                inputs = self.message_contents(messages, "execute_input")
 
-                history = self.history_request_helper(
-                    hist_access_type="tail",
-                    n=10,
-                    raw=True,
-                    output=False,
-                )
+                if silent:
+                    self.assertEqual(inputs, [])
+                    self.assertEqual(count, previous_count)
+                else:
+                    self.assertEqual(len(inputs), 1)
+                    self.assertEqual(inputs[0]["code"], code)
+                    self.assertEqual(inputs[0]["execution_count"], count)
+                    if store_history:
+                        if previous_count is not None:
+                            self.assertEqual(count, previous_count + 1)
+                        expected_history.append((count, code))
 
-                entries = [
-                    entry for entry in history
-                    if entry[2] == code
-                ]
+                previous_count = count
 
-                self.assertEqual(len(entries), expected, history)
-
-                for entry in entries:
-                    self.assertEqual(
-                        entry[1],
-                        reply["content"]["execution_count"],
-                    )
+        history = self.history_request_helper(
+            hist_access_type="tail", n=len(cases), raw=True, output=False
+        )
+        test_codes = {code for code, *_ in cases}
+        self.assertEqual(
+            [(count, code) for _, count, code in history if code in test_codes],
+            expected_history,
+        )
 
     def execute_request_helper(self, code, timeout=30, **kwargs):
         self.flush_channels()
