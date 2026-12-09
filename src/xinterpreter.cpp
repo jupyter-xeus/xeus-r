@@ -399,11 +399,12 @@ void interpreter::execute_request_impl(
 
                 result_reply.error = true;
 
-                result_reply.evalue =
-                    cpp11::as_cpp<std::string>(error.at(0));
-
+                // hera's error_reply: list(ename, evalue, traceback).
                 result_reply.ename =
-                    cpp11::as_cpp<std::string>(error.at(1));
+                    cpp11::as_cpp<std::string>(error["ename"]);
+
+                result_reply.evalue =
+                    cpp11::as_cpp<std::string>(error["evalue"]);
 
                 if (error.size() > 2) {
                     result_reply.traceback =
@@ -437,14 +438,14 @@ void interpreter::execute_request_impl(
 
     if (reply.error) {
         publish_execution_error(
-            reply.evalue,
             reply.ename,
+            reply.evalue,
             reply.traceback
         );
 
         cb(xeus::create_error_reply(
-            reply.evalue,
             reply.ename,
+            reply.evalue,
             std::move(reply.traceback)
         ));
 
@@ -552,8 +553,8 @@ nl::json interpreter::complete_request_impl(
 
     } catch (const r::evaluation_error& e) {
         return xeus::create_error_reply(
-            e.what(),
             "REvaluationError",
+            e.what(),
             {}
         );
     }
@@ -593,8 +594,8 @@ nl::json interpreter::inspect_request_impl(
 
     } catch (const r::evaluation_error& e) {
         return xeus::create_error_reply(
-            e.what(),
             "REvaluationError",
+            e.what(),
             {}
         );
     }

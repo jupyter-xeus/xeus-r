@@ -181,6 +181,47 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result("6L * 7L", "[1] 42")
 
+    def test_protocol_render_error_fields(self):
+        # An error raised while printing the result of a cell reaches the
+        # reply through a different path from errors in the cell itself
+        # (in legacy mode, an R evaluation error escaping hera's
+        # execute()). The reply and the error message must report the
+        # error name as ename and its description as evalue.
+        self.flush_channels()
+
+        try:
+            reply, messages = self.execute_helper(code="""
+                print.xeusr_render_failure <- function(x, ...) {
+                    stop("XEUSR_RENDER_FAILED")
+                }
+                structure(1, class = "xeusr_render_failure")
+            """)
+        finally:
+            self.execute_comm_helper(
+                "suppressWarnings(rm(print.xeusr_render_failure))"
+            )
+
+        content = reply["content"]
+
+        if os.environ.get("XEUS_R_NATIVE_REPL") == "1":
+            self.assert_error_reply(
+                reply, messages, "simpleError", "XEUSR_RENDER_FAILED"
+            )
+        else:
+            # The legacy path does not keep the original R message (a
+            # separate limitation): only the field order is checked.
+            self.assertEqual(content["status"], "error", content)
+            self.assertEqual(content["ename"], "REvaluationError")
+            self.assertTrue(content["evalue"])
+            self.assertNotEqual(content["evalue"], content["ename"])
+
+            errors = [m["content"] for m in messages if m["msg_type"] == "error"]
+
+            self.assertEqual(len(errors), 1, errors)
+
+            for key in ("ename", "evalue", "traceback"):
+                self.assertEqual(errors[0][key], content[key])
+
     def test_protocol_execute_success(self):
         reply, messages = self.execute_request_helper(
             "6L * 7L"
