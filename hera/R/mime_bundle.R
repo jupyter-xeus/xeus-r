@@ -255,7 +255,8 @@ capture_pager <- function(files, header, title, delete.file) {
       cat(header[[i]], "\n", sep = "")
     }
 
-    writeLines(readLines(files[[i]], warn = FALSE))
+    # Text help pages carry nroff overstrike, which a pager interprets.
+    writeLines(gsub(".\b", "", readLines(files[[i]], warn = FALSE)))
   }
 
   if (isTRUE(delete.file)) {

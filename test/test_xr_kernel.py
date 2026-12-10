@@ -372,6 +372,23 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # be 9000 messages.
         self.assertLess(len(streams), 1000)
 
+    # file.show() writes the files to the cell's output (#251).
+    def test_file_show(self):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code="""
+            f <- tempfile()
+            writeLines(c("hello", "world"), f)
+            file.show(f, header = "A header", delete.file = TRUE)
+            cat("exists:", file.exists(f), "\\n")
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertEqual(
+            self.stream_text(messages, "stdout"),
+            "A header\nhello\nworld\nexists: FALSE \n",
+        )
+
     def test_stream_output_interrupted_loop(self):
         # #133: an endless loop printing as fast as it can, interrupted.
 
