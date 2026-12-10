@@ -9,6 +9,7 @@
 import base64
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -3755,6 +3756,71 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             'getOption("show.error.messages")',
             f"[1] {expected}",
         )
+
+    def test_cli_stream_output(self):
+        cases = [
+            (
+                'cli::cli_text("A {.emph styled} line.")',
+                "stdout",
+                ("A styled line.",),
+            ),
+            (
+                'cli::cli_inform(c("A notice.", "i" = "Some detail."))',
+                "stdout",
+                ("A notice.", "Some detail."),
+            ),
+            (
+                'cli::cli_warn(c("A warning.", "!" = "Some detail."))',
+                "stderr",
+                ("A warning.", "Some detail."),
+            ),
+        ]
+
+        for code, stream, expected in cases:
+            with self.subTest(code=code):
+                reply, messages = self.execute_helper(code=f"""
+                    local({{
+                        old <- options(cli.num_colors = 256L, warn = 0)
+                        on.exit(options(old))
+                        {code}
+                    }})
+                """)
+                self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+                self.assertTrue(messages)
+                self.assertTrue(all(
+                    msg["msg_type"] == "stream" and msg["content"]["name"] == stream
+                    for msg in messages
+                ), messages)
+
+                styled = self.stream_text(messages, stream)
+                self.assertIn("\x1b[", styled)
+                plain = re.sub(r"\x1b\[[0-9;]*m", "", styled)
+                for line in expected:
+                    self.assertEqual(plain.count(line), 1, plain)
+
+    def test_cli_abort_message_precedes_traceback(self):
+        reply, messages = self.execute_helper(code="""
+            cli::cli_abort(c(
+                "Can't do {.emph that}.",
+                "i" = "Some information.",
+                "x" = "Something went wrong."
+            ))
+        """)
+        content = reply["content"]
+        self.assert_error_reply(reply, messages, "rlang_error", content["evalue"])
+        self.assertEqual([msg["msg_type"] for msg in messages], ["error"])
+
+        lines = ["Can't do that.", "Some information.", "Something went wrong."]
+        evalue = re.sub(r"\x1b\[[0-9;]*m", "", content["evalue"])
+        traceback = "\n".join(content["traceback"])
+        header, marker, frames = traceback.partition("\nTraceback:\n")
+        self.assertTrue(marker and frames, traceback)
+        header = re.sub(r"\x1b\[[0-9;]*m", "", header)
+        for line in lines:
+            self.assertEqual(evalue.count(line), 1, evalue)
+            self.assertEqual(header.count(line), 1, header)
+
+        self.assert_text_result("1 + 1", "[1] 2")
 
     def test_native_error_presentation_single_error(self):
 
