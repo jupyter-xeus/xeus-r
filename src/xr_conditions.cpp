@@ -183,6 +183,35 @@ namespace xeus_r::r
             }
         }
 
+        // Frontends show a non-empty traceback instead of the error's
+        // name and message: put the message first.
+        if (has_condition && !error.traceback.empty())
+        {
+            try
+            {
+                auto header = safe_execute([&]() {
+                    auto formatted = invoke_hera_fn(
+                        "conditions_format_traceback_header",
+                        condition
+                    );
+
+                    return cpp11::as_cpp<std::vector<std::string>>(
+                        formatted.data()
+                    );
+                });
+
+                error.traceback.insert(
+                    error.traceback.begin(),
+                    header.begin(),
+                    header.end()
+                );
+            }
+            catch (...)
+            {
+                // Preserve the traceback without its header.
+            }
+        }
+
         return error;
     }
 }

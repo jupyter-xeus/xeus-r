@@ -17,11 +17,48 @@ plot_option_defaults <- list(
 
 # The plot options in effect now, without their jupyter.plot_ prefix.
 plot_options <- function() {
-  opts <- lapply(names(plot_option_defaults), function(name) {
-    getOption(name, plot_option_defaults[[name]])
-  })
+  opts <- lapply(names(plot_option_defaults), plot_option)
   names(opts) <- sub("^jupyter[.]plot_", "", names(plot_option_defaults))
   opts
+}
+
+# The value of plot option `name`, for example jupyter.plot_width.
+#
+# Notebooks written for IRkernel, and for earlier versions of xeus-r, set
+# repr's repr.plot.* options instead. Their value is used, with a
+# deprecation warning, as long as the jupyter.plot_* option keeps its
+# default value.
+plot_option <- function(name) {
+  default <- plot_option_defaults[[name]]
+  value <- getOption(name, default)
+
+  repr_name <- plot_option_repr_name(name)
+  repr_value <- getOption(repr_name)
+
+  if (is.null(repr_value) || !identical(value, default)) {
+    return(value)
+  }
+
+  # Plots are often rendered as the cell ends, after R has printed its
+  # deferred warnings: print this one at once, in the cell's output.
+  rlang::local_options(warn = 1)
+
+  lifecycle::deprecate_warn(
+    when = "0.7.0",
+    what = I(sprintf("The `%s` option", repr_name)),
+    with = I(sprintf("`%s`", name)),
+    details = "Set it with `options()` or `hera::cell_options()`.",
+    id = paste0("hera_", repr_name),
+    # Options are set by the notebook's code, not by a package.
+    user_env = globalenv()
+  )
+
+  repr_value
+}
+
+# repr's name for plot option `name`: repr.plot.width for jupyter.plot_width.
+plot_option_repr_name <- function(name) {
+  sub("^jupyter[.]plot_", "repr.plot.", name)
 }
 
 # Records the plot options in effect when a plot is captured, so that it is

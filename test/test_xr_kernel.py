@@ -7,6 +7,7 @@
 #############################################################################
 
 import base64
+import math
 import os
 import shutil
 import signal
@@ -1327,6 +1328,27 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             stopifnot(20 + 22 == 42)
         """)
 
+    def test_comm_message_numbers(self):
+        reply, messages = self.execute_comm_helper(code="""
+            comm <- hera::CommManager$new_comm("xeusr_numbers_test")
+            comm$open(data = list(x = pi, v = c(1, NA, NaN, Inf)))
+            comm$close()
+            rm(comm)
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        opened = [
+            msg for msg in messages if msg["msg_type"] == "comm_open"
+        ]
+
+        self.assertEqual(len(opened), 1)
+
+        data = opened[0]["content"]["data"]
+
+        self.assertAlmostEqual(data["x"], math.pi, places=13)
+        self.assertEqual(data["v"], [1, None, None, None])
+
     def test_comm_close_from_frontend(self):
         from uuid import uuid4
 
@@ -2163,9 +2185,14 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             and msg["content"]["name"] == "stdout"
         )
 
+        # The traceback is the error, then traceback()'s frames.
+        self.assertEqual(
+            content["traceback"][:3],
+            ["Error: Custom rendering failure", "", "Traceback:"],
+        )
         self.assertEqual(
             output.strip(),
-            "\n".join(content["traceback"]).strip(),
+            "\n".join(content["traceback"][3:]).strip(),
         )
 
         self.execute_comm_helper(code="""
@@ -2363,6 +2390,36 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             displays[0]["metadata"]["image/png"],
             {"width": 100, "height": 75},
         )
+
+    def test_graphics_repr_plot_options(self):
+        # repr's plot options, set by notebooks written for IRkernel, are
+        # still used, with a deprecation warning.
+        reply, messages = self.execute_helper(code="""
+            hera::cell_options(
+                repr.plot.width = 4,
+                repr.plot.height = 3,
+                repr.plot.res = 50,
+                jupyter.plot_mimetypes = c("text/plain", "image/png"),
+                lifecycle_verbosity = "warning"
+            )
+            plot(1:3, main = "small")
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        displays = self.message_contents(messages, "display_data")
+        self.assertEqual(len(displays), 1)
+        self.assertEqual(
+            displays[0]["metadata"]["image/png"],
+            {"width": 100, "height": 75},
+        )
+
+        stderr = "".join(
+            content["text"]
+            for content in self.message_contents(messages, "stream")
+            if content["name"] == "stderr"
+        )
+        self.assertIn("`repr.plot.width` option was deprecated", stderr)
+        self.assertIn("jupyter.plot_width", stderr)
 
     def test_graphics_render_error(self):
         # A plot that cannot be rendered as the cell ends fails the cell
@@ -3392,6 +3449,27 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 rm(xeusr_previous_options)
             """)
 
+    def test_native_traceback_starts_with_error(self):
+        # Frontends show a non-empty traceback instead of ename and
+        # evalue, so it starts with the error as R prints it.
+        reply, messages = self.execute_helper(code="""
+            xeusr_failing <- function() stop("ouch")
+            xeusr_failing()
+        """)
+
+        content = self.assert_error_reply(
+            reply, messages, "simpleError", "ouch"
+        )
+
+        trace = content["traceback"]
+        self.assertEqual(
+            trace[:3], ["Error in xeusr_failing() : ouch", "", "Traceback:"]
+        )
+        self.assertIn('stop("ouch")', trace[3])
+        self.assertIn("xeusr_failing()", trace[-1])
+
+        self.execute_helper(code="rm(xeusr_failing)")
+
     def test_native_large_traceback(self):
 
         self.execute_comm_helper(code="""
@@ -3418,7 +3496,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Deep error",
             )
 
-            trace = content["traceback"]
+            # The error, then the frames.
+            self.assertEqual(
+                content["traceback"][:3],
+                ["Error in xeusr_deep_error(n - 1L) : Deep error", "", "Traceback:"],
+            )
+            trace = content["traceback"][3:]
 
             self.assertEqual(len(trace), 101)
 
