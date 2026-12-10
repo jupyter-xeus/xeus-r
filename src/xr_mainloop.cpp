@@ -154,7 +154,16 @@ namespace
             {
                 if (status == r::execution_status::completed)
                 {
-                    r::cell_end();
+                    auto error = r::cell_end();
+
+                    // The cell's last plot could not be published.
+                    if (error)
+                    {
+                        outcome.status =
+                            r::execution_status::evaluation_error;
+                        outcome.error = std::move(error);
+                        outcome.result.reset();
+                    }
                 }
                 else
                 {

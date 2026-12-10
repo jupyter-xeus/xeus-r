@@ -55,9 +55,13 @@ function(add_r_test name)
     else()
         add_test(NAME ${name} COMMAND ${target_name})
 
+        # Tests compare R's messages with English text: R translates
+        # them following the locale, so ask for English messages, as
+        # test/conftest.py does for the kernel tests. LANGUAGE leaves
+        # the locale's character encoding unchanged.
         set_tests_properties(${name} PROPERTIES
             TIMEOUT 30
-            ENVIRONMENT "R_HOME=${R_HOME}"
+            ENVIRONMENT "R_HOME=${R_HOME};LANGUAGE=en"
         )
 
         # Embedded R must load the runtime DLLs of R_HOME, not those of
