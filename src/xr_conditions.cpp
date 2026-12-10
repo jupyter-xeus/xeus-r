@@ -53,6 +53,8 @@ namespace xeus_r::r
 
     bool conditions_presentation_end()
     {
+        require_hera();
+
         return safe_execute([]() {
             auto restored = invoke_hera_fn(
                 "conditions_presentation_end"
@@ -64,6 +66,8 @@ namespace xeus_r::r
 
     void conditions_reset()
     {
+        require_hera();
+
         safe_execute([]() {
             invoke_hera_fn("conditions_reset");
         });
@@ -74,6 +78,8 @@ namespace xeus_r::r
         int execution_count
     )
     {
+        require_hera();
+
         auto diagnostics = safe_execute([&]() {
             return invoke_hera_fn(
                 "conditions_parse_diagnostics",
@@ -109,6 +115,8 @@ namespace xeus_r::r
         const char* fallback_message
     )
     {
+        require_hera();
+
         auto snapshot = safe_execute([]() {
             return invoke_hera_fn("conditions_snapshot");
         });

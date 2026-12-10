@@ -76,6 +76,19 @@ auto interpreter::invoke_r(F&& f) -> std::invoke_result_t<F>
 
 namespace {
 
+// Runs f, which calls hera, on the R thread. hera is checked first:
+// safe_execute() would also report a missing hera on R's console.
+template <class F>
+auto invoke_hera(xeus_r::session& session, F&& f)
+    -> std::invoke_result_t<F>
+{
+    return session.invoke([&f]() {
+        xeus_r::r::require_hera();
+
+        return xeus_r::r::safe_execute(std::forward<F>(f));
+    });
+}
+
 struct silent_execution_scope
 {
     bool& silent;
@@ -671,7 +684,7 @@ nl::json interpreter::is_complete_request_impl(
 )
 {
     try {
-        return invoke_r([&]() {
+        return invoke_hera(m_session, [&]() {
             cpp11::strings code(cpp11::as_sexp(code_));
 
             ParseStatus status;
@@ -736,7 +749,9 @@ nl::json interpreter::complete_request_impl(
             );
         });
 
-    } catch (const r::evaluation_error& e) {
+    } catch (const std::exception& e) {
+        // An R error, or a C++ one such as a missing hera: the request
+        // still gets a reply.
         return xeus::create_error_reply(
             "REvaluationError",
             e.what(),
@@ -752,7 +767,7 @@ nl::json interpreter::inspect_request_impl(
 )
 {
     try {
-        return invoke_r([&]() {
+        return invoke_hera(m_session, [&]() {
             cpp11::strings code_(cpp11::as_sexp(code));
             cpp11::integers cursor_pos_(cpp11::as_sexp(cursor_pos));
 
@@ -777,7 +792,9 @@ nl::json interpreter::inspect_request_impl(
             return xeus::create_inspect_reply(found, data);
         });
 
-    } catch (const r::evaluation_error& e) {
+    } catch (const std::exception& e) {
+        // An R error, or a C++ one such as a missing hera: the request
+        // still gets a reply.
         return xeus::create_error_reply(
             "REvaluationError",
             e.what(),

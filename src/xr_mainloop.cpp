@@ -16,6 +16,7 @@
 #include "xr_repl.hpp"
 #include "xr_repl_driver.hpp"
 #include "xr_repl_step.hpp"
+#include "rtools.hpp"
 #include "xr_safe.hpp"
 #include "xr_render.hpp"
 #include "xr_cell.hpp"
@@ -212,7 +213,7 @@ namespace
 
         void restore_error_presentation() noexcept
         {
-            if (!conditions_initialized)
+            if (!conditions_initialized || !r::hera_loaded())
             {
                 return;
             }
@@ -241,6 +242,18 @@ namespace
             {
                 driver.initialize();
                 driver_initialized = true;
+            }
+
+            // Checked before anything below looks hera up, which would
+            // load a fresh copy of it.
+            if (!r::hera_loaded())
+            {
+                complete(
+                    r::execution_status::evaluation_error,
+                    r::hera_unloaded_error().what()
+                );
+
+                return;
             }
 
             if (!conditions_initialized)
