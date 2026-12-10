@@ -3921,9 +3921,7 @@ class WindowsConsoleTests(unittest.TestCase):
                     reply = kc.execute_interactive(
                         """
                         caught <- tryCatch({
-                            hera:::hera_dot_call(
-                                "xeusr_publish_stream", "stdout", "CTRL_BREAK_READY"
-                            )
+                            cat("CTRL_BREAK_READY\\n")
                             Sys.sleep(10)
                             FALSE
                         }, interrupt = function(cnd) TRUE)
