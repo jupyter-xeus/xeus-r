@@ -4330,6 +4330,51 @@ class KernelShutdownTests(unittest.TestCase):
 
 
 
+class HeraUnloadedTests(unittest.TestCase):
+    """Unloading hera leaves the kernel unusable: every later cell must
+    say so, rather than fail with an unrelated error. The test runs its own
+    kernel, which it cannot use afterwards."""
+
+    def execute(self, kc, code):
+        return kc.execute_interactive(
+            code, timeout=30, output_hook=lambda msg: None
+        )
+
+    def assert_hera_unloaded(self, reply):
+        content = reply["content"]
+        self.assertEqual(content["status"], "error", content)
+        self.assertIn("hera package was unloaded", content["evalue"])
+        self.assertIn("Restart the kernel", content["evalue"])
+
+    def test_unload_hera(self):
+        km, kc = start_new_kernel(kernel_name="xr")
+
+        try:
+            self.assert_hera_unloaded(
+                self.execute(kc, 'unloadNamespace("hera")')
+            )
+
+            # Every later cell, and hera is not loaded again.
+            for _ in range(2):
+                self.assert_hera_unloaded(self.execute(kc, "1 + 1"))
+
+            # Other requests that need hera get a reply too.
+            for request in (kc.complete, kc.inspect):
+                msg_id = request("rno", cursor_pos=3)
+                reply = kc.get_shell_msg(timeout=30)
+                self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
+                self.assert_hera_unloaded(reply)
+
+            msg_id = kc.is_complete("1 + 1")
+            reply = kc.get_shell_msg(timeout=30)
+            self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
+            self.assertEqual(reply["content"]["status"], "complete")
+
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
+
+
 class StartupProfileTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
     the site profile (Rprofile.site) first, then the user profile (.Rprofile),

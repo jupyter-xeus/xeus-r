@@ -12,6 +12,8 @@ namespace xeus_r::r
 {
     void cell_begin(int execution_count, bool silent)
     {
+        require_hera();
+
         safe_execute([&]() {
             invoke_hera_fn(
                 "cell_start_execution",
@@ -23,6 +25,8 @@ namespace xeus_r::r
 
     void cell_capture()
     {
+        require_hera();
+
         safe_execute([]() {
             invoke_hera_fn("graphics_capture");
         });
@@ -30,6 +34,8 @@ namespace xeus_r::r
 
     std::optional<execution_error> cell_end()
     {
+        require_hera();
+
         auto error = safe_execute([]() {
             return invoke_hera_fn("cell_finish_execution");
         });
@@ -59,6 +65,8 @@ namespace xeus_r::r
 
     void cell_abort()
     {
+        require_hera();
+
         safe_execute([]() {
             invoke_hera_fn("cell_abort_execution");
         });
