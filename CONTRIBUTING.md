@@ -50,3 +50,17 @@ To run Python tests, from the build directory, type
 cd ../test
 pytest . -vvv
 ```
+
+## Testing the kernel by hand
+
+`notebooks/manual-testing.ipynb` walks through the kernel's features, one cell
+at a time, with what each cell should show. Build and install the kernel, then
+open the notebook in JupyterLab from the repository root:
+
+```bash
+./dev/build.sh
+./dev/lab.sh                 # native R REPL
+./dev/lab.sh --legacy-repl   # transitional legacy backend
+```
+
+Clear the notebook's outputs before committing changes to it.
