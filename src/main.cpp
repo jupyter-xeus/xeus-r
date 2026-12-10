@@ -10,9 +10,11 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <cstdlib>
 #include <iostream>
+#include <vector>
 #include <string>
 #include <stdexcept>
 #include <utility>
@@ -74,7 +76,8 @@ std::unique_ptr<xeus::xlogger> make_file_logger(xeus::xlogger::level log_level) 
 void run_kernel(
     xeus_r::session& session,
     std::unique_ptr<xeus_r::interpreter> interpreter,
-    const std::string& connection_filename
+    const std::string& connection_filename,
+    const std::optional<xeus::xconfiguration>& connection
 )
 {
     session.bind_kernel_thread();
@@ -117,11 +120,8 @@ void run_kernel(
         }
     };
 
-    if (!connection_filename.empty())
+    if (connection)
     {
-        auto config =
-            xeus::load_configuration(connection_filename);
-
         auto hist =
             xeus::make_in_memory_history_manager();
 
@@ -133,7 +133,7 @@ void run_kernel(
         std::clog << "Instantiating kernel" << std::endl;
 
         xeus::xkernel kernel(
-            config,
+            *connection,
             xeus::get_user_name(),
             std::move(context),
             std::move(interpreter),
@@ -220,14 +220,30 @@ int main(int argc, char* argv[]) try
 #endif
     signal(SIGINT, stop_handler);
 
+    // extract_filename edits its arguments in place. Keep the original
+    // arguments available to R's commandArgs().
+    std::vector<char*> kernel_argv(argv, argv + argc + 1);
+    int kernel_argc = argc;
+    const std::string connection_filename =
+        xeus::extract_filename(kernel_argc, kernel_argv.data());
+    std::optional<xeus::xconfiguration> connection;
+    if (!connection_filename.empty())
+    {
+        try {
+            connection = xeus::load_configuration(connection_filename);
+        } catch (const std::exception& e) {
+            throw std::runtime_error(
+                "Could not load Jupyter connection file '" + connection_filename
+                + "': " + e.what()
+            );
+        }
+    }
+
     xeus_r::session session;
 
     auto interpreter = std::make_unique<xeus_r::interpreter>(
         argc, argv, session
     );
-
-    std::string connection_filename =
-        xeus::extract_filename(argc, argv);
 
     std::exception_ptr kernel_error;
 
@@ -236,7 +252,8 @@ int main(int argc, char* argv[]) try
             run_kernel(
                 session,
                 std::move(interpreter),
-                connection_filename
+                connection_filename,
+                connection
             );
         } catch (...) {
             kernel_error = std::current_exception();
