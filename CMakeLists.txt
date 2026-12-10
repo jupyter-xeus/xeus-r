@@ -193,7 +193,6 @@ set(XEUS_R_SRC
     src/xr_render.cpp
     src/xr_cell.cpp
     src/xr_conditions.cpp
-    src/xr_legacy.cpp
     src/xr_repl_native.cpp
     src/xr_native_eval.cpp
     src/xr_native_renderer.cpp

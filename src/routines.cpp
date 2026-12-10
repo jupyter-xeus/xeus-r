@@ -245,28 +245,6 @@ SEXP xeusr_kernel_info_request()
     return to_r_json(info);
 }
 
-SEXP xeusr_publish_stream(SEXP name_, SEXP text_)
-{
-    std::string name = cpp11::as_cpp<std::string>(name_);
-    std::string text = cpp11::as_cpp<std::string>(text_);
-
-    auto* interpreter = get_interpreter();
-
-    interpreter->get_session().post_kernel(
-        [
-            interpreter,
-            name = std::move(name),
-            text = std::move(text)
-        ]() {
-            if (!interpreter->is_silent_execution()) {
-                interpreter->publish_stream(name, text);
-            }
-        }
-    );
-
-    return R_NilValue;
-}
-
 SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
 {
     auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
@@ -1030,7 +1008,6 @@ void register_r_routines()
 
     static const R_CallMethodDef callMethods[]  = {
         XEUSR_CALL_METHOD(xeusr_kernel_info_request),
-        XEUSR_CALL_METHOD(xeusr_publish_stream),
         XEUSR_CALL_METHOD(xeusr_display_data),
         XEUSR_CALL_METHOD(xeusr_update_display_data),
         XEUSR_CALL_METHOD(xeusr_clear_output),

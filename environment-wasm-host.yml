@@ -18,7 +18,6 @@ dependencies:
   - r-cpp11
   # Run dependencies
   - r-rlang
-  - r-evaluate
   - r-glue
   - r-r6
   - r-jsonlite

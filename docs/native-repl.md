@@ -64,7 +64,7 @@ Errors were the hardest part ([#222](https://github.com/jupyter-xeus/xeus-r/pull
 
 The native REPL became the default on Linux and macOS ([#230](https://github.com/jupyter-xeus/xeus-r/pull/230)), then on Windows ([#231](https://github.com/jupyter-xeus/xeus-r/pull/231)). Windows has no Unix-style console hooks, so R's console callbacks are installed through its `Rstart` structure, and interrupts are delivered on R's main thread. R also now runs in a UTF-8 locale there ([#233](https://github.com/jupyter-xeus/xeus-r/pull/233)).
 
-The previous evaluate-based backend remains available with `XEUS_R_NATIVE_REPL=0`, and CI tests both backends on every platform.
+During the migration, the previous evaluate-based backend remained available behind an environment switch.
 
 ### 6. Holding the protocol to account
 
@@ -87,7 +87,7 @@ Next, 91 cells were run on both backends and every difference was classified: in
 
 Native execution then stopped depending on anything shared with the old path ([#249](https://github.com/jupyter-xeus/xeus-r/pull/249)). The old path was isolated as a clearly transitional backend: hera's `legacy_execute()` in `hera/R/legacy.R` and `src/xr_legacy.cpp` ([#253](https://github.com/jupyter-xeus/xeus-r/pull/253)). The native REPL no longer loads evaluate, and a test checks that it does not.
 
-WebAssembly still runs the legacy backend, because a browser offers no second thread for R's never-returning REPL. That is the next chapter.
+WebAssembly now uses the native R REPL through a stepping driver. It executes one console line at a time on the kernel thread.
 
 ### 9. Final reviews
 
@@ -109,7 +109,7 @@ The second review found two less likely ways to break the kernel, both now track
 
 ## What comes next
 
-- **WebAssembly on the native REPL**, then removal of the legacy backend and of evaluate ([#248](https://github.com/jupyter-xeus/xeus-r/issues/248)).
+- **Browser validation of the WebAssembly REPL** in JupyterLite ([#248](https://github.com/jupyter-xeus/xeus-r/issues/248)).
 - **IRdisplay**, to be retired separately while keeping repr where it is useful (I10 in #229).
 - **Rich display of every visible value** in a cell, not only the last ([#239](https://github.com/jupyter-xeus/xeus-r/issues/239)), and cleaner tracebacks ([#242](https://github.com/jupyter-xeus/xeus-r/issues/242)).
 - **Protocol features** deferred until after the merge: `user_expressions` ([#40](https://github.com/jupyter-xeus/xeus-r/issues/40)) and `allow_stdin` ([#41](https://github.com/jupyter-xeus/xeus-r/issues/41)), as well as interrupting while waiting for input ([#217](https://github.com/jupyter-xeus/xeus-r/issues/217)).

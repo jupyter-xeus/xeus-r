@@ -59,7 +59,6 @@
 
 #include "xr_safe.hpp"
 #include "xr_mainloop.hpp"
-#include "xr_legacy.hpp"
 #include "xr_console.hpp"
 #include "xr_windows.hpp"
 
@@ -397,19 +396,11 @@ interpreter::interpreter(int argc, char* argv[], session& session)
 
     r::console::set_reader(ReadConsole);
 
-    // When R shares the kernel thread (WebAssembly), there is no thread
-    // for R's never-returning REPL: it steps on the kernel thread instead
-    // (#248). Otherwise the kernel thread is bound later, and R's REPL
-    // runs on this thread (run_native_mainloop()). XEUS_R_NATIVE_REPL=0
-    // selects the transitional legacy backend, as on the other platforms.
+    // WebAssembly shares the kernel thread and drives the REPL in steps.
+    // The native executable starts R's REPL on this thread separately.
     if (session.is_kernel_thread())
     {
-        const char* native_repl = std::getenv("XEUS_R_NATIVE_REPL");
-
-        if (native_repl == nullptr || std::string(native_repl) != "0")
-        {
-            r::start_stepping_repl(session);
-        }
+        r::start_stepping_repl(session);
     }
 
     xeus::register_interpreter(this);
@@ -586,26 +577,12 @@ void interpreter::execute_request_impl(
     };
 
     auto execute = [&]() {
-        auto outcome = [&]() {
-            if (r::native_mainloop_active())
-            {
-                return r::execute_native(
-                    m_session,
-                    code,
-                    execution_count,
-                    config.silent
-                );
-            }
-
-            // Transitional legacy backend (XEUS_R_NATIVE_REPL=0).
-            return invoke_r([&]() {
-                return r::legacy_execute(
-                    code,
-                    execution_count,
-                    config.silent
-                );
-            });
-        }();
+        auto outcome = r::execute_native(
+            m_session,
+            code,
+            execution_count,
+            config.silent
+        );
 
         if (outcome.error)
         {
