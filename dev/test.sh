@@ -2,20 +2,7 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
-# Select the continuous REPL (default), the stepping driver, or both.
-# Remaining arguments are passed to pytest.
-repls=(native)
-
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --native-repl) repls=(native) ;;
-        --stepping-repl) repls=(stepping) ;;
-        --all-repls)   repls=(native stepping) ;;
-        *) break ;;
-    esac
-    shift
-done
-
+# Arguments are passed to pytest.
 kernel_tests() {
     python -u -m pytest test/ \
         -q \
@@ -43,22 +30,4 @@ step "Running C++ tests" "C++ tests passed" \
 
 grep -E 'tests passed' "$log"
 
-native_kernel_tests() (
-    unset XEUS_R_REPL_STEPPING
-    kernel_tests "$@"
-)
-
-stepping_kernel_tests() (
-    export XEUS_R_REPL_STEPPING=1
-    kernel_tests "$@"
-)
-
-for repl in "${repls[@]}"; do
-    if [[ "$repl" == stepping ]]; then
-        step_stream "Running stepping kernel tests" \
-            "Stepping kernel tests passed" stepping_kernel_tests "$@"
-    else
-        step_stream "Running kernel tests" "Kernel tests passed" \
-            native_kernel_tests "$@"
-    fi
-done
+step_stream "Running kernel tests" "Kernel tests passed" kernel_tests "$@"
