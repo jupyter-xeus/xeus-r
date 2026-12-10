@@ -75,13 +75,6 @@ jobs:
       - name: Kernel tests
         run: pixi run --locked pytest test/ --reruns 5
 
-      # The native R REPL driven one console line at a time, as
-      # WebAssembly needs (#248), selected with XEUS_R_REPL_STEPPING=1.
-      - name: Kernel tests (stepping driver)
-        env:
-          XEUS_R_REPL_STEPPING: "1"
-        run: pixi run --locked pytest test/ --reruns 5
-
   win:
     needs: ci-filter
     if: needs.ci-filter.outputs.windows == 'true'

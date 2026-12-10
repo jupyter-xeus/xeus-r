@@ -322,6 +322,7 @@ macro(xeus_r_create_target target_name linkage output_name)
         PUBLIC
         $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
         $<INSTALL_INTERFACE:include>
+        PRIVATE
         ${R_INCLUDE_DIR})
 
     target_include_directories(${target_name} SYSTEM PRIVATE

@@ -38,19 +38,16 @@ On Linux or macOS, start with a clean build and run the kernel tests:
 pixi run --locked validate-native
 ```
 
-This runs the tests with the continuous desktop driver and with the
-line-by-line driver used by WebAssembly.
+The desktop kernel uses R’s continuous REPL. The WebAssembly kernel has
+a separate test task below.
 
 Use these tasks during development:
 
 | Command | What it does |
 | --- | --- |
 | `pixi run --locked build-native` | Configure, build, and install the kernel in the Pixi environment. Add `--fresh` after switching environments. |
-| `pixi run --locked test-native` | Run the C++ tests and native kernel tests. Add a pytest filter such as `-k comm` or select a driver with `--stepping-repl` or `--all-repls`. |
+| `pixi run --locked test-native` | Run the C++ tests and native kernel tests. Pass a pytest filter such as `-k comm` to run a subset of kernel tests. |
 | `pixi run --locked lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) with the kernel you built. |
-
-Put the driver option before any pytest arguments, for example
-`pixi run --locked test-native --all-repls -k comm`.
 
 ### WebAssembly development
 

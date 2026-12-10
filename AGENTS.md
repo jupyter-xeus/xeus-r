@@ -85,11 +85,9 @@ For example:
 ./dev/test.sh -k comm
 ```
 
-All platforms execute code with the native R REPL. WebAssembly steps the REPL a line at a time (`src/xr_repl_step.hpp`). On native builds, `XEUS_R_REPL_STEPPING=1` selects the stepping driver. `./dev/validate.sh` runs both native driver modes. With `dev/test.sh`, use `--native-repl` (default), `--stepping-repl` or `--all-repls` before any pytest arguments:
-
-```bash
-./dev/test.sh --stepping-repl -k error
-```
+Desktop builds run the continuous R main loop. WebAssembly steps the R
+REPL a line at a time (`src/xr_repl_step.hpp`) so it can yield to the
+browser. The stepping driver has dedicated C++ tests.
 
 The validation script builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
 
