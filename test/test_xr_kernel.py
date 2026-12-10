@@ -332,9 +332,22 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "[1] 42")
 
     def test_print_method_result(self):
-        # #75: the result of a cell is shown with the value's own print()
-        # or show() method, in the execute_result rather than on stdout.
+        # #75: the text/plain of a cell's result is what print(), or show()
+        # for an S4 object, writes, as in R's console, in the
+        # execute_result rather than on stdout. Data frames and matrices
+        # are printed by print(), not formatted by repr, which aligns their
+        # columns differently.
         cases = [
+            (
+                "data frame",
+                'data.frame(x = c(1.5, 22), y = c("a", "bb"))',
+                "     x  y\n1  1.5  a\n2 22.0 bb",
+            ),
+            (
+                "matrix",
+                "matrix(c(1.5, 22, 333, 4), 2)",
+                "     [,1] [,2]\n[1,]  1.5  333\n[2,] 22.0    4",
+            ),
             (
                 "S3 print()",
                 """
@@ -382,6 +395,34 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             removeMethod("show", "XeusrShown")
             removeClass("XeusrShown")
         """)
+
+    def test_text_plain_without_pager(self):
+        # Printing some values hands their text to file.show() (the listing
+        # of data()), or opens a pager or a browser (help pages). Their
+        # text/plain is captured instead, without overstrike.
+        cases = [
+            ("data() listing", 'data(package = "datasets")', "AirPassengers"),
+            ("help page", "?mean", "Arithmetic Mean"),
+        ]
+
+        for name, code, expected in cases:
+            with self.subTest(name):
+                self.flush_channels()
+
+                reply, messages = self.execute_helper(code=code)
+
+                self.assertEqual(
+                    reply["content"]["status"], "ok", reply["content"]
+                )
+                results = [
+                    msg["content"]["data"]["text/plain"]
+                    for msg in messages
+                    if msg["msg_type"] == "execute_result"
+                ]
+                self.assertEqual(len(results), 1, results)
+                self.assertIn(expected, results[0])
+                self.assertNotIn("\b", results[0])
+                self.assertEqual(self.stream_messages(messages), [])
 
     def test_protocol_render_error_fields(self):
         # An error raised while printing the result of a cell reaches the
