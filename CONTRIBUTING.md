@@ -63,3 +63,16 @@ open the notebook in JupyterLab from the repository root:
 ```
 
 Clear the notebook's outputs before committing changes to it.
+
+To try the same notebook in JupyterLite, set up the WebAssembly build and
+host environments described in [README.md](README.md), then run:
+
+```bash
+./dev/lite.sh
+```
+
+The launcher builds the local WebAssembly kernel and opens the notebook
+in your browser. Press Ctrl+C in the terminal to stop the server. Pass
+`--no-browser` to print the notebook URL without opening it. Run cells
+individually and skip the intentional infinite loop, which tests
+interrupts on the native kernel.

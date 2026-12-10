@@ -1,0 +1,116 @@
+[workspace]
+name = "xeus-r"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-64", "osx-arm64", "win-64", "emscripten-wasm32"]
+
+[feature.native]
+platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
+
+[feature.native.dependencies]
+make = "*"
+cmake = "*"
+cxx-compiler = "*"
+ninja = "*"
+xeus = ">=6.2.0"
+xeus-zmq = ">=4.1.2,<5.0"
+nlohmann_json = "*"
+r-base = "=4.5.3"
+r-cpp11 = "*"
+r-cli = "*"
+r-glue = "*"
+r-jsonlite = "*"
+r-r6 = "*"
+r-rlang = "*"
+pytest = "*"
+jupyter_kernel_test = "<0.8"
+nbval = "*"
+pytest-rerunfailures = "*"
+r-ggplot2 = "*"
+r-htmltools = "*"
+r-testthat = "*"
+r-withr = "*"
+r-roxygen2 = "*"
+air = "=0.13.0"
+jupyterlab = "*"
+
+[feature.wasm-build]
+platforms = ["linux-64", "osx-arm64"]
+channels = [{ channel = "https://repo.prefix.dev/emscripten-forge-4x", priority = 1 }]
+
+[feature.wasm-build.dependencies]
+cmake = "*"
+pkg-config = "*"
+emscripten_emscripten-wasm32 = "*"
+r-base = "*"
+r-rlang = "*"
+r-jsonlite = "*"
+r-base64enc = "*"
+r-digest = "*"
+r-fastmap = "*"
+r-htmltools = "*"
+r-cli = "*"
+r-glue = "*"
+r-vctrs = "*"
+r-r6 = "*"
+jupyter_server = "*"
+jupyterlite-core = "*"
+jupyterlite-xeus = "*"
+r-roxygen2 = "*"
+air = "=0.13.0"
+
+[feature.wasm-host]
+platforms = ["emscripten-wasm32"]
+channels = [{ channel = "https://repo.prefix.dev/emscripten-forge-4x", priority = 1 }]
+
+[feature.wasm-host.dependencies]
+nlohmann_json = "*"
+nlohmann_json-abi = "*"
+xeus-lite = ">=5.0,<6.0"
+xeus = ">=6.0.6"
+pcre2 = "*"
+zlib = "*"
+xz = "*"
+bzip2 = "*"
+libiconv = "*"
+libflang = "*"
+r-base = "*"
+r-cpp11 = "*"
+r-rlang = "*"
+r-glue = "*"
+r-r6 = "*"
+r-jsonlite = "*"
+r-cli = "*"
+r-dplyr = "*"
+r-htmltools = "*"
+r-ggplot2 = "*"
+r-munsell = "*"
+r-colorspace = "*"
+
+[environments]
+default = ["native"]
+wasm-build = ["wasm-build"]
+wasm-host = ["wasm-host"]
+
+[feature.native.tasks]
+validate-native = "bash dev/validate.sh --fresh --native"
+lab = "bash dev/lab.sh"
+
+[feature.wasm-build.tasks.wasm-host]
+cmd = "pixi install --locked -e wasm-host --platform emscripten-wasm32"
+
+[feature.wasm-build.activation.env]
+XEUS_R_WASM_BUILD_DIR = "build-wasm/pixi"
+
+[feature.wasm-build.tasks.build-wasm]
+cmd = "bash dev/build-wasm.sh"
+depends-on = ["wasm-host"]
+env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }
+
+[feature.wasm-build.tasks.test-wasm]
+cmd = "bash dev/test-wasm.sh"
+depends-on = ["build-wasm"]
+
+[feature.wasm-build.tasks.lite]
+cmd = "bash dev/lite.sh"
+depends-on = ["wasm-host"]
+env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }

@@ -60,13 +60,15 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install micromamba
-        uses: mamba-org/setup-micromamba@v3
+      - name: Install Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          environment-file: environment-dev.yml
+          pixi-version: v0.86.0
+          locked: true
+          activate-environment: true
 
       - name: CMake configure
-        shell: bash -l {0}
+        shell: bash
         run: |
           cmake -B build/ -G Ninja \
             -D CMAKE_BUILD_TYPE=Release \
@@ -76,25 +78,20 @@ jobs:
             -D BUILD_TESTING=ON
 
       - name: Build
-        shell: bash -l {0}
         run: cmake --build build/ --parallel
 
       - name: Install
-        shell: bash -l {0}
         run: cmake --install build/
 
       - name: C++ tests
-        shell: micromamba-shell {0}
         run: ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
-        shell: micromamba-shell {0}
         run: pytest test/ --reruns 5
 
       # The native R REPL driven one console line at a time, as
       # WebAssembly needs (#248), selected with XEUS_R_REPL_STEPPING=1.
       - name: Kernel tests (stepping driver)
-        shell: micromamba-shell {0}
         env:
           XEUS_R_REPL_STEPPING: "1"
         run: pytest test/ --reruns 5
@@ -108,42 +105,36 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install micromamba
-        uses: mamba-org/setup-micromamba@v3
+      - name: Install Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          environment-file: environment-dev.yml
-          init-shell: cmd.exe
-          environment-name: xeus-r
-
-      - name: Micromamba shell hook
-        shell: powershell
-        run: |
-          micromamba shell hook -s cmd.exe --root-prefix C:\Users\runneradmin\micromamba-root
+          pixi-version: v0.86.0
+          locked: true
+          activate-environment: true
 
       - name: CMake configure
         run: |
-          micromamba run -n xeus-r `
-            cmake -B build/ -G "Ninja" `
-              -D CMAKE_BUILD_TYPE=Release `
-              -D CMAKE_PREFIX_PATH="%CONDA_PREFIX%\Library" `
-              -D CMAKE_INSTALL_PREFIX="%CONDA_PREFIX%\Library" `
-              -D BUILD_TESTING=ON
+          cmake -B build/ -G "Ninja" `
+            -D CMAKE_BUILD_TYPE=Release `
+            -D "CMAKE_PREFIX_PATH=$env:CONDA_PREFIX\Library" `
+            -D "CMAKE_INSTALL_PREFIX=$env:CONDA_PREFIX\Library" `
+            -D BUILD_TESTING=ON
 
       - name: Build
-        run: micromamba run -n xeus-r cmake --build build/ --parallel
+        run: cmake --build build/ --parallel
 
       - name: Install
-        run: micromamba run -n xeus-r cmake --install build/
+        run: cmake --install build/
 
       - name: Register kernelspec
         run: |
           xcopy `
-            C:\Users\runneradmin\micromamba\envs\xeus-r\Library\share\jupyter\kernels\xr `
-            C:\Users\runneradmin\micromamba\envs\xeus-r\share\jupyter\kernels\xr\ `
+            "$env:CONDA_PREFIX\Library\share\jupyter\kernels\xr" `
+            "$env:CONDA_PREFIX\share\jupyter\kernels\xr\" `
             /E /I /Y
 
       - name: C++ tests
-        run: micromamba run -n xeus-r ctest --test-dir build/ --output-on-failure --no-tests=error
+        run: ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
-        run: micromamba run -n xeus-r pytest -svx --tb=long test/test_xr_kernel.py
+        run: pytest -svx --tb=long test/test_xr_kernel.py

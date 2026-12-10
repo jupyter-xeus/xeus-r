@@ -95,8 +95,22 @@ To validate both native and WebAssembly builds, run:
 ./dev/validate.sh
 ```
 
+The development environments are also available through Pixi. From the
+repository root on Linux or macOS:
+
+```bash
+pixi run --locked validate-native
+pixi run --locked -e wasm-build test-wasm
+pixi run --locked -e wasm-build lite
+```
+
+The last command builds the WebAssembly kernel and opens the manual testing
+notebook in JupyterLite. Pixi installs the WebAssembly target environment as
+part of the build tasks. The Wasm toolchain is available in this workspace
+on Linux x86-64 and Apple Silicon.
+
 WebAssembly validation requires `micromamba` and the corresponding
-build and host environments:
+build and host environments when using `dev/validate.sh` directly:
 
 ```bash
 micromamba create -f environment-wasm-build.yml

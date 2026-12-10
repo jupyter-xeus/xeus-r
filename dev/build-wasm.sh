@@ -5,13 +5,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 format_hera
 document_hera "$@"
 
-if [[ "${CONDA_DEFAULT_ENV:-}" != "xeus-r-wasm-build" ]]; then
+if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" && "${CONDA_DEFAULT_ENV:-}" != "xeus-r-wasm-build" ]]; then
     echo "Activate xeus-r-wasm-build first"
     exit 1
 fi
 
 export BUILD_PREFIX="$CONDA_PREFIX"
-export PREFIX="$MAMBA_ROOT_PREFIX/envs/xeus-r-wasm-host"
+export PREFIX="${XEUS_R_WASM_HOST_PREFIX:-${MAMBA_ROOT_PREFIX}/envs/xeus-r-wasm-host}"
+build_dir="${XEUS_R_WASM_BUILD_DIR:-build-wasm}"
 
 if [[ ! -f "$PREFIX/lib/R/etc/Makeconf" ]]; then
     echo "WASM host environment not found: $PREFIX"
@@ -52,7 +53,7 @@ unset R_HOME
         "$PREFIX/lib/R/library/hera"
 )
 
-emcmake cmake -B build-wasm/ \
+emcmake cmake -B "$build_dir" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_PREFIX_PATH="$PREFIX" \
     -DCMAKE_INSTALL_PREFIX="$PREFIX" \
@@ -62,7 +63,7 @@ emcmake cmake -B build-wasm/ \
     "$@"
 
 step "Building xeus-r for WASM" "Built xeus-r for WASM" \
-    cmake --build build-wasm/ --parallel 8
+    cmake --build "$build_dir" --parallel 8
 
 step "Installing xeus-r for WASM" "Installed xeus-r for WASM" \
-    cmake --install build-wasm/
+    cmake --install "$build_dir"
