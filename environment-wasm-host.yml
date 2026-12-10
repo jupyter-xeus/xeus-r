@@ -24,7 +24,6 @@ dependencies:
   - r-glue
   - r-cli
   - r-repr
-  - r-irdisplay
   - r-dplyr
   # Test dependencies
   - r-htmltools

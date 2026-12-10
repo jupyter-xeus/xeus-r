@@ -237,6 +237,19 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result('isNamespaceLoaded("evaluate")', "[1] FALSE")
 
+    def test_display_without_irdisplay(self):
+        reply, messages = self.execute_helper(code="""
+            stopifnot(!isNamespaceLoaded("IRdisplay"))
+            display(head(iris), mimetypes = c("text/plain", "text/html"))
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+        displays = self.message_contents(messages, "display_data")
+        self.assertEqual(len(displays), 1)
+        self.assertEqual(set(displays[0]["data"]), {"text/plain", "text/html"})
+        self.assertIn("Sepal.Length", displays[0]["data"]["text/html"])
+        self.assertEqual(self.message_contents(messages, "execute_result"), [])
+
     # Stream output (#240): consecutive console writes to one stream are
     # merged into fewer messages, without reordering output.
 
@@ -250,7 +263,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             for (i in 1:20) {
                 cat("out", i, "\\n")
                 message("err ", i)
-                IRdisplay::display_html(paste0("<b>", i, "</b>"))
+                display_data(list("text/html" = paste0("<b>", i, "</b>")))
             }
         """)
 

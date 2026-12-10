@@ -109,6 +109,28 @@ init_options <- function() {
     jupyter.clear_output_func = clear_output
   )
 
+  if (is.null(getOption("jupyter.display_mimetypes"))) {
+    options(
+      jupyter.display_mimetypes = c(
+        "text/plain",
+        "text/html",
+        "text/markdown",
+        "text/latex",
+        "application/json",
+        "application/javascript",
+        "application/geo+json",
+        "application/vdom.v1+json",
+        "application/vnd.plotly.v1+json",
+        "application/vnd.vegalite.v2+json",
+        "application/vnd.vega.v4+json",
+        "application/pdf",
+        "image/png",
+        "image/jpeg",
+        "image/svg+xml"
+      )
+    )
+  }
+
   repos <- getOption('repos')
   if (identical(repos, c(CRAN = '@CRAN@'))) {
     repos[['CRAN']] <- 'https://cran.r-project.org'
@@ -177,7 +199,3 @@ get_null_device <- function() {
   }
   null_device
 }
-
-#' @importFrom IRdisplay display
-#' @export
-IRdisplay::display
