@@ -12,16 +12,16 @@
 display_data <- function(data = NULL, metadata = NULL) {
   invisible(hera_dot_call(
     "xeusr_display_data",
-    toJSON(data, auto_unbox = TRUE),
-    toJSON(metadata, auto_unbox = TRUE)
+    json_object(data),
+    json_object(metadata)
   ))
 }
 
 update_display_data <- function(data = NULL, metadata = NULL) {
   invisible(hera_dot_call(
     "xeusr_update_display_data",
-    toJSON(data, auto_unbox = TRUE),
-    toJSON(metadata, auto_unbox = TRUE)
+    json_object(data),
+    json_object(metadata)
   ))
 }
 

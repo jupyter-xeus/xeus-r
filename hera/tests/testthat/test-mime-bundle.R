@@ -38,3 +38,12 @@ test_that("help pages are plain text without overstrike", {
   expect_match(text, "Arithmetic Mean", fixed = TRUE)
   expect_false(grepl("\b", text, fixed = TRUE))
 })
+
+test_that("empty data and metadata are JSON objects", {
+  expect_equal(as.character(hera:::json_object(list())), "{}")
+  expect_equal(as.character(hera:::json_object(NULL)), "{}")
+  expect_equal(
+    as.character(hera:::json_object(list("text/plain" = "a"))),
+    '{"text/plain":"a"}'
+  )
+})
