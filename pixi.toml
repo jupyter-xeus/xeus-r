@@ -19,6 +19,7 @@ r-cpp11 = "*"
 r-cli = "*"
 r-glue = "*"
 r-jsonlite = "*"
+r-lifecycle = "*"
 r-r6 = "*"
 r-rlang = "*"
 pytest = "*"
@@ -44,6 +45,7 @@ emscripten_emscripten-wasm32 = "*"
 r-base = "*"
 r-rlang = "*"
 r-jsonlite = "*"
+r-lifecycle = "*"
 r-base64enc = "*"
 r-digest = "*"
 r-fastmap = "*"
@@ -79,6 +81,7 @@ r-rlang = "*"
 r-glue = "*"
 r-r6 = "*"
 r-jsonlite = "*"
+r-lifecycle = "*"
 r-cli = "*"
 r-dplyr = "*"
 r-htmltools = "*"
@@ -91,8 +94,13 @@ default = ["native"]
 wasm-build = ["wasm-build"]
 wasm-host = ["wasm-host"]
 
+# Used only when CMake creates a build tree, so an existing tree keeps
+# the generator it was configured with.
+[feature.native.activation.env]
+CMAKE_GENERATOR = "Ninja"
+
 [feature.native.tasks]
-build-native = 'bash dev/build.sh -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON'
+build-native = 'bash dev/build.sh -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON'
 test-native = "bash dev/test.sh"
 validate-native = "bash dev/validate.sh --fresh --native"
 lab = "bash dev/lab.sh"

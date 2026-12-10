@@ -17,15 +17,15 @@ case "${1:-}" in
         ;;
 esac
 
-if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" && "${CONDA_DEFAULT_ENV:-}" != "xeus-r-wasm-build" ]]; then
-    exec micromamba run -n xeus-r-wasm-build bash ./dev/open-jupyterlite-test-notebook.sh "$@"
+if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" ]]; then
+    exec pixi run --locked -e wasm-build open-jupyterlite-test-notebook "$@"
 fi
 
 source ./dev/common.sh
 
 ./dev/build.sh --platform wasm
 
-host_prefix="${XEUS_R_WASM_HOST_PREFIX:-${MAMBA_ROOT_PREFIX}/envs/xeus-r-wasm-host}"
+host_prefix="$XEUS_R_WASM_HOST_PREFIX"
 repo_dir="$PWD"
 lite_dir="$repo_dir/${XEUS_R_WASM_BUILD_DIR:-build-wasm}/jupyterlite"
 mkdir -p "$lite_dir"

@@ -65,17 +65,22 @@ In JupyterLite, run cells individually and skip the intentional infinite-loop
 interrupt test, which is for the native kernel. Press Ctrl+C in the terminal to
 stop the server. Add `--no-browser` to print the notebook URL without opening it.
 
+### Validate every target
+
+`./dev/validate.sh` runs the hera tests, then builds and tests the native
+and WebAssembly kernels, each through its Pixi task. Pass `--native`,
+`--wasm` or `--hera` to select one target, and `--fresh` to reconfigure.
+
 ### Call the development scripts directly
 
-The Pixi tasks use the scripts in [`dev/`](dev/). With the corresponding
-environment active, `dev/build.sh` and `dev/test.sh` default to native.
-Pass `--platform wasm` as the first option for WebAssembly. Extra build
+The Pixi tasks use the scripts in [`dev/`](dev/). Run them through
+`pixi run --locked [-e wasm-build]` so that they use the locked
+environment. `dev/build.sh` and `dev/test.sh` default to native. Pass
+`--platform wasm` as the first option for WebAssembly. Extra build
 arguments go to CMake. Extra test arguments go to pytest for native or
 CTest for WebAssembly.
 
 The released package is also available on conda-forge for Conda and Mamba.
-The environment YAML files in this repository support development with
-Micromamba.
 
 ## Documentation and contributing
 

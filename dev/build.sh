@@ -8,13 +8,13 @@ if [[ "${1:-}" == "--platform" ]]; then
 fi
 
 configure_wasm() {
-    if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" && "${CONDA_DEFAULT_ENV:-}" != "xeus-r-wasm-build" ]]; then
-        echo "Activate xeus-r-wasm-build first" >&2
+    if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" ]]; then
+        echo "Run the WebAssembly build through Pixi: pixi run --locked -e wasm-build build-wasm" >&2
         return 1
     fi
 
     export BUILD_PREFIX="$CONDA_PREFIX"
-    export PREFIX="${XEUS_R_WASM_HOST_PREFIX:-${MAMBA_ROOT_PREFIX}/envs/xeus-r-wasm-host}"
+    export PREFIX="$XEUS_R_WASM_HOST_PREFIX"
 
     if [[ ! -f "$PREFIX/lib/R/etc/Makeconf" ]]; then
         echo "WASM host environment not found: $PREFIX" >&2

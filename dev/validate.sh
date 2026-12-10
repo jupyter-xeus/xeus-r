@@ -51,37 +51,27 @@ while [[ $# -gt 0 ]]; do
 done
 
 validate_hera() {
-    Rscript --vanilla -e 'testthat::test_local("hera")'
+    pixi run --locked Rscript --vanilla -e 'testthat::test_local("hera")'
 }
 
 validate_native() {
     if "$fresh"; then
-        : "${CONDA_PREFIX:?Activate the native development environment first}"
-
-        ./dev/build.sh --fresh -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
-            -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DBUILD_TESTING=ON || return $?
+        pixi run --locked build-native --fresh || return $?
     else
-        ./dev/build.sh || return $?
+        pixi run --locked build-native || return $?
     fi
 
-    ./dev/test.sh
+    pixi run --locked test-native
 }
 
 validate_wasm() {
     if "$fresh"; then
-        micromamba run -n xeus-r-wasm-build \
-            bash dev/build.sh --platform wasm --fresh || return $?
+        pixi run --locked -e wasm-build build-wasm --fresh || return $?
     else
-        micromamba run -n xeus-r-wasm-build \
-            bash dev/build.sh --platform wasm || return $?
+        pixi run --locked -e wasm-build build-wasm || return $?
     fi
 
-    micromamba run -n xeus-r-wasm-build \
-        bash dev/test.sh --platform wasm
+    pixi run --locked -e wasm-build test-wasm
 }
 
 section() {

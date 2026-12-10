@@ -36,11 +36,16 @@ Read the relevant implementation and tests before making architectural changes.
 
 ## Development environment
 
-Use the repository-provided environment definitions:
+Development environments are defined with [Pixi](https://pixi.sh) in
+`pixi.toml` and locked in `pixi.lock`:
 
-- `environment-dev.yml` for native development.
-- `environment-wasm-build.yml` for the WebAssembly build environment.
-- `environment-wasm-host.yml` for the WebAssembly target environment.
+- `default` for native development.
+- `wasm-build` for the WebAssembly build tools (Linux x86-64 and Apple Silicon macOS).
+- `wasm-host` for the `emscripten-wasm32` target libraries, installed by the `wasm-build` tasks.
+
+Run commands with `pixi run --locked`, adding `-e wasm-build` for WebAssembly, so that they use the locked environments. CI uses the same lock file.
+
+`environment.yml` is the Binder environment and `docs/environment.yml` the Read the Docs environment. They are not development environments.
 
 Do not introduce machine-specific paths, assume a particular operating system, or modify dependency versions merely to work around local configuration problems.
 
@@ -48,12 +53,12 @@ The native CMake configuration installs `hera` into the development environment.
 
 ## Build and validation
 
-Prefer the development scripts in `dev/` over manually reproducing build commands.
+Prefer the Pixi tasks and the development scripts in `dev/` over manually reproducing build commands.
 
-Run commands from the repository root with the appropriate development environment available.
+Run commands from the repository root. `dev/validate.sh` runs each target through its Pixi task and only needs `pixi` on the `PATH`.
 
 ```bash
-# Incremental native and WebAssembly validation
+# Incremental hera, native and WebAssembly validation
 ./dev/validate.sh
 
 # Fresh CMake configuration and validation
@@ -69,20 +74,18 @@ Run commands from the repository root with the appropriate development environme
 For targeted development:
 
 ```bash
-./dev/build.sh
-./dev/test.sh
+pixi run --locked build-native
+pixi run --locked test-native
+pixi run --locked -e wasm-build build-wasm
+pixi run --locked -e wasm-build test-wasm
 ```
 
-Additional arguments to `dev/build.sh` are passed to CMake. Additional arguments to `dev/test.sh` are passed to pytest.
-
-Both scripts default to the native target. Pass `--platform wasm` before
-other arguments to select WebAssembly. In that mode `dev/test.sh`
-passes additional arguments to CTest.
+These tasks call `dev/build.sh` and `dev/test.sh`. Additional arguments to the build tasks are passed to CMake. Additional arguments to `test-native` are passed to pytest, and to `test-wasm` are passed to CTest. `test-wasm` builds the WebAssembly kernel first.
 
 For example:
 
 ```bash
-./dev/test.sh -k comm
+pixi run --locked test-native -k comm
 ```
 
 Desktop builds run the continuous R main loop. WebAssembly steps the R
@@ -90,6 +93,8 @@ REPL a line at a time (`src/xr_repl_step.hpp`) so it can yield to the
 browser. The stepping driver has dedicated C++ tests.
 
 The validation script builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
+
+CI fails when building changes the working tree, for example when Air reformats hera or roxygen2 regenerates its documentation. Build before committing and include the resulting changes.
 
 Use fresh configuration when changing CMake configuration, dependencies or toolchains.
 
@@ -127,9 +132,10 @@ Roxygen2 is a development dependency, not a runtime dependency.
 
 - Prefer packages from the tidyverse and r-lib ecosystems.
 - Packages may be added to hera's `Imports` or `Suggests` when they are available on conda-forge.
-- Keep the environment definitions in step with `hera/DESCRIPTION`:
-  - runtime dependencies (`Imports`) in `environment-dev.yml`, `environment-wasm-build.yml` and `environment-wasm-host.yml`;
-  - test and development dependencies (`Suggests`, tooling) in `environment-dev.yml`.
+- Keep `pixi.toml` in step with `hera/DESCRIPTION`:
+  - runtime dependencies (`Imports`) in the `native`, `wasm-build` and `wasm-host` features;
+  - test and development dependencies (`Suggests`, tooling) in the `native` feature.
+- Run `pixi lock` after changing `pixi.toml` and commit `pixi.lock` with it. Update locked versions deliberately, not as a side effect of unrelated changes.
 
 ### R source formatting
 
@@ -147,8 +153,7 @@ To check formatting without modifying files:
 
     ./dev/format.sh --check
 
-Use the Air version specified in the development environment
-definitions. Avoid manual formatting changes that conflict
+Use the Air version pinned in `pixi.toml`. Avoid manual formatting changes that conflict
 with Air.
 
 ## C++ conventions

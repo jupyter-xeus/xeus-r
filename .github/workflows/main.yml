@@ -69,6 +69,15 @@ jobs:
       - name: Build and install
         run: pixi run --locked build-native
 
+      - name: Check generated files are up to date
+        run: |
+          if [[ -n "$(git status --porcelain)" ]]; then
+            git status --short
+            git diff
+            echo "::error::The build formatted or regenerated files. Run 'pixi run --locked build-native' and commit the changes."
+            exit 1
+          fi
+
       - name: C++ tests
         run: pixi run --locked ctest --test-dir build/ --output-on-failure --no-tests=error
 
