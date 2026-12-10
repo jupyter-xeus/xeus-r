@@ -67,7 +67,7 @@ To build the kernel and open the manual-testing notebook in local
 JupyterLite, run:
 
 ```bash
-pixi run --locked -e wasm-build lite
+pixi run --locked -e wasm-build open-jupyterlite-test-notebook
 ```
 
 Press Ctrl+C in the terminal to stop the server. Pass `--no-browser` to
@@ -86,7 +86,7 @@ environment active, you can invoke them directly:
 | `dev/test.sh` | Run C++ and kernel tests. Extra arguments go to pytest. |
 | `dev/validate.sh --native` | Build and test both native REPL modes. Add `--fresh` after switching environments. |
 | `dev/lab.sh` | Open the manual-testing notebook with the installed native kernel. |
-| `dev/lite.sh` | Build the WebAssembly kernel and open the manual-testing notebook in JupyterLite. |
+| `dev/open-jupyterlite-test-notebook.sh` | Build the WebAssembly kernel and open the manual-testing notebook in JupyterLite. |
 
 Both `dev/build.sh` and `dev/test.sh` default to native. Pass `--platform wasm`
 before other arguments to build or test WebAssembly. In that mode

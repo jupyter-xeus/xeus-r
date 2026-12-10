@@ -18,7 +18,7 @@ case "${1:-}" in
 esac
 
 if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" && "${CONDA_DEFAULT_ENV:-}" != "xeus-r-wasm-build" ]]; then
-    exec micromamba run -n xeus-r-wasm-build bash ./dev/lite.sh "$@"
+    exec micromamba run -n xeus-r-wasm-build bash ./dev/open-jupyterlite-test-notebook.sh "$@"
 fi
 
 source ./dev/common.sh

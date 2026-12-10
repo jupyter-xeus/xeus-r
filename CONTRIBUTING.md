@@ -36,7 +36,7 @@ Clear the notebook's outputs before committing changes to it.
 To try the same notebook in JupyterLite, run:
 
 ```bash
-pixi run --locked -e wasm-build lite
+pixi run --locked -e wasm-build open-jupyterlite-test-notebook
 ```
 
 The launcher builds the local WebAssembly kernel and opens the notebook

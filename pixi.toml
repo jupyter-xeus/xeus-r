@@ -112,7 +112,7 @@ env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }
 cmd = "bash dev/test.sh --platform wasm"
 depends-on = ["build-wasm"]
 
-[feature.wasm-build.tasks.lite]
-cmd = "bash dev/lite.sh"
+[feature.wasm-build.tasks.open-jupyterlite-test-notebook]
+cmd = "bash dev/open-jupyterlite-test-notebook.sh"
 depends-on = ["wasm-host"]
 env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }
