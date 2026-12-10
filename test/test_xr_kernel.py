@@ -1722,6 +1722,48 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         return results[0]
 
+    def assert_execute_ok(self, code):
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=code)
+
+        self.assertEqual(
+            reply["content"]["status"],
+            "ok",
+            reply["content"],
+        )
+
+        return messages
+
+    def test_clear_workspace(self):
+        # Clearing the global environment must not remove state the
+        # kernel needs to run the next cells.
+        self.assert_text_result("1 + 1", "2")
+
+        self.assert_execute_ok("rm(list = ls(all.names = TRUE))")
+
+        self.assert_text_result("1 + 2", "3")
+        self.assert_text_result("2 + 2", "4")
+
+    def test_remove_task_callbacks(self):
+        # Removing the kernel's task callback must break neither the
+        # cell that removes it nor the next ones.
+        self.assert_text_result("1 + 1", "2")
+
+        self.assert_execute_ok(
+            "removeTaskCallback('xeus_r_repl_completion')"
+        )
+
+        self.assert_text_result("1 + 2", "3")
+
+        self.assert_text_result(
+            "invisible(removeTaskCallback('xeus_r_repl_completion'))\n"
+            "2 + 2",
+            "4",
+        )
+
+        self.assert_text_result("2 + 3", "5")
+
     def test_native_interrupt(self):
         self.require_native_repl()
 

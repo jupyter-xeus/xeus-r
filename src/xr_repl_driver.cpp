@@ -1,8 +1,7 @@
 #include "xr_repl_driver.hpp"
 #include "xr_safe.hpp"
 #include "xr_internals.hpp"
-
-#include <cpp11/function.hpp>
+#include "rtools.hpp"
 
 #include <stdexcept>
 
@@ -18,16 +17,6 @@ namespace xeus_r::r
         }
 
         safe_execute([&]() {
-            SEXP symbol = Rf_install(".xeus_r_repl");
-
-            if (Rf_findVarInFrame(R_GlobalEnv, symbol)
-                != R_UnboundValue)
-            {
-                throw std::logic_error(
-                    "REPL state binding already exists"
-                );
-            }
-
             m_state.emplace(
                 cpp11::safe[R_NewEnv](
                     R_EmptyEnv,
@@ -59,53 +48,10 @@ namespace xeus_r::r
                 m_state->data()
             );
 
-            cpp11::safe[Rf_defineVar](
-                symbol,
-                m_state->data(),
-                R_GlobalEnv
-            );
-
-            const char* code = R"R(
-                base::local({
-                    state <- .xeus_r_repl
-
-                    base::addTaskCallback(
-                        function(expr, value, ok, visible) {
-                            if (base::sys.nframe() == 1L) {
-                                state$completed <- ok
-                            }
-
-                            TRUE
-                        },
-                        name = "xeus_r_repl_completion"
-                    )
-                })
-            )R";
-
-            cpp11::sexp text = cpp11::as_sexp(code);
-
-            ParseStatus status = PARSE_NULL;
-
-            cpp11::sexp expressions =
-                cpp11::safe[R_ParseVector](
-                    text,
-                    -1,
-                    &status,
-                    R_NilValue
-                );
-
-            if (status != PARSE_OK ||
-                Rf_xlength(expressions.data()) != 1)
-            {
-                throw std::runtime_error(
-                    "Cannot parse REPL task callback"
-                );
-            }
-
-            cpp11::safe[Rf_eval](
-                VECTOR_ELT(expressions.data(), 0),
-                R_GlobalEnv
-            );
+            // hera keeps the state in its namespace, out of the
+            // user's workspace, and registers the completion
+            // callback (hera/R/repl.R).
+            invoke_hera_fn("repl_attach", m_state->data());
         });
     }
 
@@ -117,14 +63,7 @@ namespace xeus_r::r
         }
 
         safe_execute([&]() {
-            cpp11::package("base")["removeTaskCallback"](
-                "xeus_r_repl_completion"
-            );
-
-            cpp11::package("base")["rm"](
-                ".xeus_r_repl",
-                cpp11::named_arg("envir") = R_GlobalEnv
-            );
+            invoke_hera_fn("repl_detach");
         });
 
         abort_delivery();
@@ -214,6 +153,9 @@ namespace xeus_r::r
             );
         }
 
+        // User code may have removed the completion callback.
+        invoke_hera_fn("repl_ensure_completion");
+
         Rf_defineVar(
             m_value_symbol,
             result.value,
@@ -227,8 +169,8 @@ namespace xeus_r::r
         );
 
         const char* code = result.visible
-            ? ".xeus_r_repl$value\n"
-            : "base::invisible(.xeus_r_repl$value)\n";
+            ? "hera:::the$repl$value\n"
+            : "base::invisible(hera:::the$repl$value)\n";
 
         if (consume_nested_console())
         {
@@ -253,6 +195,8 @@ namespace xeus_r::r
                 "No deferred result"
             );
         }
+
+        invoke_hera_fn("repl_ensure_completion");
 
         Rf_defineVar(
             m_completed_symbol,
