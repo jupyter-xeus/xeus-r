@@ -102,7 +102,6 @@ CMAKE_GENERATOR = "Ninja"
 [feature.native.tasks]
 build-native = 'bash dev/build.sh -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON'
 test-native = "bash dev/test.sh"
-validate-native = "bash dev/validate.sh --fresh --native"
 lab = "bash dev/lab.sh"
 
 [feature.wasm-build.tasks.wasm-host]

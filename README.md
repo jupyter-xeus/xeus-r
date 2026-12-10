@@ -36,7 +36,8 @@ jupyter lab
 
 ## Use xeus-r
 
-Create a notebook and select the **R (xr)** kernel. To try xeus-r without a
+Create a notebook and select the xr kernel, which is listed with your R
+version, for example **R 4.5 (xr)**. To try xeus-r without a
 local install, open [JupyterLite](https://jupyter-xeus.github.io/xeus-r/)
 or use the Binder badge above.
 
@@ -47,26 +48,23 @@ installs the required environments from `pixi.lock`.
 
 ### Native development
 
-On Linux or macOS, start with a clean build and run the kernel tests:
+On Linux or macOS, start with a clean build and run the native tests:
 
 ```bash
-pixi run --locked validate-native
+./dev/validate.sh --native --fresh
 ```
-
-The desktop kernel uses R’s continuous REPL. The WebAssembly kernel has
-a separate test task below.
 
 Use these tasks during development:
 
 | Command | What it does |
 | --- | --- |
-| `pixi run --locked build-native` | Configure, build, and install the kernel in the Pixi environment. Add `--fresh` after switching environments. |
+| `pixi run --locked build-native` | Configure, build, and install the kernel in the Pixi environment. Pass `--fresh`, as in `pixi run --locked build-native --fresh`, to discard the CMake configuration of `build/` and configure it again, and to regenerate hera's documentation, for example when it was configured outside Pixi or after changing dependencies. |
 | `pixi run --locked test-native` | Run the C++ tests and native kernel tests. Pass a pytest filter such as `-k comm` to run a subset of kernel tests. |
 | `pixi run --locked lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) with the kernel you built. |
 
 ### WebAssembly development
 
-The local Wasm build tasks support Linux x86-64 and Apple Silicon macOS.
+The local WebAssembly build tasks support Linux x86-64 and Apple Silicon macOS.
 Pixi installs the Emscripten tools and the `emscripten-wasm32` target
 environment separately.
 
