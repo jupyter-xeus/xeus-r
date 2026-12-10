@@ -105,3 +105,26 @@ test_that("plots keep the options in effect when they were captured", {
 
   expect_identical(attr(plot, "hera_plot_options")$width, 3)
 })
+
+test_that("a plot that cannot be rendered is an error naming the plot size", {
+  withr::local_options(
+    jupyter.plot_width = 2,
+    jupyter.plot_height = 1,
+    jupyter.plot_res = 100
+  )
+
+  grDevices::pdf(NULL)
+  grDevices::dev.control(displaylist = "enable")
+  plot(1:3, main = "small")
+  plot <- grDevices::recordPlot()
+  grDevices::dev.off()
+
+  cnd <- expect_error(
+    hera:::send_plot(plot),
+    class = "hera_plot_render_error"
+  )
+
+  expect_match(conditionMessage(cnd), "Unable to render the plot as image/png")
+  expect_match(conditionMessage(cnd), "2 x 1 in at 100 ppi", fixed = TRUE)
+  expect_s3_class(cnd$parent, "error")
+})

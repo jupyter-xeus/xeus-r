@@ -2364,6 +2364,33 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             {"width": 100, "height": 75},
         )
 
+    def test_graphics_render_error(self):
+        # A plot that cannot be rendered as the cell ends fails the cell
+        # with R's error and the plot options, and the kernel stays usable.
+        reply, messages = self.execute_helper(code="""
+            hera::cell_options(
+                jupyter.plot_width = 2,
+                jupyter.plot_height = 1,
+                jupyter.plot_res = 100,
+                jupyter.plot_mimetypes = c("text/plain", "image/png")
+            )
+            plot(1:3, main = "small")
+        """)
+
+        content = reply["content"]
+        self.assertEqual(content["status"], "error", content)
+        self.assertEqual(content["ename"], "hera_plot_render_error")
+        self.assertIn("Unable to render the plot as image/png", content["evalue"])
+        self.assertIn("2 x 1 in at 100 ppi", content["evalue"])
+        self.assertIn("jupyter.plot_width", content["evalue"])
+
+        errors = self.message_contents(messages, "error")
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0]["evalue"], content["evalue"])
+
+        reply, _ = self.execute_helper(code="1 + 1")
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
     def test_graphics_multiple_pages(self):
         self.assert_plot_count("""
             for (i in seq_len(3L)) {

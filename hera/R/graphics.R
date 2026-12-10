@@ -42,7 +42,10 @@ send_plot <- function(plot) {
   metadata <- namedlist()
 
   for (mime in getOption("jupyter.plot_mimetypes")) {
-    rendered <- plot_render(plot, mime, opts)
+    rendered <- tryCatch(
+      plot_render(plot, mime, opts),
+      error = function(cnd) plot_render_error(cnd, mime, opts)
+    )
 
     # A format this R cannot produce, for lack of a graphics device, is
     # left out.
@@ -125,6 +128,38 @@ plot_render <- function(plot, mime, opts = plot_options()) {
     ),
     cli::cli_abort("Unsupported plot MIME type: {.val {mime}}.")
   )
+}
+
+# Signals that the plot could not be rendered as `mime`, with R's error
+# and the plot options in effect. Too small a plot for its margins is the
+# usual cause: R then reports "figure margins too large" or "invalid
+# graphics state".
+plot_render_error <- function(cnd, mime, opts) {
+  message <- paste0(
+    "Unable to render the plot as ",
+    mime,
+    ": ",
+    conditionMessage(cnd),
+    "\n",
+    "The plot is ",
+    opts$width,
+    " x ",
+    opts$height,
+    " in at ",
+    opts$res,
+    " ppi, with font size ",
+    opts$pointsize,
+    ". A plot too small for its margins cannot be drawn: ",
+    "see the jupyter.plot_width, jupyter.plot_height, jupyter.plot_res ",
+    "and jupyter.plot_pointsize options."
+  )
+
+  stop(errorCondition(
+    message,
+    class = "hera_plot_render_error",
+    call = NULL,
+    parent = cnd
+  ))
 }
 
 plot_pdf_device <- function(file, opts, title) {

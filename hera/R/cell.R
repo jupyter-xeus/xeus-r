@@ -105,12 +105,23 @@ cell_abort_execution <- function() {
   invisible(NULL)
 }
 
+# Ends a cell whose code completed. Returns NULL, or the error that
+# prevented its last plot from being published, as c(name, message): the
+# host reports it as the cell's error.
 cell_finish_execution <- function() {
   on.exit(cell_end())
 
-  if (!is.null(the$cell$graphics_device)) {
-    graphics_end()
+  if (is.null(the$cell$graphics_device)) {
+    return(NULL)
   }
 
-  invisible(NULL)
+  tryCatch(
+    {
+      graphics_end()
+      NULL
+    },
+    error = function(cnd) {
+      c(conditions_format_name(cnd), conditions_format_message(cnd))
+    }
+  )
 }
