@@ -2448,6 +2448,23 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         reply, _ = self.execute_helper(code="1 + 1")
         self.assertEqual(reply["content"]["status"], "ok", reply["content"])
 
+    def test_view_unavailable(self):
+        # utils::View() either opens R's data viewer on the kernel's
+        # machine, or explains why it cannot. The kernel stays usable.
+        for code in ("View(head(iris))", "utils::View(head(iris))"):
+            with self.subTest(code=code):
+                reply, _ = self.execute_helper(code=code)
+                content = reply["content"]
+
+                if content["status"] == "error":
+                    self.assertEqual(content["ename"], "hera_view_unavailable")
+                    self.assertIn("print() or head()", content["evalue"])
+
+                reply, _ = self.execute_helper(code="1 + 1")
+                self.assertEqual(
+                    reply["content"]["status"], "ok", reply["content"]
+                )
+
     def test_graphics_multiple_pages(self):
         self.assert_plot_count("""
             for (i in seq_len(3L)) {
