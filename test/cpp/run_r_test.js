@@ -37,6 +37,9 @@ createModule({
             ENV.R_INSTALL_LIBRARY = "/lib/R/library";
             ENV.R_ENVIRON = "/lib/R/etc/Renviron";
             ENV.R_ENABLE_JIT = "0";
+            // English messages, which the tests compare with English
+            // text, as for the native tests.
+            ENV.LANGUAGE = "en";
         }
     ]
 }).catch((error) => {
