@@ -581,7 +581,8 @@ void interpreter::execute_request_impl(
             m_session,
             code,
             execution_count,
-            config.silent
+            config.silent,
+            config.allow_stdin
         );
 
         if (outcome.error)

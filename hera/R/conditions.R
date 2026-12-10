@@ -363,3 +363,33 @@ conditions_format_frames <- function(trace, offset = 0L) {
     use.names = FALSE
   )
 }
+
+# Called by the host when R asks for console input (readline(), menu(),
+# scan(), browser(), ...) and the frontend does not answer input requests,
+# as when Jupyter's allow_stdin is false. Signals an error, except at a
+# browser() prompt: see below.
+conditions_input_unavailable <- function() {
+  cnd <- errorCondition(
+    paste(
+      "Console input is not available:",
+      "the frontend does not answer input requests (allow_stdin is false)."
+    ),
+    class = "hera_input_unavailable",
+    call = NULL
+  )
+
+  # An error at a browser() prompt returns to that prompt, which would ask
+  # for input again, and so would the "abort" restart. Record the condition
+  # for the error reply, and return: the host then answers the prompt with
+  # Q, which leaves the browser and ends the cell.
+  if (conditions_in_browser()) {
+    conditions_observe(cnd)
+    return(invisible(NULL))
+  }
+
+  stop(cnd)
+}
+
+conditions_in_browser <- function() {
+  !is.null(findRestart("browser"))
+}

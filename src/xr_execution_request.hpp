@@ -32,6 +32,9 @@ namespace xeus_r::r
         std::string code;
         int execution_count;
         bool silent;
+        // Whether the frontend answers input requests (Jupyter's
+        // allow_stdin).
+        bool allow_stdin;
 
         session::completion<execution_outcome> completion;
 
@@ -39,11 +42,13 @@ namespace xeus_r::r
             std::string code,
             int execution_count,
             bool silent,
+            bool allow_stdin,
             session::completion<execution_outcome>&& completion
         )
             : code(std::move(code))
             , execution_count(execution_count)
             , silent(silent)
+            , allow_stdin(allow_stdin)
             , completion(std::move(completion))
         {
         }

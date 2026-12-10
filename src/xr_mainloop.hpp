@@ -33,7 +33,8 @@ namespace xeus_r
             session& session,
             const std::string& code,
             int execution_count,
-            bool silent
+            bool silent,
+            bool allow_stdin
         );
     }
 }

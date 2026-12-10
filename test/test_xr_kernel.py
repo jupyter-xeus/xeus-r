@@ -3517,6 +3517,86 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.flush_channels()
 
+    def execute_without_stdin(self, code, timeout=15):
+        # Sends `code` with allow_stdin = False, as nbclient does, and
+        # fails if no reply arrives in time instead of hanging.
+        self.flush_channels()
+
+        msg_id = self.kc.execute(code, allow_stdin=False)
+        messages = []
+        deadline = monotonic() + timeout
+
+        while True:
+            remaining = deadline - monotonic()
+            self.assertGreater(
+                remaining, 0, f"No reply to {code!r} without stdin"
+            )
+
+            try:
+                msg = self.kc.get_iopub_msg(timeout=remaining)
+            except Empty:
+                self.fail(f"No reply to {code!r} without stdin")
+
+            if msg["parent_header"].get("msg_id") != msg_id:
+                continue
+
+            if (
+                msg["msg_type"] == "status"
+                and msg["content"]["execution_state"] == "idle"
+            ):
+                break
+
+            messages.append(msg)
+
+        reply = self.kc.get_shell_msg(timeout=timeout)
+        self.assertEqual(reply["parent_header"].get("msg_id"), msg_id)
+
+        return reply, messages
+
+    def assert_input_unavailable(self, code):
+        reply, messages = self.execute_without_stdin(code)
+
+        content = reply["content"]
+        self.assertEqual(content["status"], "error", content)
+        self.assertEqual(content["ename"], "hera_input_unavailable")
+        self.assertIn("allow_stdin is false", content["evalue"])
+        self.assertEqual(
+            len(self.message_contents(messages, "error")), 1
+        )
+
+        reply, _ = self.execute_helper(code="1 + 1")
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+    def test_input_without_stdin_readline(self):
+        self.assert_input_unavailable('readline("> ")')
+
+    def test_input_without_stdin_menu(self):
+        self.assert_input_unavailable('menu(c("a", "b"))')
+
+    def test_input_without_stdin_browser(self):
+        self.assert_input_unavailable("""
+            f <- function() {
+                browser()
+                1
+            }
+            f()
+        """)
+
+    def test_input_without_stdin_is_catchable(self):
+        reply, messages = self.execute_without_stdin("""
+            tryCatch(
+                readline("> "),
+                hera_input_unavailable = function(e) "no input"
+            )
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(
+            results[0]["data"]["text/plain"], '[1] "no input"'
+        )
+
     @staticmethod
     def stream_text(messages, name):
         return "".join(
