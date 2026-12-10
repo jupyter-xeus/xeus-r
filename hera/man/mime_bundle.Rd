@@ -11,11 +11,17 @@ mime_bundle(x, mimetypes = mime_types(x), ...)
 
 \item{mimetypes}{mime types}
 
-\item{...}{Additional arguments for MIME bundle preparation,
-such as \code{metadata} and \code{error_handler}.}
+\item{...}{Additional arguments for methods.}
+}
+\value{
+A list with \code{data}, the representations named by MIME type, and
+\code{metadata}.
 }
 \description{
-bundle an object
+Representations of an object as Jupyter MIME types. Methods for a class
+return the representations they can produce among \code{mimetypes}, and leave
+out the others. The default method produces \code{text/plain}, the text that
+\code{print()} writes.
 }
 \examples{
 mime_bundle(letters)

@@ -18,7 +18,6 @@ dependencies:
   - r-glue
   - r-jsonlite
   - r-r6
-  - r-repr
   - r-rlang
   # Test dependencies
   - pytest
