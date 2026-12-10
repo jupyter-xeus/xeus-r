@@ -32,6 +32,25 @@ namespace xeus_r::r
         UNPROTECT(3);
     }
 
+    void conditions_input_unavailable()
+    {
+        SEXP package = PROTECT(
+            Rf_mkString("hera")
+        );
+
+        SEXP ns = PROTECT(
+            R_FindNamespace(package)
+        );
+
+        SEXP call = PROTECT(
+            Rf_lang1(Rf_install("conditions_input_unavailable"))
+        );
+
+        Rf_eval(call, ns);
+
+        UNPROTECT(3);
+    }
+
     bool conditions_presentation_end()
     {
         return safe_execute([]() {

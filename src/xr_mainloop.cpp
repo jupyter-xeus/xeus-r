@@ -596,6 +596,18 @@ namespace
                 state.renderer.evaluating()
             );
 
+            // The frontend does not answer input requests: fail at
+            // once rather than wait for a reply that never comes. At a
+            // browser() prompt, hera returns instead, and c continues
+            // evaluation: browser() does not stop, as in non-interactive
+            // R.
+            if (state.pending && !state.pending->allow_stdin)
+            {
+                r::conditions_input_unavailable();
+
+                return return_input("c\n", buffer, length);
+            }
+
             return state.nested_read_console(
                 prompt,
                 buffer,
@@ -724,10 +736,11 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
     session& session,
     const std::string& code,
     int execution_count,
-    bool silent
+    bool silent,
+    bool allow_stdin
 )
 {
-    auto schedule = [code, execution_count, silent, &session](
+    auto schedule = [code, execution_count, silent, allow_stdin, &session](
             session::completion<execution_outcome>& completion
         ) {
             if (native_console == nullptr ||
@@ -749,6 +762,7 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
                 code,
                 execution_count,
                 silent,
+                allow_stdin,
                 std::move(completion)
             );
         };
