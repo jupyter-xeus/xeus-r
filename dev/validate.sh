@@ -14,7 +14,7 @@ Build modes:
 
 Targets:
   --hera          Validate Hera R package only
-  --native        Validate the native kernel with the continuous R REPL
+  --native        Validate the native kernel only
   --wasm          Validate WebAssembly build only
   --all           Validate all targets (default)
 
@@ -51,37 +51,28 @@ while [[ $# -gt 0 ]]; do
 done
 
 validate_hera() {
-    Rscript --vanilla -e 'testthat::test_local("hera")'
+    pixi run test-hera
 }
 
 validate_native() {
     if "$fresh"; then
-        : "${CONDA_PREFIX:?Activate the native development environment first}"
-
-        ./dev/build.sh --fresh -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
-            -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DBUILD_TESTING=ON || return $?
+        pixi run build --fresh || return $?
     else
-        ./dev/build.sh || return $?
+        pixi run build || return $?
     fi
 
-    ./dev/test.sh
+    pixi run test-cpp || return $?
+    pixi run test-kernel
 }
 
 validate_wasm() {
     if "$fresh"; then
-        micromamba run -n xeus-r-wasm-build \
-            bash dev/build-wasm.sh --fresh || return $?
+        pixi run build-wasm --fresh || return $?
     else
-        micromamba run -n xeus-r-wasm-build \
-            bash dev/build-wasm.sh || return $?
+        pixi run build-wasm || return $?
     fi
 
-    micromamba run -n xeus-r-wasm-build \
-        bash dev/test-wasm.sh
+    pixi run test-wasm
 }
 
 section() {

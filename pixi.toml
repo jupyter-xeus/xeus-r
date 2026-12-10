@@ -1,0 +1,131 @@
+[workspace]
+name = "xeus-r"
+channels = ["conda-forge"]
+platforms = ["linux-64", "osx-64", "osx-arm64", "win-64", "emscripten-wasm32"]
+
+[feature.native]
+platforms = ["linux-64", "osx-64", "osx-arm64", "win-64"]
+
+[feature.native.dependencies]
+make = "*"
+cmake = "*"
+cxx-compiler = "*"
+ninja = "*"
+xeus = ">=6.2.0"
+xeus-zmq = ">=4.1.2,<5.0"
+nlohmann_json = "*"
+r-base = "=4.5.3"
+r-cpp11 = "*"
+r-cli = "*"
+r-glue = "*"
+r-jsonlite = "*"
+r-lifecycle = "*"
+r-r6 = "*"
+r-rlang = "*"
+pytest = "*"
+jupyter_kernel_test = "<0.8"
+nbval = "*"
+pytest-rerunfailures = "*"
+r-ggplot2 = "*"
+r-htmltools = "*"
+r-testthat = "*"
+r-withr = "*"
+r-roxygen2 = "*"
+air = "=0.13.0"
+jupyterlab = "*"
+
+[feature.wasm-build]
+platforms = ["linux-64", "osx-arm64"]
+channels = [{ channel = "https://repo.prefix.dev/emscripten-forge-4x", priority = 1 }]
+
+[feature.wasm-build.dependencies]
+cmake = "*"
+pkg-config = "*"
+emscripten_emscripten-wasm32 = "*"
+r-base = "*"
+r-rlang = "*"
+r-jsonlite = "*"
+r-lifecycle = "*"
+r-base64enc = "*"
+r-digest = "*"
+r-fastmap = "*"
+r-htmltools = "*"
+r-cli = "*"
+r-glue = "*"
+r-vctrs = "*"
+r-r6 = "*"
+jupyter_server = "*"
+jupyterlite-core = "*"
+jupyterlite-xeus = "*"
+r-roxygen2 = "*"
+air = "=0.13.0"
+
+[feature.wasm-host]
+platforms = ["emscripten-wasm32"]
+channels = [{ channel = "https://repo.prefix.dev/emscripten-forge-4x", priority = 1 }]
+
+[feature.wasm-host.dependencies]
+nlohmann_json = "*"
+nlohmann_json-abi = "*"
+xeus-lite = ">=5.0,<6.0"
+xeus = ">=6.0.6"
+pcre2 = "*"
+zlib = "*"
+xz = "*"
+bzip2 = "*"
+libiconv = "*"
+libflang = "*"
+r-base = "*"
+r-cpp11 = "*"
+r-rlang = "*"
+r-glue = "*"
+r-r6 = "*"
+r-jsonlite = "*"
+r-lifecycle = "*"
+r-cli = "*"
+r-dplyr = "*"
+r-htmltools = "*"
+r-ggplot2 = "*"
+r-munsell = "*"
+r-colorspace = "*"
+
+[environments]
+default = ["native"]
+wasm-build = ["wasm-build"]
+wasm-host = ["wasm-host"]
+
+[feature.native.tasks.build]
+cmd = 'bash dev/build.sh -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON'
+# CMake uses this only when it creates a build tree, so an existing tree
+# keeps the generator it was configured with.
+env = { CMAKE_GENERATOR = "Ninja" }
+
+[feature.native.tasks]
+test = "bash dev/test.sh"
+test-cpp = "bash dev/test.sh --cpp"
+test-kernel = "bash dev/test.sh --kernel"
+test-hera = "bash dev/test.sh --hera"
+lab = "bash dev/lab.sh"
+validate = "bash dev/validate.sh"
+format = "bash dev/format.sh"
+document = "bash dev/document.sh"
+
+[feature.wasm-build.tasks.wasm-host]
+cmd = "pixi install --locked -e wasm-host --platform emscripten-wasm32"
+
+[feature.wasm-build.activation.env]
+XEUS_R_WASM_BUILD_DIR = "build-wasm/pixi"
+
+[feature.wasm-build.tasks.build-wasm]
+cmd = "bash dev/build.sh --platform wasm"
+depends-on = ["wasm-host"]
+env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }
+
+[feature.wasm-build.tasks.test-wasm]
+cmd = "bash dev/test.sh --platform wasm"
+depends-on = ["build-wasm"]
+
+[feature.wasm-build.tasks.open-jupyterlite-test-notebook]
+cmd = "bash dev/open-jupyterlite-test-notebook.sh"
+depends-on = ["wasm-host"]
+env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }

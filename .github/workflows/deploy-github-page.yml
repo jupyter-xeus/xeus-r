@@ -25,63 +25,24 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install micromamba
-        uses: mamba-org/setup-micromamba@v3
+      - name: Install Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
         with:
-          environment-file: environment-wasm-build.yml
-          init-shell: bash
-          environment-name: xeus-r-wasm-build
+          pixi-version: v0.86.0
+          environments: wasm-build
+          locked: true
+          activate-environment: wasm-build
 
-      - name: Set ncpus
-        run: echo "ncpus=$(nproc --all)" >> $GITHUB_ENV
-
-      - name: Build xeus-r
-        shell: bash -l {0}
-        run: |
-          micromamba create -f environment-wasm-host.yml --platform=emscripten-wasm32
-
-          set -eux
-
-          # to avoid errors like:
-          #   clang++: error: unsupported option '-march=' for target 'wasm32-unknown-emscripten'
-          # we just clear the flags here
-          export CFLAGS=""
-          export CXXFLAGS=""
-          export LDFLAGS=""
-
-          export PREFIX=$MAMBA_ROOT_PREFIX/envs/xeus-r-wasm-host
-          echo "PREFIX=$PREFIX" >> $GITHUB_ENV
-          export CMAKE_PREFIX_PATH=$PREFIX
-          export CMAKE_SYSTEM_PREFIX_PATH=$PREFIX
-
-          # NOTE: this is needed to build hera without cross-r-base
-          export BUILD_PREFIX=$MAMBA_ROOT_PREFIX/envs/xeus-r-wasm-build
-          echo "R_HOME=${PREFIX}/lib/R"       > "${BUILD_PREFIX}/lib/R/etc/Makeconf"
-          cat "${PREFIX}/lib/R/etc/Makeconf" >> "${BUILD_PREFIX}/lib/R/etc/Makeconf"
-
-          ${BUILD_PREFIX}/bin/R CMD INSTALL ./hera --no-byte-compile --no-test-load --library=${BUILD_PREFIX}/lib/R/library/
-          rm -rf ${PREFIX}/lib/R/library/hera
-          cp -r ${BUILD_PREFIX}/lib/R/library/hera ${PREFIX}/lib/R/library/hera
-
-          emcmake cmake . \
-            -DCMAKE_BUILD_TYPE=Release                        \
-            -DCMAKE_PREFIX_PATH=$PREFIX                       \
-            -DCMAKE_INSTALL_PREFIX=$PREFIX                    \
-            -DCMAKE_FIND_ROOT_PATH=$PREFIX                    \
-            -DXEUS_R_EMSCRIPTEN_WASM_BUILD=ON                 \
-            -DBUILD_TESTING=ON
-          emmake make -j ${{ env.ncpus }} install
-
-      - name: WASM C++ tests
-        shell: bash -l {0}
-        run: ctest --output-on-failure --no-tests=error
+      - name: Build and test xeus-r for WebAssembly
+        run: pixi run --locked test-wasm
 
       - name: JupyterLite integration
-        shell: bash -l {0}
+        shell: bash
         run: |
+          wasm_host="$PWD/.pixi/envs/wasm-host"
           jupyter lite build \
-              --XeusAddon.prefix=${{ env.PREFIX }} \
-              --XeusAddon.mounts=${{ env.PREFIX }}/lib/R/library/hera:/lib/R/library/hera \
+              --XeusAddon.prefix="$wasm_host" \
+              --XeusAddon.mounts="$wasm_host/lib/R/library/hera:/lib/R/library/hera" \
               --XeusAddon.mounts=wasm_patches/Rprofile.site:/lib/R/etc \
               --XeusAddon.mounts=wasm_patches/.Rprofile:/home/web_user \
               --XeusAddon.default_channels=https://repo.prefix.dev/emscripten-forge-4x \

@@ -36,11 +36,16 @@ Read the relevant implementation and tests before making architectural changes.
 
 ## Development environment
 
-Use the repository-provided environment definitions:
+Development environments are defined with [Pixi](https://pixi.sh) in
+`pixi.toml` and locked in `pixi.lock`:
 
-- `environment-dev.yml` for native development.
-- `environment-wasm-build.yml` for the WebAssembly build environment.
-- `environment-wasm-host.yml` for the WebAssembly target environment.
+- `default` for native development.
+- `wasm-build` for the WebAssembly build tools (Linux x86-64 and Apple Silicon macOS).
+- `wasm-host` for the `emscripten-wasm32` target libraries, installed by the `wasm-build` tasks.
+
+Run development commands as Pixi tasks with `pixi run <task>`. Pixi selects the environment each task needs. CI runs the same tasks with `--locked`.
+
+`environment.yml` is the Binder environment and `docs/environment.yml` the Read the Docs environment. They are not development environments.
 
 Do not introduce machine-specific paths, assume a particular operating system, or modify dependency versions merely to work around local configuration problems.
 
@@ -48,44 +53,50 @@ The native CMake configuration installs `hera` into the development environment.
 
 ## Build and validation
 
-Prefer the development scripts in `dev/` over manually reproducing build commands.
-
-Run commands from the repository root with the appropriate development environment available.
+Prefer the Pixi tasks over manually reproducing build commands. Run them from the repository root.
 
 ```bash
-# Incremental native and WebAssembly validation
-./dev/validate.sh
+# Incremental hera, native and WebAssembly validation
+pixi run validate
 
 # Fresh CMake configuration and validation
-./dev/validate.sh --fresh
+pixi run validate --fresh
 
 # Native validation only
-./dev/validate.sh --native
+pixi run validate --native
 
 # WebAssembly validation only
-./dev/validate.sh --wasm
+pixi run validate --wasm
 ```
 
 For targeted development:
 
 ```bash
-./dev/build.sh
-./dev/test.sh
+pixi run build
+pixi run test         # all native tests: C++, kernel and hera
+pixi run test-cpp     # native C++ tests
+pixi run test-kernel  # Python kernel tests
+pixi run test-hera    # hera's testthat tests
+pixi run build-wasm
+pixi run test-wasm    # WebAssembly C++ tests under Node.js
 ```
 
-Additional arguments to `dev/build.sh` are passed to CMake. Additional arguments to `dev/test.sh` are passed to pytest.
+Additional arguments to `build` and `build-wasm` are passed to CMake, to `test-cpp` and `test-wasm` to CTest, and to `test-kernel` to pytest. `test` takes no arguments. `test-wasm` builds the WebAssembly kernel first. WebAssembly has no kernel or hera tests yet.
 
 For example:
 
 ```bash
-./dev/test.sh -k comm
+pixi run test-kernel -k comm
+pixi run test-cpp -R session
 ```
 
 Desktop builds run the continuous R main loop. WebAssembly steps the R
 REPL a line at a time (`src/xr_repl_step.hpp`) so it can yield to the
 browser. The stepping driver has dedicated C++ tests.
 
-The validation script builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
+Validation builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
+
+CI fails when building changes the working tree, for example when Air reformats hera or roxygen2 regenerates its documentation. Build before committing and include the resulting changes.
 
 Use fresh configuration when changing CMake configuration, dependencies or toolchains.
 
@@ -103,13 +114,13 @@ Report the validation actually performed, including failures, skipped tests and 
 
 Hera uses roxygen2 to generate its NAMESPACE and manual pages.
 
-The development build scripts automatically regenerate documentation
+The build tasks automatically regenerate documentation
 when package sources, documentation outputs or the roxygen2 version
 change. Fresh builds force documentation regeneration.
 
 To regenerate documentation independently:
 
-    ./dev/document.sh --fresh
+    pixi run document --fresh
 
 Do not edit generated NAMESPACE or Rd files manually. Update the
 corresponding roxygen comments in the R sources instead.
@@ -123,28 +134,28 @@ Roxygen2 is a development dependency, not a runtime dependency.
 
 - Prefer packages from the tidyverse and r-lib ecosystems.
 - Packages may be added to hera's `Imports` or `Suggests` when they are available on conda-forge.
-- Keep the environment definitions in step with `hera/DESCRIPTION`:
-  - runtime dependencies (`Imports`) in `environment-dev.yml`, `environment-wasm-build.yml` and `environment-wasm-host.yml`;
-  - test and development dependencies (`Suggests`, tooling) in `environment-dev.yml`.
+- Keep `pixi.toml` in step with `hera/DESCRIPTION`:
+  - runtime dependencies (`Imports`) in the `native`, `wasm-build` and `wasm-host` features;
+  - test and development dependencies (`Suggests`, tooling) in the `native` feature.
+- Run `pixi lock` after changing `pixi.toml` and commit `pixi.lock` with it. Update locked versions deliberately, not as a side effect of unrelated changes.
 
 ### R source formatting
 
 R sources in `hera/R/` are formatted using Air, with the
 repository-level configuration in `air.toml`.
 
-Development build scripts automatically format R sources
+The build tasks automatically format R sources
 before regenerating documentation.
 
 To format R sources independently:
 
-    ./dev/format.sh
+    pixi run format
 
 To check formatting without modifying files:
 
-    ./dev/format.sh --check
+    pixi run format --check
 
-Use the Air version specified in the development environment
-definitions. Avoid manual formatting changes that conflict
+Use the Air version pinned in `pixi.toml`. Avoid manual formatting changes that conflict
 with Air.
 
 ## C++ conventions

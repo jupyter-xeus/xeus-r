@@ -17,49 +17,30 @@ minutes of past meetings can be found on our
 
 ## Setting up a development environment
 
-First, you need to fork the project. Then setup your environment:
-
-```bash
-# create a new conda environment
-conda create -f environment-dev.yml
-conda activate xeus-r
-
-# download xeus-r from your GitHub fork
-git clone https://github.com/<your-github-username>/xeus-r.git
-```
-
-You may also want to install a C++ compiler, and cmake from conda if they are not
-available on your system.
-
-## Building and installing xeus-r
-
-```bash
-# Create a directory for building
-mkdir build && cd build
-# Generate the makefile with cmake
-cmake -D CMAKE_BUILD_TYPE=Release -D CMAKE_PREFIX_PATH=$CONDA_PREFIX -D CMAKE_INSTALL_PREFIX=$CONDA_PREFIX -D CMAKE_INSTALL_LIBDIR=lib ..
-# Build and install
-make install -j2
-```
-
-## Running the tests
-
-To run Python tests, from the build directory, type
-
-```bash
-cd ../test
-pytest . -vvv
-```
+Fork and clone the project, then follow the [Pixi build and test
+instructions](README.md#build-and-test-from-source).
 
 ## Testing the kernel by hand
 
-`notebooks/manual-testing.ipynb` walks through the kernel's features, one cell
-at a time, with what each cell should show. Build and install the kernel, then
-open the notebook in JupyterLab from the repository root:
+[The manual-testing notebook](notebooks/manual-testing.ipynb) walks through
+the kernel's features one cell at a time and describes the expected output.
+Build and install the kernel, then open the notebook in JupyterLab:
 
 ```bash
-./dev/build.sh
-./dev/lab.sh
+pixi run build
+pixi run lab
 ```
 
 Clear the notebook's outputs before committing changes to it.
+
+To try the same notebook in JupyterLite, run:
+
+```bash
+pixi run open-jupyterlite-test-notebook
+```
+
+The launcher builds the local WebAssembly kernel and opens the notebook
+in your browser. Press Ctrl+C in the terminal to stop the server. Pass
+`--no-browser` to print the notebook URL without opening it. Run cells
+individually and skip the intentional infinite loop, which tests
+interrupts on the native kernel.
