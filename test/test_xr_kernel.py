@@ -152,13 +152,15 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
         {"code": "ggplot2::ggplot(iris, ggplot2::aes(Sepal.Length, Sepal.Width)) + ggplot2::geom_point()", "mime": "image/png"}, 
-        {"code": "display(head(iris))", "mime": "text/html"},
+        {"code": "display(head(iris))", "mime": "text/plain"},
+        {"code": "display(htmltools::h1('hi'))", "mime": "text/html"},
     ]
     
     # code_page_something = "?cat"
     code_clear_output = "clear_output()"
     code_generate_error = "stop('ouch')"
-    code_inspect_sample = "print"
+    # Inspection finds nothing until it is redesigned (#289): see
+    # test_inspect_finds_nothing.
     
     complete_code_samples = ["fun()", "1 + 2", "a %>% b", "a |> b()", "a |> b(c = 1)"]
     incomplete_code_samples = ["fun(", "1 + "]
@@ -238,18 +240,69 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result('isNamespaceLoaded("evaluate")', "[1] FALSE")
 
-    def test_display_without_irdisplay(self):
+    def test_display_without_irdisplay_or_repr(self):
+        # Data frames are shown as print() shows them: a requested type
+        # that a value cannot be represented as is left out.
         reply, messages = self.execute_helper(code="""
-            stopifnot(!isNamespaceLoaded("IRdisplay"))
+            stopifnot(!isNamespaceLoaded("IRdisplay"), !isNamespaceLoaded("repr"))
             display(head(iris), mimetypes = c("text/plain", "text/html"))
         """)
 
-        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
         displays = self.message_contents(messages, "display_data")
         self.assertEqual(len(displays), 1)
-        self.assertEqual(set(displays[0]["data"]), {"text/plain", "text/html"})
-        self.assertIn("Sepal.Length", displays[0]["data"]["text/html"])
+        self.assertEqual(set(displays[0]["data"]), {"text/plain"})
+        self.assertIn("Sepal.Length", displays[0]["data"]["text/plain"])
         self.assertEqual(self.message_contents(messages, "execute_result"), [])
+
+    def test_display_uses_mime_bundle_methods(self):
+        # display() and cell results use the same mime_bundle() methods,
+        # and display() adds its metadata.
+        reply, messages = self.execute_helper(code="""
+            local({
+                mime_types.xeusr_shown <- function(x) c("text/plain", "text/html")
+                mime_bundle.xeusr_shown <- function(x, mimetypes = mime_types(x), ...) {
+                    list(
+                        data = list("text/plain" = "shown", "text/html" = "<b>shown</b>"),
+                        metadata = list()
+                    )
+                }
+                registerS3method("mime_types", "xeusr_shown", mime_types.xeusr_shown, envir = asNamespace("hera"))
+                registerS3method("mime_bundle", "xeusr_shown", mime_bundle.xeusr_shown, envir = asNamespace("hera"))
+            })
+            x <- structure(1, class = "xeusr_shown")
+            display(x, note = "displayed")
+            x
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        displays = self.message_contents(messages, "display_data")
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(displays), 1)
+        self.assertEqual(len(results), 1)
+        expected = {"text/plain": "shown", "text/html": "<b>shown</b>"}
+        self.assertEqual(displays[0]["data"], expected)
+        self.assertEqual(displays[0]["metadata"], {"note": "displayed"})
+        self.assertEqual(results[0]["data"], expected)
+
+    def test_inspect_finds_nothing(self):
+        self.flush_channels()
+
+        code = "print"
+        msg_id = self.kc.inspect(code, cursor_pos=len(code))
+
+        while True:
+            reply = self.kc.get_shell_msg(timeout=30)
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        validate_message(reply, "inspect_reply", msg_id)
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertFalse(reply["content"]["found"])
+
+        # The request's busy and idle status messages.
+        self.flush_channels()
 
     # Stream output (#240): consecutive console writes to one stream are
     # merged into fewer messages, without reordering output.
@@ -667,6 +720,10 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         data = output_msgs[0]['content']['data']
         self.assertEqual(len(data), 2, data.keys())
         self.assertIn("<html>", data["text/html"])
+        self.assertEqual(
+            output_msgs[0]['content']['metadata']["text/html"],
+            {"isolated": True},
+        )
         self.assertIn("<h1>hello</h1>", data["text/html"])
 
     @unittest.skipUnless(

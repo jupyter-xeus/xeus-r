@@ -3,8 +3,8 @@ render_value <- function(obj) {
 
   structure(
     list(
-      data = toJSON(bundle$data, auto_unbox = TRUE),
-      metadata = toJSON(bundle$metadata, auto_unbox = TRUE)
+      data = json_object(bundle$data),
+      metadata = json_object(bundle$metadata)
     ),
     class = "execution_result"
   )

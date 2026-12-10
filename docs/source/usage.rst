@@ -34,12 +34,6 @@ Error handling
 .. image:: error.gif
    :alt: error_handling
 
-Inspect
--------
-
-.. image:: inspect.gif
-   :alt: inspect
-
 Code completion
 ---------------
 

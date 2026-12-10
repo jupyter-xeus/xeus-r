@@ -4,28 +4,20 @@
 \alias{display}
 \title{Display an R object}
 \usage{
-display(
-  obj,
-  ...,
-  mimetypes = getOption("jupyter.display_mimetypes"),
-  error_handler = stop
-)
+display(obj, ..., mimetypes = mime_types(obj))
 }
 \arguments{
 \item{obj}{An R object to display.}
 
 \item{...}{Named metadata entries for the display message.}
 
-\item{mimetypes}{Character vector of MIME types to request from repr.
-Defaults to the \code{jupyter.display_mimetypes} option.}
-
-\item{error_handler}{Function called when a representation fails. By
-default the error stops the display. If the handler returns, the
-failed representation is omitted.}
+\item{mimetypes}{Character vector of MIME types to request from
+\code{\link[=mime_bundle]{mime_bundle()}}. Types the object cannot be represented as are left out.}
 }
 \value{
 The result of the display callback, invisibly.
 }
 \description{
-Publish a Jupyter display message with representations of an R object.
+Publish a Jupyter display message with the object's representations, as
+\code{\link[=mime_bundle]{mime_bundle()}} produces them.
 }
