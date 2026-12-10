@@ -189,6 +189,7 @@ set(XEUS_R_SRC
     src/routines.cpp
     src/xsession.cpp
     src/xr_repl.cpp
+    src/xr_repl_step.cpp
     src/xr_render.cpp
     src/xr_cell.cpp
     src/xr_conditions.cpp

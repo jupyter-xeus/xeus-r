@@ -91,6 +91,14 @@ jobs:
         shell: micromamba-shell {0}
         run: pytest test/ --reruns 5
 
+      # The native R REPL driven one console line at a time, as
+      # WebAssembly needs (#248), selected with XEUS_R_REPL_STEPPING=1.
+      - name: Kernel tests (stepping driver)
+        shell: micromamba-shell {0}
+        env:
+          XEUS_R_REPL_STEPPING: "1"
+        run: pytest test/ --reruns 5
+
       # The transitional legacy execution path, still the default on
       # Windows and WebAssembly, and selectable with XEUS_R_NATIVE_REPL=0.
       - name: Kernel tests (legacy execution)

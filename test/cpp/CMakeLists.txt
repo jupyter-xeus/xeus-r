@@ -86,6 +86,11 @@ add_r_test(cpp11)
 add_r_test(r_safe)
 add_r_test(r_function)
 add_r_test(r_repl)
+add_r_test(r_repl_step)
+
+target_sources(test_r_repl_step PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/xr_repl_step.cpp
+)
 
 target_sources(test_r_repl PRIVATE
     ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp

@@ -6,6 +6,7 @@
 #endif
 
 #include <Rinternals.h>
+#include <R_ext/RStartup.h>
 
 // R runtime symbols used by the native REPL.
 //
@@ -30,6 +31,11 @@ extern "C"
     extern XEUS_R_IMPORT_DATA void* R_GlobalContext;
 
     void run_Rmainloop(void);
+
+    // Exported by R but declared only in its private headers.
+    // end_Rmainloop() is not exported: R_CleanUp(SA_DEFAULT, 0, 1) is
+    // what it does, after printing a newline.
+    void R_CleanUp(SA_TYPE saveact, int status, int run_last);
 }
 
 #endif

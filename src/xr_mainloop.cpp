@@ -16,6 +16,7 @@
 
 #include "xr_repl.hpp"
 #include "xr_repl_driver.hpp"
+#include "xr_repl_step.hpp"
 #include "xr_safe.hpp"
 #include "xr_render.hpp"
 #include "xr_cell.hpp"
@@ -478,6 +479,33 @@ namespace
     // Accessed exclusively from the R thread.
     native_console_state* native_console = nullptr;
 
+    // XEUS_R_REPL_STEPPING=1 drives R's REPL one console line at a time
+    // (xr_repl_step.hpp) instead of with run_Rmainloop(). WebAssembly
+    // needs stepping (#248). Natively it is a development switch, so the
+    // kernel test suite can validate the stepping driver.
+    bool stepping_requested()
+    {
+        const char* value = std::getenv("XEUS_R_REPL_STEPPING");
+
+        return value != nullptr && std::strcmp(value, "1") == 0;
+    }
+
+    // No nontrivially destructible automatic objects: steps can leave
+    // through R's jumps.
+    void run_stepping_mainloop(native_console_state& state)
+    {
+        r::repl_step_initialize();
+
+        while (!state.terminated)
+        {
+            // Each step runs in a new R context: native_read_console()
+            // captures it at the step's outer prompt.
+            state.driver.reset_outer_context();
+
+            r::repl_step();
+        }
+    }
+
     // Published independently for kernel-thread queries.
     std::atomic<bool> native_active{false};
 
@@ -618,7 +646,16 @@ void xeus_r::r::run_native_mainloop(
 
     native_active.store(true);
 
-    run_Rmainloop();
+    if (stepping_requested())
+    {
+        run_stepping_mainloop(state);
+
+        r::repl_step_end();
+    }
+    else
+    {
+        run_Rmainloop();
+    }
 
     // The native R mainloop owns process termination.
     std::abort();
