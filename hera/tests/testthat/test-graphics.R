@@ -74,6 +74,23 @@ test_that("rendering a plot keeps the current device", {
   expect_identical(grDevices::dev.cur(), device)
 })
 
+test_that("a device that does not open leaves the format out", {
+  plot <- record_plot(plot(1:3))
+
+  grDevices::pdf(file = NULL)
+  device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(device))
+
+  result <- expect_no_warning(
+    hera:::plot_replay(plot, ".svg", FALSE, function(file) {
+      warning("failed to load cairo DLL")
+    })
+  )
+
+  expect_null(result)
+  expect_identical(grDevices::dev.cur(), device)
+})
+
 test_that("unknown plot MIME types are an error", {
   expect_error(
     hera:::plot_render(record_plot(plot(1:3)), "image/gif"),

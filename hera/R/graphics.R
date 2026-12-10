@@ -168,23 +168,43 @@ plot_pdf_device <- function(file, opts, title) {
   }
 }
 
-# Bitmap devices need their own capability, or one of the backends that
-# can provide it.
+# capabilities() reports a bitmap device as available when any backend
+# provides it. Asking about X11 itself warns on macOS without XQuartz.
 plot_device_available <- function(device) {
-  any(capabilities(c(device, "aqua", "cairo", "X11")))
+  isTRUE(capabilities(device))
 }
 
 # Replays `plot` on the device that `open_device` opens on a temporary file,
-# and returns the file's content. The device that was current before is
-# current again afterwards, so that rendering does not move graphics capture
-# off the cell's device.
+# and returns the file's content, or NULL when the device does not open. The
+# device that was current before is current again afterwards, so that
+# rendering does not move graphics capture off the cell's device.
 plot_replay <- function(plot, ext, binary, open_device) {
   file <- tempfile(fileext = ext)
   on.exit(unlink(file), add = TRUE)
 
   previous <- grDevices::dev.cur()
-  open_device(file)
+  devices <- grDevices::dev.list()
+
+  # A device can fail to open with only a warning, for example svg() when
+  # R reports cairo but cannot load it: the format is then unavailable.
+  # Warnings from a device that opens are kept.
+  warnings <- list()
+  withCallingHandlers(
+    open_device(file),
+    warning = function(w) {
+      warnings[[length(warnings) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
   device <- grDevices::dev.cur()
+
+  if (device == 1L || device %in% devices) {
+    return(NULL)
+  }
+
+  for (w in warnings) {
+    warning(w)
+  }
   on.exit(
     {
       if (device %in% grDevices::dev.list()) {
