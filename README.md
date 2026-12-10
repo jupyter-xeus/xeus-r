@@ -50,7 +50,7 @@ macOS. Pixi installs the environments each command needs from
 | Command | What it does |
 | --- | --- |
 | `pixi run build` | Build the kernel and install it in the Pixi environment. |
-| `pixi run test` | Run the C++ tests and the kernel tests. Add `-k` and part of a test name, such as `pixi run test -k comm`, to run only the matching kernel tests. |
+| `pixi run test` | Run all the native tests: C++, kernel and hera. |
 | `pixi run lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) in JupyterLab with the kernel you built. |
 | `pixi run validate` | Test hera, then build and test the native and WebAssembly kernels. Add `--native`, `--wasm` or `--hera` to check one of them. |
 | `pixi run format` | Format hera's R code with Air. |
@@ -65,6 +65,24 @@ regenerate all of hera's documentation, for example after changing
 dependencies or when `build/` was configured outside Pixi.
 `pixi run validate --fresh` does the same for every kernel.
 
+### Tests
+
+There are three kinds of tests. Each has its own command, and
+`pixi run test` runs all three on the native kernel:
+
+| Tests | Native | WebAssembly |
+| --- | --- | --- |
+| C++ tests, in `test/cpp/` | `pixi run test-cpp` | `pixi run test-wasm` |
+| Kernel tests, in Python, in `test/` | `pixi run test-kernel` | Not available yet ([#303](https://github.com/jupyter-xeus/xeus-r/issues/303)) |
+| hera tests, in `hera/tests/` | `pixi run test-hera` | Not available yet |
+
+The kernel tests start the installed kernel and talk to it as Jupyter
+does, so run `pixi run build` first. To run some of the tests, add `-k`
+and part of a test name to `test-kernel`, as in
+`pixi run test-kernel -k comm`, or `-R` and part of a test name to
+`test-cpp` and `test-wasm`. On WebAssembly, the C++ tests run under
+Node.js, and some of them run R code there.
+
 ### WebAssembly
 
 The WebAssembly commands run on Linux x86-64 and Apple Silicon macOS.
@@ -72,7 +90,7 @@ The WebAssembly commands run on Linux x86-64 and Apple Silicon macOS.
 | Command | What it does |
 | --- | --- |
 | `pixi run build-wasm` | Build the WebAssembly kernel. |
-| `pixi run test-wasm` | Build the WebAssembly kernel and run its C++ tests under Node.js. |
+| `pixi run test-wasm` | Build the WebAssembly kernel and run its C++ tests. |
 | `pixi run open-jupyterlite-test-notebook` | Build the WebAssembly kernel and open the manual-testing notebook in JupyterLite. Add `--no-browser` to print the notebook's address instead. Press Ctrl+C to stop the server. |
 
 In JupyterLite, run the cells one at a time and skip the infinite loop,

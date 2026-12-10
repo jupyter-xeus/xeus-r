@@ -79,10 +79,10 @@ jobs:
           fi
 
       - name: C++ tests
-        run: pixi run --locked ctest --test-dir build/ --output-on-failure --no-tests=error
+        run: pixi run --locked test-cpp
 
       - name: Kernel tests
-        run: pixi run --locked pytest test/ --reruns 5
+        run: pixi run --locked test-kernel --reruns 5
 
   win:
     needs: ci-filter

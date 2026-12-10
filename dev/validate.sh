@@ -51,7 +51,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 validate_hera() {
-    pixi run Rscript --vanilla -e 'testthat::test_local("hera")'
+    pixi run test-hera
 }
 
 validate_native() {
@@ -61,7 +61,8 @@ validate_native() {
         pixi run build || return $?
     fi
 
-    pixi run test
+    pixi run test-cpp || return $?
+    pixi run test-kernel
 }
 
 validate_wasm() {

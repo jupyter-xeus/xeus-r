@@ -102,6 +102,9 @@ env = { CMAKE_GENERATOR = "Ninja" }
 
 [feature.native.tasks]
 test = "bash dev/test.sh"
+test-cpp = "bash dev/test.sh --cpp"
+test-kernel = "bash dev/test.sh --kernel"
+test-hera = "bash dev/test.sh --hera"
 lab = "bash dev/lab.sh"
 validate = "bash dev/validate.sh"
 format = "bash dev/format.sh"

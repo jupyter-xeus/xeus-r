@@ -73,17 +73,21 @@ For targeted development:
 
 ```bash
 pixi run build
-pixi run test
+pixi run test         # all native tests: C++, kernel and hera
+pixi run test-cpp     # native C++ tests
+pixi run test-kernel  # Python kernel tests
+pixi run test-hera    # hera's testthat tests
 pixi run build-wasm
-pixi run test-wasm
+pixi run test-wasm    # WebAssembly C++ tests under Node.js
 ```
 
-Additional arguments to `build` and `build-wasm` are passed to CMake. Additional arguments to `test` are passed to pytest, and to `test-wasm` are passed to CTest. `test-wasm` builds the WebAssembly kernel first.
+Additional arguments to `build` and `build-wasm` are passed to CMake, to `test-cpp` and `test-wasm` to CTest, and to `test-kernel` to pytest. `test` takes no arguments. `test-wasm` builds the WebAssembly kernel first. WebAssembly has no kernel or hera tests yet.
 
 For example:
 
 ```bash
-pixi run test -k comm
+pixi run test-kernel -k comm
+pixi run test-cpp -R session
 ```
 
 Desktop builds run the continuous R main loop. WebAssembly steps the R
