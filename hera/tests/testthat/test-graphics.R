@@ -105,3 +105,40 @@ test_that("plots keep the options in effect when they were captured", {
 
   expect_identical(attr(plot, "hera_plot_options")$width, 3)
 })
+
+test_that("repr.plot.* options are used, with a deprecation warning", {
+  withr::local_options(
+    jupyter.plot_width = NULL,
+    repr.plot.width = 3,
+    lifecycle_verbosity = "warning"
+  )
+
+  expect_snapshot(width <- hera:::plot_options()$width)
+  expect_identical(width, 3)
+})
+
+test_that("repr.plot.* options apply only to jupyter.plot_* defaults", {
+  withr::local_options(
+    jupyter.plot_width = 7,
+    jupyter.plot_height = 4,
+    repr.plot.width = 3,
+    repr.plot.height = 9,
+    lifecycle_verbosity = "quiet"
+  )
+
+  opts <- hera:::plot_options()
+
+  expect_identical(opts$width, 3)
+  expect_identical(opts$height, 4)
+})
+
+test_that("plots ignore repr.plot.* options that are unset", {
+  withr::local_options(
+    jupyter.plot_width = NULL,
+    repr.plot.width = NULL,
+    lifecycle_verbosity = "warning"
+  )
+
+  expect_no_warning(width <- hera:::plot_options()$width)
+  expect_identical(width, 7)
+})

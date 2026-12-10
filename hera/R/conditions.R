@@ -270,6 +270,28 @@ conditions_parse_diagnostics <- function(code, filename) {
   )
 }
 
+# The lines that head an error's traceback: the error as R's console
+# prints it, then a "Traceback:" label. Frontends show the traceback
+# instead of the error's name and message when it is not empty, so it
+# must carry the message too.
+conditions_format_traceback_header <- function(cnd) {
+  message <- conditions_format_message(cnd)
+
+  if (inherits(cnd, "error")) {
+    call <- conditionCall(cnd)
+
+    prefix <- if (is.null(call)) {
+      "Error: "
+    } else {
+      paste0("Error in ", deparse(call, nlines = 1L)[[1L]], " : ")
+    }
+
+    message <- paste0(prefix, message)
+  }
+
+  c(strsplit(message, "\n", fixed = TRUE)[[1L]], "", "Traceback:")
+}
+
 conditions_format_name <- function(cnd) {
   class(cnd)[[1L]]
 }

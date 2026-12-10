@@ -10,6 +10,7 @@ dependencies:
   # Hera
   - r-base
   - r-rlang
+  - r-lifecycle
   - r-jsonlite
   - r-base64enc
   - r-digest

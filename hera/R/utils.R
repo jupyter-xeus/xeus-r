@@ -17,6 +17,13 @@ namedlist <- function() {
   `names<-`(list(), character())
 }
 
+# Data sent to the front end as JSON. Numbers keep their full precision
+# (jsonlite's default rounds them to 4 decimal places). NA, NaN and Inf,
+# which JSON cannot represent, are sent as null.
+to_json <- function(x, ...) {
+  toJSON(x, auto_unbox = TRUE, digits = NA, na = "null", ...)
+}
+
 # A MIME bundle's data or metadata as a JSON object. An empty list, as
 # mime_bundle() methods may return, is {} rather than [], which Jupyter
 # messages do not accept.
@@ -24,5 +31,5 @@ json_object <- function(x) {
   if (!length(x)) {
     x <- namedlist()
   }
-  toJSON(x, auto_unbox = TRUE)
+  to_json(x)
 }

@@ -87,12 +87,11 @@ Comm <- R6::R6Class(
     #' @param buffers list of raw vectors to send as binary buffers
     open = function(data = NULL, metadata = NULL, buffers = list()) {
       stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- jsonlite::toJSON(
+      js_metadata <- to_json(
         metadata,
-        auto_unbox = TRUE,
         null = if (is.null(metadata)) "list" else "null"
       )
-      js_data <- jsonlite::toJSON(data, auto_unbox = TRUE, null = "null")
+      js_data <- to_json(data, null = "null")
 
       invisible(hera_dot_call(
         "Comm__open",
@@ -108,12 +107,11 @@ Comm <- R6::R6Class(
     #' @param buffers list of raw vectors to send as binary buffers
     close = function(data = NULL, metadata = NULL, buffers = list()) {
       stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- jsonlite::toJSON(
+      js_metadata <- to_json(
         metadata,
-        auto_unbox = TRUE,
         null = if (is.null(metadata)) "list" else "null"
       )
-      js_data <- jsonlite::toJSON(data, auto_unbox = TRUE, null = "null")
+      js_data <- to_json(data, null = "null")
 
       invisible(hera_dot_call(
         "Comm__close",
@@ -129,12 +127,11 @@ Comm <- R6::R6Class(
     #' @param buffers list of raw vectors to send as binary buffers
     send = function(data = NULL, metadata = NULL, buffers = list()) {
       stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- jsonlite::toJSON(
+      js_metadata <- to_json(
         metadata,
-        auto_unbox = TRUE,
         null = if (is.null(metadata)) "list" else "null"
       )
-      js_data <- jsonlite::toJSON(data, auto_unbox = TRUE, null = "null")
+      js_data <- to_json(data, null = "null")
 
       invisible(hera_dot_call(
         "Comm__send",
