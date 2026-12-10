@@ -21,15 +21,6 @@ from string import Template
 from time import monotonic
 
 
-def native_repl_expected():
-    """Whether the kernel under test runs the native R REPL.
-
-    Mirrors src/main.cpp: the native R REPL is the default where its
-    mainloop is available (every platform the kernel tests run on), and
-    XEUS_R_NATIVE_REPL=0 selects the legacy execution path.
-    """
-    return os.environ.get("XEUS_R_NATIVE_REPL") != "0"
-
 class BarrierFlushMixin:
     """Flush channels with a request barrier instead of a quiet period.
 
@@ -242,8 +233,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "[1] 42")
 
     def test_native_repl_does_not_load_evaluate(self):
-        # evaluate is only used by the transitional legacy backend.
-        self.require_native_repl()
 
         self.assert_text_result('isNamespaceLoaded("evaluate")', "[1] FALSE")
 
@@ -315,8 +304,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_stream_output_interrupted_loop(self):
         # #133: an endless loop printing as fast as it can, interrupted.
-        # The legacy REPL shows no output until the loop ends.
-        self.require_native_repl()
 
         # 2000 lines before the interrupt: 6000 console writes.
         reply, messages = self.execute_interrupt_helper("""
@@ -426,9 +413,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_protocol_render_error_fields(self):
         # An error raised while printing the result of a cell reaches the
-        # reply through a different path from errors in the cell itself
-        # (in legacy mode, an R evaluation error escaping hera's
-        # legacy_execute()). The reply and the error message must report the
+        # reply through a different path from errors in the cell itself.
+        # The reply and the error message must report the
         # error name as ename and its description as evalue.
         self.flush_channels()
 
@@ -444,26 +430,9 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "suppressWarnings(rm(print.xeusr_render_failure))"
             )
 
-        content = reply["content"]
-
-        if native_repl_expected():
-            self.assert_error_reply(
-                reply, messages, "simpleError", "XEUSR_RENDER_FAILED"
-            )
-        else:
-            # The legacy path does not keep the original R message (a
-            # separate limitation): only the field order is checked.
-            self.assertEqual(content["status"], "error", content)
-            self.assertEqual(content["ename"], "REvaluationError")
-            self.assertTrue(content["evalue"])
-            self.assertNotEqual(content["evalue"], content["ename"])
-
-            errors = [m["content"] for m in messages if m["msg_type"] == "error"]
-
-            self.assertEqual(len(errors), 1, errors)
-
-            for key in ("ename", "evalue", "traceback"):
-                self.assertEqual(errors[0][key], content[key])
+        self.assert_error_reply(
+            reply, messages, "simpleError", "XEUSR_RENDER_FAILED"
+        )
 
     def test_protocol_reply_after_internal_failure(self):
         # A failure outside R evaluation, here hera's render_value()
@@ -1089,7 +1058,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         return msg["header"]["msg_id"]
 
     def test_native_rendering_interrupt(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             print.xeusr_interrupt_render <- function(x, ...) {
@@ -1759,10 +1727,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             )
         """)
 
-    def require_native_repl(self):
-        if not native_repl_expected():
-            self.skipTest("Requires native R REPL")
-
     def assert_native_error(self, code, ename, evalue):
         self.flush_channels()
 
@@ -1858,7 +1822,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("2 + 3", "5")
 
     def test_native_interrupt(self):
-        self.require_native_repl()
 
         reply, messages = self.execute_interrupt_helper("""
             local({
@@ -1886,7 +1849,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "42")
 
     def test_native_interrupt_recovery(self):
-        self.require_native_repl()
 
         reply, messages = self.execute_interrupt_helper("""
             tryCatch(
@@ -1923,7 +1885,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "42")
 
     def test_native_interrupt_resume(self):
-        self.require_native_repl()
 
         reply, messages = self.execute_interrupt_helper("""
             local({
@@ -1974,7 +1935,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertEqual(results, ["[1] 42"])
 
     def test_native_interrupt_nonfatal(self):
-        self.require_native_repl()
 
         self.assert_text_result("""
             {
@@ -1990,7 +1950,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """, "42")
 
     def test_native_interrupt_stale_condition(self):
-        self.require_native_repl()
 
         self.assert_text_result("""
             {
@@ -2022,7 +1981,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "42")
 
     def test_native_autoprint_interrupt(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             print.xeusr_interrupt_print <- function(x, ...) {
@@ -2064,7 +2022,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_rendering_error(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             print.xeusr_render_error <- function(x, ...) {
@@ -2097,7 +2054,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def test_native_rendering_custom_condition(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             print.xeusr_custom_render <- function(x, ...) {
@@ -2145,7 +2101,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def test_native_rendering_nonfatal_condition(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             print.xeusr_nonfatal_render <- function(x, ...) {
@@ -2179,7 +2134,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def test_native_rendering_error_recovery(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             print.xeusr_recovery_render <- function(x, ...) {
@@ -2221,7 +2175,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def test_native_rendering_language_objects(self):
-        self.require_native_repl()
 
         cases = [
             (
@@ -2245,7 +2198,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 )
 
     def test_native_rendering_stale_condition(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             print.xeusr_stale_render <- function(x, ...) {
@@ -2506,7 +2458,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_plot_count("plot(1:10)", 1)
 
     def test_native_condition_custom_message(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             conditionMessage.xeusr_custom_message <- function(c) {
@@ -2539,7 +2490,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def test_native_condition_traceback_snapshot(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             conditionMessage.xeusr_mutating_message <- function(c) {
@@ -2598,7 +2548,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def test_native_condition_formatting_failure(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             conditionMessage.xeusr_failing_message <- function(c) {
@@ -2649,7 +2598,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
     def test_native_autoprint_stale_condition(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_previous_failure <- function() {
@@ -2699,7 +2647,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "42")
 
     def test_native_expression_stack_overflow(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_recurse <- function() xeusr_recurse()
@@ -2746,7 +2693,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_traceback_without_condition(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_unobserved_failure <- function() {
@@ -2801,7 +2747,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         )
 
     def test_native_error_handler(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_error_count <- 0L
@@ -2875,7 +2820,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_error_restart(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_error_count <- 0L
@@ -2915,7 +2859,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_observed_condition_restart(self):
-        self.require_native_repl()
 
         self.assert_text_result("""
             withRestarts(
@@ -2941,7 +2884,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "[1] 42")
 
     def test_native_error_handler_abort(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_previous_options <- options(error = NULL)
@@ -3001,7 +2943,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_error_handler_recursive(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_previous_options <- options(error = NULL)
@@ -3101,7 +3042,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_deferred_warnings(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_previous_options <- options(warn = 0)
@@ -3147,7 +3087,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_warning_modes(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_previous_options <- options(warn = 0)
@@ -3204,7 +3143,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_warning_as_error(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_previous_options <- options(warn = 2)
@@ -3278,7 +3216,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_warning_muffle_restart(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_previous_options <- options(warn = 2)
@@ -3324,7 +3261,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_large_traceback(self):
-        self.require_native_repl()
 
         self.execute_comm_helper(code="""
             xeusr_deep_error <- function(n) {
@@ -3492,7 +3428,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         )
 
     def test_native_error_presentation_single_error(self):
-        self.require_native_repl()
 
         cases = [
             ('stop("ouch")', "simpleError", "ouch"),
@@ -3546,7 +3481,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_parse_error(self):
-        self.require_native_repl()
 
         # R's own parse message, with the cell's file, line and column.
         cases = [
@@ -3574,7 +3508,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 self.assertEqual(messages[0]["content"]["evalue"], content["evalue"])
 
     def test_native_error_presentation_preserves_r_state(self):
-        self.require_native_repl()
 
         self.assert_native_error('stop("ouch")', "simpleError", "ouch")
 
@@ -3594,7 +3527,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         )
 
     def test_native_error_presentation_user_setting(self):
-        self.require_native_repl()
 
         try:
             self.execute_comm_helper(code="options(show.error.messages = FALSE)")
@@ -3612,7 +3544,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             self.execute_comm_helper(code="options(show.error.messages = TRUE)")
 
     def test_native_error_presentation_deferred_warnings(self):
-        self.require_native_repl()
 
         self.flush_channels()
 
@@ -3635,7 +3566,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_handled_errors(self):
-        self.require_native_repl()
 
         # Errors handled before reaching the top level are unaffected.
         for code, expected in [
@@ -3693,7 +3623,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_signal_condition(self):
-        self.require_native_repl()
 
         # signalCondition() runs global calling handlers and returns:
         # nothing is suppressed, and later errors in the same expression
@@ -3713,7 +3642,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_abort_restart(self):
-        self.require_native_repl()
 
         # source(catch.aborts = TRUE) establishes an abort restart: R's
         # default handler jumps there and the script continues, so the
@@ -3746,7 +3674,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_secondary_error(self):
-        self.require_native_repl()
 
         # An error raised while unwinding (on.exit) must not hide the
         # terminating error: the reply keeps the original condition, and
@@ -3772,7 +3699,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_option_error(self):
-        self.require_native_repl()
 
         try:
             self.execute_comm_helper(code="""
@@ -3799,7 +3725,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_handler_order(self):
-        self.require_native_repl()
 
         # Ensure hera's handlers are registered.
         self.assert_text_result("1L", "[1] 1")
@@ -3843,7 +3768,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_interrupt(self):
-        self.require_native_repl()
 
         try:
             # Interrupt while R's default handler runs options(error),
@@ -3866,7 +3790,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_text_result("6L * 7L", "[1] 42")
 
     def test_native_error_presentation_browser(self):
-        self.require_native_repl()
 
         reply, messages, prompts = self.execute_stdin_helper(
             """
@@ -3899,7 +3822,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_show_error_messages("TRUE")
 
     def test_native_error_presentation_recover(self):
-        self.require_native_repl()
 
         try:
             self.execute_comm_helper(code="options(error = recover)")

@@ -1,7 +1,3 @@
-publish_stream <- function(name, text) {
-  hera_dot_call("xeusr_publish_stream", name, text)
-}
-
 #' Display data
 #'
 #' @param data data to display

@@ -14,7 +14,6 @@ Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Imports: 
     cli,
-    evaluate,
     glue,
     IRdisplay,
     jsonlite,

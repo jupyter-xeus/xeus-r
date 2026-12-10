@@ -1,7 +1,6 @@
 #include "xr_mainloop.hpp"
 
 
-#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -526,9 +525,6 @@ namespace
         }
     }
 
-    // Published independently for kernel-thread queries.
-    std::atomic<bool> native_active{false};
-
     int return_input(
         const char* code,
         unsigned char* buffer,
@@ -616,8 +612,6 @@ namespace
                 {
                     state.shutdown();
 
-                    native_active.store(false);
-
                     return 0;
                 }
 
@@ -656,7 +650,7 @@ namespace
     }
 }
 
-#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+#ifndef __EMSCRIPTEN__
 
 void xeus_r::r::run_native_mainloop(
     xeus_r::session& session,
@@ -674,8 +668,6 @@ void xeus_r::r::run_native_mainloop(
     native_console = &state;
     state.nested_read_console =
         r::console::set_reader(native_read_console);
-
-    native_active.store(true);
 
     if (stepping_requested())
     {
@@ -717,12 +709,6 @@ void xeus_r::r::start_stepping_repl(session& session)
 
     r::repl_step_initialize();
 
-    native_active.store(true);
-}
-
-bool xeus_r::r::native_mainloop_active() noexcept
-{
-    return native_active.load();
 }
 
 xeus_r::r::execution_outcome xeus_r::r::execute_native(
@@ -758,8 +744,7 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
             );
         };
 
-    if (native_console != nullptr &&
-        native_console->shares_kernel_thread())
+    if (session.is_session_thread())
     {
         return session.invoke_stepped<execution_outcome>(
             schedule,
