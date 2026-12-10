@@ -3574,13 +3574,21 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assert_input_unavailable('menu(c("a", "b"))')
 
     def test_input_without_stdin_browser(self):
-        self.assert_input_unavailable("""
+        # As in non-interactive R, browser() does not stop.
+        reply, messages = self.execute_without_stdin("""
             f <- function() {
                 browser()
-                1
+                "after browser"
             }
             f()
         """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(
+            results[0]["data"]["text/plain"], '[1] "after browser"'
+        )
 
     def test_input_without_stdin_is_catchable(self):
         reply, messages = self.execute_without_stdin("""

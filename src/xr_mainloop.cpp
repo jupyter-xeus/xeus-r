@@ -589,13 +589,14 @@ namespace
 
             // The frontend does not answer input requests: fail at
             // once rather than wait for a reply that never comes. At a
-            // browser() prompt, hera records the error and returns, and
-            // Q leaves the browser.
+            // browser() prompt, hera returns instead, and c continues
+            // evaluation: browser() does not stop, as in non-interactive
+            // R.
             if (state.pending && !state.pending->allow_stdin)
             {
                 r::conditions_input_unavailable();
 
-                return return_input("Q\n", buffer, length);
+                return return_input("c\n", buffer, length);
             }
 
             return state.nested_read_console(

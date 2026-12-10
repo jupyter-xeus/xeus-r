@@ -369,6 +369,12 @@ conditions_format_frames <- function(trace, offset = 0L) {
 # as when Jupyter's allow_stdin is false. Signals an error, except at a
 # browser() prompt: see below.
 conditions_input_unavailable <- function() {
+  # As in non-interactive R, browser() does not stop: the host answers
+  # its prompt with c, which continues evaluation.
+  if (conditions_in_browser()) {
+    return(invisible(NULL))
+  }
+
   cnd <- errorCondition(
     paste(
       "Console input is not available:",
@@ -377,15 +383,6 @@ conditions_input_unavailable <- function() {
     class = "hera_input_unavailable",
     call = NULL
   )
-
-  # An error at a browser() prompt returns to that prompt, which would ask
-  # for input again, and so would the "abort" restart. Record the condition
-  # for the error reply, and return: the host then answers the prompt with
-  # Q, which leaves the browser and ends the cell.
-  if (conditions_in_browser()) {
-    conditions_observe(cnd)
-    return(invisible(NULL))
-  }
 
   stop(cnd)
 }
