@@ -34,3 +34,4 @@ dependencies:
   # Development dependencies
   - r-roxygen2
   - air =0.13.0
+  - jupyterlab
