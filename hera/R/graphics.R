@@ -1,57 +1,256 @@
-# Graphics capture and publication inherited from IRkernel.
+# Graphics capture and publication, first inherited from IRkernel.
 
-# Records the repr plot options in effect when a plot is captured, for
-# send_plot().
+# Plots are sized and styled by the jupyter.plot_* options, next to
+# jupyter.plot_mimetypes and jupyter.plot_scale. Width and height are in
+# inches, res in pixels per inch, quality applies to JPEG. hera sets these
+# defaults at startup when they are unset.
+plot_option_defaults <- list(
+  jupyter.plot_width = 7,
+  jupyter.plot_height = 7,
+  jupyter.plot_pointsize = 12,
+  jupyter.plot_bg = "white",
+  jupyter.plot_antialias = "gray",
+  jupyter.plot_res = 120,
+  jupyter.plot_quality = 90,
+  jupyter.plot_family = "sans"
+)
+
+# The plot options in effect now, without their jupyter.plot_ prefix.
+plot_options <- function() {
+  opts <- lapply(names(plot_option_defaults), function(name) {
+    getOption(name, plot_option_defaults[[name]])
+  })
+  names(opts) <- sub("^jupyter[.]plot_", "", names(plot_option_defaults))
+  opts
+}
+
+# Records the plot options in effect when a plot is captured, so that it is
+# rendered as they were when it was drawn.
 graphics_annotate <- function(plot) {
-  attr(plot, ".irkernel_width") <- getOption(
-    'repr.plot.width',
-    repr::repr_option_defaults$repr.plot.width
-  )
-  attr(plot, ".irkernel_height") <- getOption(
-    'repr.plot.height',
-    repr::repr_option_defaults$repr.plot.height
-  )
-  attr(plot, ".irkernel_res") <- getOption(
-    'repr.plot.res',
-    repr::repr_option_defaults$repr.plot.res
-  )
-  attr(plot, ".irkernel_ppi") <- attr(plot, ".irkernel_res") /
-    getOption('jupyter.plot_scale', 2)
-
+  attr(plot, "hera_plot_options") <- plot_options()
   plot
 }
 
 send_plot <- function(plot) {
-  w <- attr(plot, '.irkernel_width')
-  h <- attr(plot, '.irkernel_height')
-  res <- attr(plot, ".irkernel_res")
-  ppi <- attr(plot, ".irkernel_ppi")
+  opts <- attr(plot, "hera_plot_options")
+  if (is.null(opts)) {
+    opts <- plot_options()
+  }
+  ppi <- opts$res / getOption("jupyter.plot_scale", 2)
 
   data <- namedlist()
   metadata <- namedlist()
 
-  for (mime in getOption('jupyter.plot_mimetypes')) {
-    data[[mime]] <- repr::mime2repr[[mime]](
-      plot,
-      width = w,
-      height = h,
-      res = res
-    )
+  for (mime in getOption("jupyter.plot_mimetypes")) {
+    rendered <- plot_render(plot, mime, opts)
 
-    if (!identical(mime, 'text/plain')) {
+    # A format this R cannot produce, for lack of a graphics device, is
+    # left out.
+    if (is.null(rendered)) {
+      next
+    }
+
+    data[[mime]] <- rendered
+
+    if (!identical(mime, "text/plain")) {
       metadata[[mime]] <- list(
-        width = w * ppi,
-        height = h * ppi
+        width = opts$width * ppi,
+        height = opts$height * ppi
       )
     }
 
     # Isolating SVGs (putting them in an iframe) avoids strange
     # interactions with CSS on the page.
-    if (identical(mime, 'image/svg+xml')) {
+    if (identical(mime, "image/svg+xml")) {
       metadata[[mime]]$isolated <- TRUE
     }
   }
   display_data(data, metadata)
+}
+
+# Renders a recorded plot as `mime`: a string for text formats, a raw vector
+# for binary ones, which display_data() encodes in base64. NULL when no
+# graphics device of this R can produce the format.
+plot_render <- function(plot, mime, opts = plot_options()) {
+  switch(
+    mime,
+    "text/plain" = plot_text(plot),
+    "image/png" = if (plot_device_available("png")) {
+      plot_replay(plot, ".png", binary = TRUE, function(file) {
+        grDevices::png(
+          file,
+          width = opts$width,
+          height = opts$height,
+          units = "in",
+          pointsize = opts$pointsize,
+          bg = opts$bg,
+          res = opts$res,
+          antialias = opts$antialias
+        )
+      })
+    },
+    "image/jpeg" = if (plot_device_available("jpeg")) {
+      plot_replay(plot, ".jpg", binary = TRUE, function(file) {
+        grDevices::jpeg(
+          file,
+          width = opts$width,
+          height = opts$height,
+          units = "in",
+          pointsize = opts$pointsize,
+          quality = opts$quality,
+          bg = opts$bg,
+          res = opts$res,
+          antialias = opts$antialias
+        )
+      })
+    },
+    "image/svg+xml" = if (capabilities("cairo")) {
+      plot_replay(plot, ".svg", binary = FALSE, function(file) {
+        grDevices::svg(
+          file,
+          width = opts$width,
+          height = opts$height,
+          pointsize = opts$pointsize,
+          family = opts$family,
+          bg = opts$bg,
+          antialias = opts$antialias
+        )
+      })
+    },
+    "application/pdf" = plot_replay(
+      plot,
+      ".pdf",
+      binary = TRUE,
+      function(file) plot_pdf_device(file, opts, plot_title(plot))
+    ),
+    cli::cli_abort("Unsupported plot MIME type: {.val {mime}}.")
+  )
+}
+
+plot_pdf_device <- function(file, opts, title) {
+  if (is.null(title)) {
+    title <- "Untitled plot"
+  }
+
+  if (capabilities("aqua")) {
+    grDevices::quartz(
+      title = title,
+      width = opts$width,
+      height = opts$height,
+      pointsize = opts$pointsize,
+      family = opts$family,
+      # quartz() takes TRUE or FALSE, the other devices a method name.
+      antialias = !identical(opts$antialias, "none"),
+      type = "pdf",
+      file = file,
+      bg = opts$bg
+    )
+  } else if (capabilities("cairo")) {
+    grDevices::cairo_pdf(
+      file,
+      width = opts$width,
+      height = opts$height,
+      pointsize = opts$pointsize,
+      family = opts$family,
+      bg = opts$bg,
+      antialias = opts$antialias
+    )
+  } else {
+    grDevices::pdf(
+      file,
+      width = opts$width,
+      height = opts$height,
+      family = opts$family,
+      title = title,
+      bg = opts$bg,
+      pointsize = opts$pointsize
+    )
+  }
+}
+
+# capabilities() reports a bitmap device as available when any backend
+# provides it. Asking about X11 itself warns on macOS without XQuartz.
+plot_device_available <- function(device) {
+  isTRUE(capabilities(device))
+}
+
+# Replays `plot` on the device that `open_device` opens on a temporary file,
+# and returns the file's content, or NULL when the device does not open. The
+# device that was current before is current again afterwards, so that
+# rendering does not move graphics capture off the cell's device.
+plot_replay <- function(plot, ext, binary, open_device) {
+  file <- tempfile(fileext = ext)
+  on.exit(unlink(file), add = TRUE)
+
+  previous <- grDevices::dev.cur()
+  devices <- grDevices::dev.list()
+
+  # A device can fail to open with only a warning, for example svg() when
+  # R reports cairo but cannot load it: the format is then unavailable.
+  # Warnings from a device that opens are kept.
+  warnings <- list()
+  withCallingHandlers(
+    open_device(file),
+    warning = function(w) {
+      warnings[[length(warnings) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  device <- grDevices::dev.cur()
+
+  if (device == 1L || device %in% devices) {
+    return(NULL)
+  }
+
+  for (w in warnings) {
+    warning(w)
+  }
+  on.exit(
+    {
+      if (device %in% grDevices::dev.list()) {
+        grDevices::dev.off(device)
+      }
+      if (previous %in% grDevices::dev.list()) {
+        grDevices::dev.set(previous)
+      }
+    },
+    add = TRUE,
+    after = FALSE
+  )
+
+  grDevices::replayPlot(plot)
+  grDevices::dev.off(device)
+
+  size <- file.info(file)$size
+  if (binary) {
+    readBin(file, raw(), size)
+  } else {
+    readChar(file, size, useBytes = TRUE)
+  }
+}
+
+plot_text <- function(plot) {
+  title <- plot_title(plot)
+
+  if (is.null(title)) {
+    "plot without title"
+  } else {
+    sprintf("Plot with title %s", dQuote(title))
+  }
+}
+
+# The main title of a base graphics plot, from the last title() call in its
+# display list.
+plot_title <- function(plot) {
+  for (entry in rev(plot[[1L]])) {
+    args <- entry[[2L]]
+
+    if (isTRUE(args[[1L]]$name == "C_title") && !is.null(args[[2L]])) {
+      return(args[[2L]])
+    }
+  }
+
+  NULL
 }
 
 graphics_begin <- function() {

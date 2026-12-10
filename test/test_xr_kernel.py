@@ -6,6 +6,7 @@
 # The full license is in the file LICENSE, distributed with this software.
 #############################################################################
 
+import base64
 import os
 import shutil
 import signal
@@ -2272,6 +2273,39 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         ]
 
         self.assertEqual(len(plots), expected)
+
+    def test_graphics_plot_options(self):
+        # A plot is rendered at the size and resolution of the jupyter.plot_*
+        # options, and its metadata gives its size at jupyter.plot_scale.
+        reply, messages = self.execute_helper(code="""
+            hera::cell_options(
+                jupyter.plot_width = 4,
+                jupyter.plot_height = 3,
+                jupyter.plot_res = 50,
+                jupyter.plot_mimetypes = c("text/plain", "image/png")
+            )
+            plot(1:3, main = "small")
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        displays = self.message_contents(messages, "display_data")
+        self.assertEqual(len(displays), 1)
+
+        data = displays[0]["data"]
+        self.assertEqual(set(data), {"text/plain", "image/png"})
+        self.assertIn("small", data["text/plain"])
+
+        png = base64.b64decode(data["image/png"])
+        self.assertEqual(png[1:4], b"PNG")
+        size = (
+            int.from_bytes(png[16:20], "big"),
+            int.from_bytes(png[20:24], "big"),
+        )
+        self.assertEqual(size, (200, 150))
+        self.assertEqual(
+            displays[0]["metadata"]["image/png"],
+            {"width": 100, "height": 75},
+        )
 
     def test_graphics_multiple_pages(self):
         self.assert_plot_count("""

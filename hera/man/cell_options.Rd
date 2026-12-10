@@ -14,7 +14,7 @@ Options for current jupyter cell
 }
 \examples{
 \dontrun{
-  cell_options(repr.plot.bg = "gray")
+  cell_options(jupyter.plot_bg = "gray")
 }
 
 }

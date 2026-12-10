@@ -1,0 +1,107 @@
+record_plot <- function(expr) {
+  grDevices::pdf(file = NULL)
+  device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(device))
+  grDevices::dev.control(displaylist = "enable")
+
+  expr
+  grDevices::recordPlot()
+}
+
+png_size <- function(bytes) {
+  as_int <- function(b) sum(as.integer(b) * 256^(3:0))
+  c(width = as_int(bytes[17:20]), height = as_int(bytes[21:24]))
+}
+
+plot_opts <- function(...) {
+  utils::modifyList(hera:::plot_options(), list(...))
+}
+
+test_that("PNG plots follow the size and resolution options", {
+  plot <- record_plot(plot(1:3))
+  bytes <- hera:::plot_render(
+    plot,
+    "image/png",
+    plot_opts(width = 4, height = 3, res = 50)
+  )
+
+  expect_type(bytes, "raw")
+  expect_identical(bytes[2:4], charToRaw("PNG"))
+  expect_equal(png_size(bytes), c(width = 200, height = 150))
+})
+
+test_that("plots render as JPEG, SVG and PDF", {
+  plot <- record_plot(plot(1:3))
+
+  jpeg <- hera:::plot_render(plot, "image/jpeg")
+  skip_if(is.null(jpeg), "No JPEG device")
+  expect_identical(jpeg[1:2], as.raw(c(0xff, 0xd8)))
+
+  svg <- hera:::plot_render(plot, "image/svg+xml")
+  skip_if(is.null(svg), "No SVG device")
+  expect_type(svg, "character")
+  expect_match(svg, "<svg", fixed = TRUE)
+
+  pdf <- hera:::plot_render(plot, "application/pdf")
+  expect_identical(rawToChar(pdf[1:5]), "%PDF-")
+})
+
+test_that("text/plain describes the plot by its title", {
+  expect_identical(
+    hera:::plot_render(record_plot(plot(1:3)), "text/plain"),
+    "plot without title"
+  )
+  expect_identical(
+    hera:::plot_render(record_plot(plot(1:3, main = "Hi")), "text/plain"),
+    sprintf("Plot with title %s", dQuote("Hi"))
+  )
+})
+
+test_that("rendering a plot keeps the current device", {
+  plot <- record_plot(plot(1:3))
+
+  # Closing a device makes the next one current: with two devices open and
+  # the second one current, that would be the first one.
+  grDevices::pdf(file = NULL)
+  first <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(first))
+  grDevices::pdf(file = NULL)
+  device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(device))
+
+  hera:::plot_render(plot, "image/png")
+
+  expect_identical(grDevices::dev.cur(), device)
+})
+
+test_that("a device that does not open leaves the format out", {
+  plot <- record_plot(plot(1:3))
+
+  grDevices::pdf(file = NULL)
+  device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(device))
+
+  result <- expect_no_warning(
+    hera:::plot_replay(plot, ".svg", FALSE, function(file) {
+      warning("failed to load cairo DLL")
+    })
+  )
+
+  expect_null(result)
+  expect_identical(grDevices::dev.cur(), device)
+})
+
+test_that("unknown plot MIME types are an error", {
+  expect_error(
+    hera:::plot_render(record_plot(plot(1:3)), "image/gif"),
+    "Unsupported plot MIME type"
+  )
+})
+
+test_that("plots keep the options in effect when they were captured", {
+  withr::local_options(jupyter.plot_width = 3)
+  plot <- hera:::graphics_annotate(record_plot(plot(1:3)))
+  withr::local_options(jupyter.plot_width = 9)
+
+  expect_identical(attr(plot, "hera_plot_options")$width, 3)
+})
