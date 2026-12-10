@@ -92,6 +92,8 @@ wasm-build = ["wasm-build"]
 wasm-host = ["wasm-host"]
 
 [feature.native.tasks]
+build-native = 'bash dev/build.sh -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON'
+test-native = "bash dev/test.sh"
 validate-native = "bash dev/validate.sh --fresh --native"
 lab = "bash dev/lab.sh"
 
@@ -102,12 +104,12 @@ cmd = "pixi install --locked -e wasm-host --platform emscripten-wasm32"
 XEUS_R_WASM_BUILD_DIR = "build-wasm/pixi"
 
 [feature.wasm-build.tasks.build-wasm]
-cmd = "bash dev/build-wasm.sh"
+cmd = "bash dev/build.sh --platform wasm"
 depends-on = ["wasm-host"]
 env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }
 
 [feature.wasm-build.tasks.test-wasm]
-cmd = "bash dev/test-wasm.sh"
+cmd = "bash dev/test.sh --platform wasm"
 depends-on = ["build-wasm"]
 
 [feature.wasm-build.tasks.lite]

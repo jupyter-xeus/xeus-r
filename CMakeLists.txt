@@ -223,6 +223,12 @@ string(TOUPPER "${CMAKE_BUILD_TYPE}" U_CMAKE_BUILD_TYPE)
 
 set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}")
 
+# CMake does not add link directories inside the source tree to the
+# install RPATH. Pixi's R libraries can live there under .pixi/.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND CMAKE_INSTALL_RPATH "${XEUS_R_LD_LIBRARY_PATH}")
+endif()
+
 # Conda toolchains may inject the installation RPATH through LDFLAGS.
 # Let CMake manage this RPATH to avoid duplicate entries on macOS.
 if(APPLE AND NOT XEUS_R_CROSS_COMPILING AND NOT CMAKE_SKIP_RPATH

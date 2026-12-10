@@ -75,6 +75,10 @@ For targeted development:
 
 Additional arguments to `dev/build.sh` are passed to CMake. Additional arguments to `dev/test.sh` are passed to pytest.
 
+Both scripts default to the native target. Pass `--platform wasm` before
+other arguments to select WebAssembly. In that mode `dev/test.sh`
+passes additional arguments to CTest.
+
 For example:
 
 ```bash

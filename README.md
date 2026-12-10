@@ -9,164 +9,95 @@
 
 `xeus-r` is a Jupyter kernel for the R programming language.
 
-## Installation
+## Try xeus-r
 
-xeus-r has been packaged for the mamba package manager on the Linux, Windows, and OS X platforms.
+Open the [example notebook in JupyterLite](https://jupyter-xeus.github.io/xeus-r/)
+to run the WebAssembly kernel in your browser. The Binder badge above opens
+the notebook with a native kernel.
 
-### Installation with mamba or conda
-
-The safest usage is to create an environment named `xeus-r`
-
-```bash
-mamba create -n xeus-r
-mamba activate xeus-r
-```
-
-Then you can install in this environment `xeus-r` and its dependencies
-
-```
-mamba install xeus-r -c conda-forge
-```
-
-### Installing from source
-
-Xeus-r can be built from sources. We recommend using mamba to create a development environment with all the required dependencies:
+To install the released kernel locally, use [Pixi](https://pixi.sh/) to create
+a notebook workspace:
 
 ```bash
-mamba env create -f environment-dev.yml
-mamba activate xeus-r
+pixi init xeus-r-notebooks
+cd xeus-r-notebooks
+pixi add xeus-r jupyterlab
+pixi run jupyter lab
 ```
 
-Then you can compile and install `xeus-r`
+The released package is also available on conda-forge for Conda and Mamba.
 
-```bash
-cmake -S . -B build \
-    -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
-    -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" \
-    -DCMAKE_INSTALL_LIBDIR=lib
+## Build and test from source
 
-cmake --build build --parallel
-cmake --install build
-```
+Install [Pixi](https://pixi.sh/latest/installation/) and run the commands below
+from the repository root. Pixi uses the versions in `pixi.lock` and installs
+the required environment when you first run a task.
 
-## Trying it online
+### Native kernel
 
-To try out xeus-r interactively in your web browser, just click on the Binder link.
-
-[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/jupyter-xeus/xeus-r/main?urlpath=/lab/tree/notebooks/xeus-r.ipynb)
-
-To use a WebAssembly build of xeus-r in JupyterLite, follow the link.
-
-[![lite-badge](https://jupyterlite.rtfd.io/en/latest/_static/badge.svg)](https://jupyter-xeus.github.io/xeus-r/)
-
-## Documentation
-
-To get started with using `xeus-r`, check out the full documentation
-
-http://xeus-r.readthedocs.io
-
-## Contributing
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) to know how to contribute and set up a
-development environment.
-
-### Development tools
-
-The `dev/` directory provides scripts for building, installing and
-testing xeus-r during development.
-
-#### Local validation
-
-With the native development environment activated, run:
-
-```bash
-./dev/validate.sh --native --fresh
-```
-
-Subsequent validations can reuse the existing CMake configuration:
-
-```bash
-./dev/validate.sh --native
-```
-
-To validate both native and WebAssembly builds, run:
-
-```bash
-./dev/validate.sh
-```
-
-The development environments are also available through Pixi. From the
-repository root on Linux or macOS:
+On Linux or macOS, build and test the kernel in both REPL modes:
 
 ```bash
 pixi run --locked validate-native
+```
+
+For targeted work, run the build and test steps separately. Use
+`--stepping-repl` to test the stepping driver or `--all-repls` for both.
+
+```bash
+pixi run --locked build-native
+pixi run --locked test-native -k comm
+pixi run --locked lab
+```
+
+The `lab` task opens [the manual-testing notebook](notebooks/manual-testing.ipynb)
+using the installed native kernel. If you already built with another
+environment, run `pixi run --locked build-native --fresh` first.
+
+### WebAssembly and JupyterLite
+
+On Linux x86-64 or Apple Silicon macOS, build the WebAssembly kernel and
+run its C++ tests under Node.js:
+
+```bash
 pixi run --locked -e wasm-build test-wasm
+```
+
+To build the kernel and open the manual-testing notebook in local
+JupyterLite, run:
+
+```bash
 pixi run --locked -e wasm-build lite
 ```
 
-The last command builds the WebAssembly kernel and opens the manual testing
-notebook in JupyterLite. Pixi installs the WebAssembly target environment as
-part of the build tasks. The Wasm toolchain is available in this workspace
-on Linux x86-64 and Apple Silicon.
+Press Ctrl+C in the terminal to stop the server. Pass `--no-browser` to
+print the notebook URL without opening it. Run cells individually and
+skip the intentional infinite-loop interrupt test, which is for the native
+kernel.
 
-WebAssembly validation requires `micromamba` and the corresponding
-build and host environments when using `dev/validate.sh` directly:
+### Use the development scripts directly
 
-```bash
-micromamba create -f environment-wasm-build.yml
-micromamba create -f environment-wasm-host.yml
-```
+The Pixi tasks call the scripts in [`dev/`](dev/). With the corresponding
+environment active, you can invoke them directly:
 
-The validation script supports the following options:
-
-| Option | Description |
+| Script | Purpose |
 | --- | --- |
-| `--incremental` | Reuse the existing CMake configuration (default). |
-| `--fresh` | Recreate the CMake configuration. |
-| `--native` | Validate the native build only. |
-| `--wasm` | Validate the WebAssembly build only. |
-| `--all` | Validate both targets (default). |
-| `--clipboard` | Copy the validation output to the clipboard (macOS). |
-| `--help` | Display available options. |
+| `dev/build.sh` | Configure, build, and install xeus-r. Extra arguments go to CMake. |
+| `dev/test.sh` | Run C++ and kernel tests. Extra arguments go to pytest. |
+| `dev/validate.sh --native` | Build and test both native REPL modes. Add `--fresh` after switching environments. |
+| `dev/lab.sh` | Open the manual-testing notebook with the installed native kernel. |
+| `dev/lite.sh` | Build the WebAssembly kernel and open the manual-testing notebook in JupyterLite. |
 
-Options can be combined:
+Both `dev/build.sh` and `dev/test.sh` default to native. Pass `--platform wasm`
+before other arguments to build or test WebAssembly. In that mode
+`dev/test.sh` runs the C++ tests and passes extra arguments to CTest.
+The existing Conda environment files are available for direct use with
+Micromamba.
 
-```bash
-./dev/validate.sh --fresh --clipboard
-```
+## Documentation and contributing
 
-Validation stops on the first failure and reports elapsed times
-for each successfully completed target.
-
-#### Individual build and test scripts
-
-For more targeted development workflows, the individual scripts
-can also be invoked directly from the repository root.
-
-| Script | Description |
-| --- | --- |
-| `dev/build.sh` | Configure, build and install native xeus-r. |
-| `dev/test.sh` | Run native C++ and kernel tests. |
-| `dev/build-wasm.sh` | Build and install hera and xeus-r for WebAssembly. |
-| `dev/test-wasm.sh` | Run WebAssembly C++ tests. |
-
-Native development:
-
-```bash
-./dev/build.sh
-./dev/test.sh
-```
-
-WebAssembly development:
-
-```bash
-micromamba run -n xeus-r-wasm-build bash dev/build-wasm.sh
-micromamba run -n xeus-r-wasm-build bash dev/test-wasm.sh
-```
-
-The build scripts accept additional CMake configuration arguments.
-The native test script accepts additional pytest arguments, and
-the WebAssembly test script accepts additional CTest arguments.
+See the [user documentation](https://xeus-r.readthedocs.io/) and
+[contribution guide](CONTRIBUTING.md).
 
 ## License
 

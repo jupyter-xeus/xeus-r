@@ -23,7 +23,7 @@ fi
 
 source ./dev/common.sh
 
-./dev/build-wasm.sh
+./dev/build.sh --platform wasm
 
 host_prefix="${XEUS_R_WASM_HOST_PREFIX:-${MAMBA_ROOT_PREFIX}/envs/xeus-r-wasm-host}"
 repo_dir="$PWD"

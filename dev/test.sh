@@ -2,6 +2,24 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
+platform=$(select_platform "$@")
+if [[ "${1:-}" == "--platform" ]]; then
+    shift 2
+fi
+
+cpp_tests() {
+    local build_dir="$1"
+    shift
+    step "Running C++ tests" "C++ tests passed" \
+        ctest --test-dir "$build_dir" --output-on-failure --no-tests=error "$@"
+    grep -E 'tests passed' "$log"
+}
+
+if [[ "$platform" == "wasm" ]]; then
+    cpp_tests "${XEUS_R_WASM_BUILD_DIR:-build-wasm}" "$@"
+    exit
+fi
+
 # Select the continuous REPL (default), the stepping driver, or both.
 # Remaining arguments are passed to pytest.
 repls=(native)
@@ -38,10 +56,7 @@ kernel_tests() {
         '
 }
 
-step "Running C++ tests" "C++ tests passed" \
-    ctest --test-dir build/ --output-on-failure --no-tests=error
-
-grep -E 'tests passed' "$log"
+cpp_tests build
 
 native_kernel_tests() (
     unset XEUS_R_REPL_STEPPING

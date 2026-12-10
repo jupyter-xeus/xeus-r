@@ -65,36 +65,22 @@ jobs:
         with:
           pixi-version: v0.86.0
           locked: true
-          activate-environment: true
 
-      - name: CMake configure
-        shell: bash
-        run: |
-          cmake -B build/ -G Ninja \
-            -D CMAKE_BUILD_TYPE=Release \
-            -D CMAKE_PREFIX_PATH="${CONDA_PREFIX}" \
-            -D CMAKE_INSTALL_PREFIX="${CONDA_PREFIX}" \
-            -D CMAKE_INSTALL_LIBDIR=lib \
-            -D BUILD_TESTING=ON
-
-      - name: Build
-        run: cmake --build build/ --parallel
-
-      - name: Install
-        run: cmake --install build/
+      - name: Build and install
+        run: pixi run --locked build-native
 
       - name: C++ tests
-        run: ctest --test-dir build/ --output-on-failure --no-tests=error
+        run: pixi run --locked ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
-        run: pytest test/ --reruns 5
+        run: pixi run --locked pytest test/ --reruns 5
 
       # The native R REPL driven one console line at a time, as
       # WebAssembly needs (#248), selected with XEUS_R_REPL_STEPPING=1.
       - name: Kernel tests (stepping driver)
         env:
           XEUS_R_REPL_STEPPING: "1"
-        run: pytest test/ --reruns 5
+        run: pixi run --locked pytest test/ --reruns 5
 
   win:
     needs: ci-filter
@@ -110,31 +96,32 @@ jobs:
         with:
           pixi-version: v0.86.0
           locked: true
-          activate-environment: true
 
       - name: CMake configure
         run: |
-          cmake -B build/ -G "Ninja" `
+          $prefix = Join-Path $PWD ".pixi/envs/default/Library"
+          pixi run --locked cmake -B build/ -G "Ninja" `
             -D CMAKE_BUILD_TYPE=Release `
-            -D "CMAKE_PREFIX_PATH=$env:CONDA_PREFIX\Library" `
-            -D "CMAKE_INSTALL_PREFIX=$env:CONDA_PREFIX\Library" `
+            -D "CMAKE_PREFIX_PATH=$prefix" `
+            -D "CMAKE_INSTALL_PREFIX=$prefix" `
             -D BUILD_TESTING=ON
 
       - name: Build
-        run: cmake --build build/ --parallel
+        run: pixi run --locked cmake --build build/ --parallel
 
       - name: Install
-        run: cmake --install build/
+        run: pixi run --locked cmake --install build/
 
       - name: Register kernelspec
         run: |
+          $prefix = Join-Path $PWD ".pixi/envs/default"
           xcopy `
-            "$env:CONDA_PREFIX\Library\share\jupyter\kernels\xr" `
-            "$env:CONDA_PREFIX\share\jupyter\kernels\xr\" `
+            "$prefix\Library\share\jupyter\kernels\xr" `
+            "$prefix\share\jupyter\kernels\xr\" `
             /E /I /Y
 
       - name: C++ tests
-        run: ctest --test-dir build/ --output-on-failure --no-tests=error
+        run: pixi run --locked ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
-        run: pytest -svx --tb=long test/test_xr_kernel.py
+        run: pixi run --locked pytest -svx --tb=long test/test_xr_kernel.py

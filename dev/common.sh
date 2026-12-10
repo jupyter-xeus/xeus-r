@@ -5,6 +5,18 @@ set -euo pipefail
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
+select_platform() {
+    if [[ "${1:-}" != "--platform" ]]; then
+        printf '%s\n' native
+        return
+    fi
+
+    case "${2:-}" in
+        native|wasm) printf '%s\n' "$2" ;;
+        *) echo "Expected --platform native or --platform wasm" >&2; return 2 ;;
+    esac
+}
+
 step() {
     local pending="$1"
     local completed="$2"

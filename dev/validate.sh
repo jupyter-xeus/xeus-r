@@ -75,14 +75,14 @@ validate_native() {
 validate_wasm() {
     if "$fresh"; then
         micromamba run -n xeus-r-wasm-build \
-            bash dev/build-wasm.sh --fresh || return $?
+            bash dev/build.sh --platform wasm --fresh || return $?
     else
         micromamba run -n xeus-r-wasm-build \
-            bash dev/build-wasm.sh || return $?
+            bash dev/build.sh --platform wasm || return $?
     fi
 
     micromamba run -n xeus-r-wasm-build \
-        bash dev/test-wasm.sh
+        bash dev/test.sh --platform wasm
 }
 
 section() {
