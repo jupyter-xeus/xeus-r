@@ -8,10 +8,14 @@ const createModule = require(executable);
 
 createModule({
     locateFile(filename, prefix) {
-        const library = path.join(rHome, "lib", filename);
+        // Side modules: R's own libraries, then those of the environment
+        // R is installed in (R_HOME is <prefix>/lib/R), such as xeus.
+        for (const dir of [path.join(rHome, "lib"), path.dirname(rHome)]) {
+            const library = path.join(dir, filename);
 
-        if (fs.existsSync(library)) {
-            return library;
+            if (fs.existsSync(library)) {
+                return library;
+            }
         }
 
         return path.join(prefix, filename);

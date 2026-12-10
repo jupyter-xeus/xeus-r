@@ -194,19 +194,12 @@ set(XEUS_R_SRC
     src/xr_cell.cpp
     src/xr_conditions.cpp
     src/xr_legacy.cpp
+    src/xr_repl_native.cpp
+    src/xr_native_eval.cpp
+    src/xr_native_renderer.cpp
+    src/xr_repl_driver.cpp
+    src/xr_mainloop.cpp
 )
-if(NOT EMSCRIPTEN)
-    list(APPEND XEUS_R_SRC
-        src/xr_repl_native.cpp
-        src/xr_native_eval.cpp
-        src/xr_native_renderer.cpp
-        src/xr_repl_driver.cpp
-    )
-endif()
-
-if(NOT EMSCRIPTEN)
-    list(APPEND XEUS_R_SRC src/xr_mainloop.cpp)
-endif()
 
 if(EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)

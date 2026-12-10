@@ -12,7 +12,7 @@ namespace xeus_r::r::console
         unsigned char* buffer,
         int length,
         int add_to_history
-    ) noexcept
+    )
     {
         if (current_reader == nullptr)
         {

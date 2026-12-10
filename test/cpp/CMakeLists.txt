@@ -96,6 +96,15 @@ target_sources(test_r_repl PRIVATE
     ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
 )
 
+# The kernel with R on the kernel thread, as on WebAssembly.
+add_r_test(kernel_shared_thread)
+
+if(EMSCRIPTEN)
+    target_link_libraries(test_kernel_shared_thread PRIVATE xeus-r-static)
+else()
+    target_link_libraries(test_kernel_shared_thread PRIVATE xeus-r)
+endif()
+
 if(NOT EMSCRIPTEN)
     find_package(Threads REQUIRED)
 

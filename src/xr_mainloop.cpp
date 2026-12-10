@@ -1,11 +1,11 @@
 #include "xr_mainloop.hpp"
 
-#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
 
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <optional>
 
 #include <cpp11.hpp>
@@ -32,8 +32,13 @@ namespace
     struct native_console_state
     {
         xeus_r::session& session;
-        std::thread& kernel_thread;
-        std::exception_ptr& kernel_error;
+        // The kernel thread and its error, when R runs on its own thread.
+        // Both are null when R shares the kernel thread (WebAssembly):
+        // the kernel then drives R one step per console line, and the
+        // console reports the end of input instead of waiting for the
+        // next request.
+        std::thread* kernel_thread;
+        std::exception_ptr* kernel_error;
 
         r::console::read_function nested_read_console;
 
@@ -56,8 +61,8 @@ namespace
 
         native_console_state(
             xeus_r::session& session,
-            std::thread& kernel_thread,
-            std::exception_ptr& kernel_error,
+            std::thread* kernel_thread,
+            std::exception_ptr* kernel_error,
             r::console::read_function nested_read_console
         )
             : session(session)
@@ -284,6 +289,13 @@ namespace
             {
                 if (!pending)
                 {
+                    // Sharing the kernel thread: the request is done,
+                    // and the kernel waits for no other input.
+                    if (shares_kernel_thread())
+                    {
+                        return nullptr;
+                    }
+
                     if (!session.dispatch_one())
                     {
                         return nullptr;
@@ -445,6 +457,11 @@ namespace
             }
         }
 
+        bool shares_kernel_thread() const noexcept
+        {
+            return kernel_thread == nullptr;
+        }
+
         void shutdown()
         {
             if (terminated)
@@ -465,13 +482,16 @@ namespace
             repl.clear();
             renderer.clear();
 
-            kernel_thread.join();
+            if (kernel_thread != nullptr)
+            {
+                kernel_thread->join();
+            }
 
             terminated = true;
 
-            if (kernel_error)
+            if (kernel_error != nullptr && *kernel_error)
             {
-                std::rethrow_exception(kernel_error);
+                std::rethrow_exception(*kernel_error);
             }
         }
     };
@@ -536,12 +556,14 @@ namespace
         return 1;
     }
 
+    // Not noexcept: the cell's code is evaluated from here, and R's jumps
+    // must pass through (xr_console.hpp). C++ exceptions are caught.
     int native_read_console(
         const char* prompt,
         unsigned char* buffer,
         int length,
         int add_to_history
-    ) noexcept
+    )
     {
         auto& state = *native_console;
 
@@ -582,6 +604,13 @@ namespace
             try
             {
                 const char* code = state.next_input();
+
+                if (code == nullptr && state.shares_kernel_thread())
+                {
+                    // End of input: R_ReplDLLdo1() returns, and so
+                    // does the step.
+                    return 0;
+                }
 
                 if (code == nullptr)
                 {
@@ -627,6 +656,8 @@ namespace
     }
 }
 
+#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+
 void xeus_r::r::run_native_mainloop(
     xeus_r::session& session,
     std::thread& kernel_thread,
@@ -635,8 +666,8 @@ void xeus_r::r::run_native_mainloop(
 {
     native_console_state state{
         session,
-        kernel_thread,
-        kernel_error,
+        &kernel_thread,
+        &kernel_error,
         nullptr
     };
 
@@ -661,6 +692,34 @@ void xeus_r::r::run_native_mainloop(
     std::abort();
 }
 
+#endif
+
+void xeus_r::r::start_stepping_repl(session& session)
+{
+    if (native_console != nullptr)
+    {
+        throw std::logic_error("Native REPL already started");
+    }
+
+    // Lives as long as the process, like R itself.
+    static std::unique_ptr<native_console_state> state;
+
+    state = std::make_unique<native_console_state>(
+        session,
+        nullptr,
+        nullptr,
+        nullptr
+    );
+
+    native_console = state.get();
+    state->nested_read_console =
+        r::console::set_reader(native_read_console);
+
+    r::repl_step_initialize();
+
+    native_active.store(true);
+}
+
 bool xeus_r::r::native_mainloop_active() noexcept
 {
     return native_active.load();
@@ -673,8 +732,7 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
     bool silent
 )
 {
-    return session.invoke_deferred<execution_outcome>(
-        [code, execution_count, silent, &session](
+    auto schedule = [code, execution_count, silent, &session](
             session::completion<execution_outcome>& completion
         ) {
             if (native_console == nullptr ||
@@ -698,8 +756,30 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
                 silent,
                 std::move(completion)
             );
-        }
-    );
-}
+        };
 
-#endif
+    if (native_console != nullptr &&
+        native_console->shares_kernel_thread())
+    {
+        return session.invoke_stepped<execution_outcome>(
+            schedule,
+            []() {
+                // Each step runs in a new R context: the console
+                // captures it at the step's outer prompt.
+                native_console->driver.reset_outer_context();
+
+                if (r::repl_step() == r::repl_step_status::end_of_input &&
+                    native_console->pending)
+                {
+                    native_console->fail(std::make_exception_ptr(
+                        std::runtime_error(
+                            "Unexpected end of R console input"
+                        )
+                    ));
+                }
+            }
+        );
+    }
+
+    return session.invoke_deferred<execution_outcome>(schedule);
+}

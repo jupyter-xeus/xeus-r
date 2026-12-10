@@ -53,6 +53,7 @@
 #include <mutex>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <utility>
 
@@ -353,6 +354,21 @@ void init_embedded_r(int argc, char* argv[])
 interpreter::interpreter(int argc, char* argv[], session& session)
     : m_session(session)
 {
+    // cli shows the terminal cursor after every top-level expression when
+    // stdout is a terminal, as it is under Emscripten: R's REPL runs that
+    // task callback after each expression, and the escape sequence would
+    // end every cell's output. A notebook has no cursor. cli reads this
+    // variable when it is loaded: set it before R starts, unless the user
+    // did.
+    if (std::getenv("R_CLI_HIDE_CURSOR") == nullptr)
+    {
+#ifdef _WIN32
+        _putenv_s("R_CLI_HIDE_CURSOR", "false");
+#else
+        setenv("R_CLI_HIDE_CURSOR", "false", 0);
+#endif
+    }
+
     // When building with Emscripten, pass --no-readline to disable
     // readline support, as r-base is not compiled with readline
     // and will not read input from the command line.
@@ -380,6 +396,21 @@ interpreter::interpreter(int argc, char* argv[], session& session)
 #endif
 
     r::console::set_reader(ReadConsole);
+
+    // When R shares the kernel thread (WebAssembly), there is no thread
+    // for R's never-returning REPL: it steps on the kernel thread instead
+    // (#248). Otherwise the kernel thread is bound later, and R's REPL
+    // runs on this thread (run_native_mainloop()). XEUS_R_NATIVE_REPL=0
+    // selects the transitional legacy backend, as on the other platforms.
+    if (session.is_kernel_thread())
+    {
+        const char* native_repl = std::getenv("XEUS_R_NATIVE_REPL");
+
+        if (native_repl == nullptr || std::string(native_repl) != "0")
+        {
+            r::start_stepping_repl(session);
+        }
+    }
 
     xeus::register_interpreter(this);
     p_interpreter = this;
@@ -556,20 +587,17 @@ void interpreter::execute_request_impl(
 
     auto execute = [&]() {
         auto outcome = [&]() {
-            #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
-                if (r::native_mainloop_active())
-                {
-                    return r::execute_native(
-                        m_session,
-                        code,
-                        execution_count,
-                        config.silent
-                    );
-                }
-            #endif
+            if (r::native_mainloop_active())
+            {
+                return r::execute_native(
+                    m_session,
+                    code,
+                    execution_count,
+                    config.silent
+                );
+            }
 
-            // Transitional legacy backend (WebAssembly, or
-            // XEUS_R_NATIVE_REPL=0).
+            // Transitional legacy backend (XEUS_R_NATIVE_REPL=0).
             return invoke_r([&]() {
                 return r::legacy_execute(
                     code,
