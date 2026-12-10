@@ -2185,9 +2185,14 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             and msg["content"]["name"] == "stdout"
         )
 
+        # The traceback is the error, then traceback()'s frames.
+        self.assertEqual(
+            content["traceback"][:3],
+            ["Error: Custom rendering failure", "", "Traceback:"],
+        )
         self.assertEqual(
             output.strip(),
-            "\n".join(content["traceback"]).strip(),
+            "\n".join(content["traceback"][3:]).strip(),
         )
 
         self.execute_comm_helper(code="""
@@ -3417,6 +3422,27 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 rm(xeusr_previous_options)
             """)
 
+    def test_native_traceback_starts_with_error(self):
+        # Frontends show a non-empty traceback instead of ename and
+        # evalue, so it starts with the error as R prints it.
+        reply, messages = self.execute_helper(code="""
+            xeusr_failing <- function() stop("ouch")
+            xeusr_failing()
+        """)
+
+        content = self.assert_error_reply(
+            reply, messages, "simpleError", "ouch"
+        )
+
+        trace = content["traceback"]
+        self.assertEqual(
+            trace[:3], ["Error in xeusr_failing() : ouch", "", "Traceback:"]
+        )
+        self.assertIn('stop("ouch")', trace[3])
+        self.assertIn("xeusr_failing()", trace[-1])
+
+        self.execute_helper(code="rm(xeusr_failing)")
+
     def test_native_large_traceback(self):
 
         self.execute_comm_helper(code="""
@@ -3443,7 +3469,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Deep error",
             )
 
-            trace = content["traceback"]
+            # The error, then the frames.
+            self.assertEqual(
+                content["traceback"][:3],
+                ["Error in xeusr_deep_error(n - 1L) : Deep error", "", "Traceback:"],
+            )
+            trace = content["traceback"][3:]
 
             self.assertEqual(len(trace), 101)
 
