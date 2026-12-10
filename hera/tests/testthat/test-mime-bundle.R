@@ -66,8 +66,9 @@ test_that("HTML dependencies are inlined, or linked when served", {
   skip_if_not_installed("htmltools")
 
   dir <- withr::local_tempdir()
-  writeLines("var x = 1;", file.path(dir, "x.js"))
-  writeLines("h1 {}", file.path(dir, "y.css"))
+  # Exact bytes: writeLines() would write CRLF line endings on Windows.
+  writeBin(charToRaw("var x = 1;\n"), file.path(dir, "x.js"))
+  writeBin(charToRaw("h1 {}\n"), file.path(dir, "y.css"))
   local_dep <- htmltools::htmlDependency(
     "local",
     "1",
