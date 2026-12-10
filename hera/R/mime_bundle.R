@@ -255,7 +255,10 @@ capture_pager <- function(files, header, title, delete.file) {
       cat(header[[i]], "\n", sep = "")
     }
 
-    writeLines(readLines(files[[i]], warn = FALSE))
+    # Text help pages mark bold and underline with nroff overstrike ("X\bX",
+    # "_\bX"), which terminal pagers display as formatting. Notebooks do not,
+    # so it is removed.
+    writeLines(gsub(".\b", "", readLines(files[[i]], warn = FALSE)))
   }
 
   if (isTRUE(delete.file)) {

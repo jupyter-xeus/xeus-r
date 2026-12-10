@@ -98,6 +98,15 @@ the <- NULL
   }
 }
 
+# file.show() calls the pager option when it is a function. R's pager writes
+# outside the notebook, so the files are written to the cell's output
+# instead (#251). A pager function set before hera loads is kept.
+init_pager <- function() {
+  if (!is.function(getOption("pager"))) {
+    options(pager = capture_pager)
+  }
+}
+
 init_options <- function() {
   options(
     device = get_null_device(),
@@ -118,6 +127,8 @@ init_options <- function() {
     logical(1)
   )
   options(plot_option_defaults[unset])
+
+  init_pager()
 
   repos <- getOption('repos')
   if (identical(repos, c(CRAN = '@CRAN@'))) {
