@@ -41,7 +41,8 @@
 
 #ifndef _WIN32
 #include "Rinterface.h"
-#else
+#endif
+#ifndef __EMSCRIPTEN__
 #include "R_ext/RStartup.h"
 #endif
 
@@ -380,7 +381,18 @@ interpreter::interpreter(int argc, char* argv[], session& session)
     init_embedded_r(argc, argv);
     windows::start_interrupt_watcher(request_user_break);
 #else
-    Rf_initEmbeddedR(argc, argv);
+    // xr's -f selects a Jupyter connection file, not an R script.
+    char program[] = "xr";
+    char quiet[] = "--quiet";
+    char no_save[] = "--no-save";
+    char no_restore[] = "--no-restore";
+    char no_readline[] = "--no-readline";
+    char interactive[] = "--interactive";
+    char* r_argv[] = {
+        program, quiet, no_save, no_restore, no_readline, interactive, nullptr
+    };
+    Rf_initEmbeddedR(sizeof(r_argv) / sizeof(r_argv[0]) - 1, r_argv);
+    R_set_command_line_arguments(argc, argv);
 #endif
 
     register_r_routines();
