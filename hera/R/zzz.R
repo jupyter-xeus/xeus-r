@@ -60,6 +60,7 @@ the <- NULL
   NAMESPACE$CommManager <- CommManagerClass$new()
 
   init_options()
+  view_install()
 
   if (R.version$platform == "wasm32-unknown-emscripten") {
     ###################################################
