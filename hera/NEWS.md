@@ -1,8 +1,8 @@
 # hera (development version)
 
-* Hera no longer exports `View()`. Use `display(df)` for an inline HTML table.
-  An unqualified `View(df)` now uses R's graphical viewer by default, which
-  requires a screen device.
+* Hera no longer exports `View()`. An unqualified `View(df)` now uses R's
+  graphical viewer, which requires a screen device: where there is none, it
+  explains how to show the data in the cell's output instead.
 
 # hera 0.1.1
 

@@ -35,3 +35,7 @@ test_that("errors in View()'s data are not about the viewer", {
   cnd <- expect_error(hera:::xeus_view(stop("boom")), "boom")
   expect_false(inherits(cnd, "hera_view_unavailable"))
 })
+
+test_that("printing a vignette dispatches to hera's method", {
+  expect_identical(utils::getS3method("print", "vignette"), print_vignette)
+})

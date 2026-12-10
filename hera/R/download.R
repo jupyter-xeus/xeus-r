@@ -61,6 +61,9 @@ xeus_download_file <- function(
 
     stop(error_msg)
   }
+
+  # As utils::download.file(), 0 for success.
+  invisible(0L)
 }
 xeus_url <- function(
   description,
@@ -106,28 +109,15 @@ xeus_url <- function(
   tmp <- tempfile(fileext = paste0(".", ext))
 
   # download content into temp file
-  download.file(description, tmp, quiet = TRUE, mode = 'wb', headers = headers)
-
-  # open the connection
-  con <- file(tmp, open = open)
-
-  # create a small environment to hold the temp file path
-  e <- new.env()
-  e$tmpfile <- tmp
-
-  # attach finalizer to environment, not to the connection
-  reg.finalizer(
-    e,
-    function(env) {
-      try(unlink(env$tmpfile), silent = TRUE)
-    },
-    onexit = TRUE
+  utils::download.file(
+    description,
+    tmp,
+    quiet = TRUE,
+    mode = 'wb',
+    headers = headers
   )
 
-  # attach environment to connection so it is kept alive
-  attr(con, "tempfile_env") <- e
-
-  con
+  connection_keep_file(original_file(tmp, open = open), tmp)
 }
 xeus_file <- function(
   description,
@@ -139,7 +129,7 @@ xeus_file <- function(
   if (grepl("^https?://", description)) {
     # message("Intercepted file() call for URL: ", description)
     tmp <- tempfile(fileext = ".txt")
-    download.file(description, tmp, quiet = TRUE)
+    utils::download.file(description, tmp, quiet = TRUE)
 
     con <- original_file(
       tmp,
@@ -149,23 +139,7 @@ xeus_file <- function(
       ...
     )
 
-    # wrap in environment
-    wrapper <- new.env(parent = emptyenv())
-    wrapper$con <- con
-    wrapper$tmp <- tmp
-
-    # attach finalizer to connection object
-    reg.finalizer(
-      wrapper,
-      function(e) {
-        if (file.exists(tmp)) {
-          try(unlink(tmp), silent = TRUE)
-        }
-      },
-      onexit = TRUE
-    )
-
-    return(con)
+    return(connection_keep_file(con, tmp))
   } else {
     return(original_file(
       description,
@@ -175,4 +149,24 @@ xeus_file <- function(
       ...
     ))
   }
+}
+
+# Deletes the temporary file `path` that connection `con` reads once the
+# connection object is garbage collected. The finalizer belongs to an
+# environment kept as an attribute of the connection, so the file lives as
+# long as the connection.
+connection_keep_file <- function(con, path) {
+  keeper <- new.env(parent = emptyenv())
+  keeper$path <- path
+
+  reg.finalizer(
+    keeper,
+    function(env) {
+      try(unlink(env$path), silent = TRUE)
+    },
+    onexit = TRUE
+  )
+
+  attr(con, "hera_temporary_file") <- keeper
+  con
 }

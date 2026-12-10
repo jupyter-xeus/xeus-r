@@ -14,7 +14,7 @@ Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Imports: 
     cli,
-    glue,
+    grDevices,
     jsonlite,
     lifecycle,
     R6,
