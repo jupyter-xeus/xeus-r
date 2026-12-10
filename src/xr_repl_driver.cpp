@@ -48,10 +48,10 @@ namespace xeus_r::r
                 m_state->data()
             );
 
-            // hera keeps the state in its namespace, out of the
-            // user's workspace, and registers the completion
-            // callback (hera/R/repl.R).
-            invoke_hera_fn("repl_attach", m_state->data());
+            // The runtime keeps the state, out of the user's
+            // workspace, and registers the completion callback
+            // (src/r/repl.R).
+            invoke_runtime_fn("repl_attach", m_state->data());
         });
     }
 
@@ -63,7 +63,7 @@ namespace xeus_r::r
         }
 
         safe_execute([&]() {
-            invoke_hera_fn("repl_detach");
+            invoke_runtime_fn("repl_detach");
         });
 
         abort_delivery();
@@ -159,7 +159,7 @@ namespace xeus_r::r
         }
 
         // User code may have removed the completion callback.
-        invoke_hera_fn("repl_ensure_completion");
+        invoke_runtime_fn("repl_ensure_completion");
 
         Rf_defineVar(
             m_value_symbol,
@@ -174,8 +174,8 @@ namespace xeus_r::r
         );
 
         const char* code = result.visible
-            ? "hera:::the$repl$value\n"
-            : "base::invisible(hera:::the$repl$value)\n";
+            ? "base::as.environment(\"tools:xeus-r\")$.xr.runtime$the$repl$value\n"
+            : "base::invisible(base::as.environment(\"tools:xeus-r\")$.xr.runtime$the$repl$value)\n";
 
         if (consume_nested_console())
         {
@@ -201,7 +201,7 @@ namespace xeus_r::r
             );
         }
 
-        invoke_hera_fn("repl_ensure_completion");
+        invoke_runtime_fn("repl_ensure_completion");
 
         Rf_defineVar(
             m_completed_symbol,

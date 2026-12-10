@@ -5,30 +5,13 @@
 #'
 #' @examples
 #' \dontrun{
-#'   display_data(mtcars)
+#'   display_data(list("text/plain" = "hello"))
 #' }
 #'
 #' @export
 display_data <- function(data = NULL, metadata = NULL) {
-  invisible(hera_dot_call(
-    "xeusr_display_data",
-    json_object(data),
-    json_object(metadata)
-  ))
+  invisible(xr_api("display_data")(data, metadata))
 }
-
-update_display_data <- function(data = NULL, metadata = NULL) {
-  invisible(hera_dot_call(
-    "xeusr_update_display_data",
-    json_object(data),
-    json_object(metadata)
-  ))
-}
-
-kernel_info_request <- function() {
-  hera_dot_call("xeusr_kernel_info_request")
-}
-
 
 #' Clear output
 #'
@@ -42,9 +25,24 @@ kernel_info_request <- function() {
 #' @return NULL invisibly
 #' @export
 clear_output <- function(wait = FALSE) {
-  invisible(hera_dot_call("xeusr_clear_output", isTRUE(wait)))
+  invisible(xr_api("clear_output")(isTRUE(wait)))
 }
 
-is_complete_request <- function(code) {
-  hera_dot_call("xeusr_is_complete_request", code)
+#' Set options for the current notebook cell
+#'
+#' The options are restored when the cell ends.
+#'
+#' @param ... options to set locally to the notebook cell, as for
+#'   [options()].
+#'
+#' @return The previous values of the options, invisibly.
+#'
+#' @examples
+#' \dontrun{
+#'   cell_options(jupyter.plot_bg = "gray")
+#' }
+#'
+#' @export
+cell_options <- function(...) {
+  invisible(xr_api("cell_options")(...))
 }

@@ -6,31 +6,12 @@ S3method(mime_bundle,shiny.tag.list)
 S3method(mime_types,default)
 S3method(mime_types,shiny.tag)
 S3method(mime_types,shiny.tag.list)
-S3method(text_plain,default)
-S3method(text_plain,help_files_with_topic)
-export(Comm)
 export(CommManager)
 export(cell_options)
 export(clear_output)
-export(complete)
 export(display)
 export(display_data)
 export(is_xeusr)
 export(mime_bundle)
 export(mime_types)
-importFrom(R6,R6Class)
-importFrom(grDevices,
-  pdf,
-  png
-)
-importFrom(jsonlite,
-  fromJSON,
-  toJSON,
-  unbox
-)
 importFrom(rlang,caller_env)
-importFrom(utils,
-  capture.output,
-  head,
-  tail
-)

@@ -77,19 +77,6 @@ auto interpreter::invoke_r(F&& f) -> std::invoke_result_t<F>
 
 namespace {
 
-// Runs f, which calls hera, on the R thread. hera is checked first:
-// safe_execute() would also report a missing hera on R's console.
-template <class F>
-auto invoke_hera(xeus_r::session& session, F&& f)
-    -> std::invoke_result_t<F>
-{
-    return session.invoke([&f]() {
-        xeus_r::r::require_hera();
-
-        return xeus_r::r::safe_execute(std::forward<F>(f));
-    });
-}
-
 struct silent_execution_scope
 {
     bool& silent;
@@ -677,6 +664,10 @@ void interpreter::configure_impl()
     using namespace cpp11::literals;
 
     invoke_r([]() {
+        r::runtime_load();
+
+        // hera provides the R functions of notebooks, such as display(),
+        // and the generics that values are rendered with.
         auto require = cpp11::package("base")["require"];
 
         cpp11::logicals out(
@@ -739,12 +730,12 @@ nl::json interpreter::complete_request_impl(
 )
 {
     try {
-        return invoke_hera(m_session, [&]() {
+        return invoke_r([&]() {
             cpp11::strings code_(cpp11::as_sexp(code));
             cpp11::integers cursor_pos_(cpp11::as_sexp(cursor_pos));
 
             cpp11::list result(
-                r::invoke_hera_fn(
+                r::invoke_runtime_fn(
                     "complete",
                     code_,
                     cursor_pos_
@@ -762,8 +753,7 @@ nl::json interpreter::complete_request_impl(
         });
 
     } catch (const std::exception& e) {
-        // An R error, or a C++ one such as a missing hera: the request
-        // still gets a reply.
+        // An R error or a C++ one: the request still gets a reply.
         return xeus::create_error_reply(
             "REvaluationError",
             e.what(),
@@ -779,12 +769,12 @@ nl::json interpreter::inspect_request_impl(
 )
 {
     try {
-        return invoke_hera(m_session, [&]() {
+        return invoke_r([&]() {
             cpp11::strings code_(cpp11::as_sexp(code));
             cpp11::integers cursor_pos_(cpp11::as_sexp(cursor_pos));
 
             cpp11::list result(
-                r::invoke_hera_fn(
+                r::invoke_runtime_fn(
                     "inspect",
                     code_,
                     cursor_pos_
@@ -805,8 +795,7 @@ nl::json interpreter::inspect_request_impl(
         });
 
     } catch (const std::exception& e) {
-        // An R error, or a C++ one such as a missing hera: the request
-        // still gets a reply.
+        // An R error or a C++ one: the request still gets a reply.
         return xeus::create_error_reply(
             "REvaluationError",
             e.what(),

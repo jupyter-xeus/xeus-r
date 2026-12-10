@@ -84,6 +84,9 @@ jobs:
       - name: Kernel tests
         run: pixi run --locked test-kernel --reruns 5
 
+      - name: R runtime tests
+        run: pixi run --locked test-r
+
   win:
     needs: ci-filter
     if: needs.ci-filter.outputs.windows == 'true'
@@ -127,3 +130,6 @@ jobs:
 
       - name: Kernel tests
         run: pixi run --locked pytest -svx --tb=long test/test_xr_kernel.py
+
+      - name: R runtime tests
+        run: pixi run --locked Rscript --vanilla test/r/run.R

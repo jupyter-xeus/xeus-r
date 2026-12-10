@@ -65,7 +65,7 @@ configure_wasm() {
         "$@"
 }
 
-format_hera
+format_r
 document_hera "$@"
 
 if [[ "$platform" == "wasm" ]]; then

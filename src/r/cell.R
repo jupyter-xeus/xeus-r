@@ -56,16 +56,6 @@ cell_end <- function() {
   invisible(NULL)
 }
 
-#' Options for current jupyter cell
-#'
-#' @param ... options to set locally to the notebook cell. Forwarded to [rlang::local_options()].
-#'
-#' @examples
-#' \dontrun{
-#'   cell_options(jupyter.plot_bg = "gray")
-#' }
-#'
-#' @export
 cell_options <- function(...) {
   if (is.null(the$cell)) {
     cli::cli_abort("{.fn cell_options} must be called from a notebook cell.")
