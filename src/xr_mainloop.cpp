@@ -768,7 +768,15 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
                 // captures it at the step's outer prompt.
                 native_console->driver.reset_outer_context();
 
-                r::repl_step();
+                if (r::repl_step() == r::repl_step_status::end_of_input &&
+                    native_console->pending)
+                {
+                    native_console->fail(std::make_exception_ptr(
+                        std::runtime_error(
+                            "Unexpected end of R console input"
+                        )
+                    ));
+                }
             }
         );
     }

@@ -14,6 +14,11 @@
 
 #include <nlohmann/json.hpp>
 
+#ifndef _WIN32
+#define R_INTERFACE_PTRS
+#include <Rinterface.h>
+#endif
+
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -257,6 +262,46 @@ void test_silent(kernel& k)
     check(contains(k.result_text(), "[1] 3"), "Silent request not run");
 }
 
+#ifndef _WIN32
+void test_unexpected_eof(kernel& k)
+{
+    // Let R evaluate the first console line, then return EOF while
+    // the request still owns the cell.
+    struct console_input
+    {
+        static int first_line(
+            const char* prompt, unsigned char* buffer, int length, int history
+        )
+        {
+            ptr_R_ReadConsole = eof;
+            return original()(prompt, buffer, length, history);
+        }
+
+        static int eof(const char*, unsigned char*, int, int)
+        {
+            ptr_R_ReadConsole = original();
+            return 0;
+        }
+
+        static decltype(ptr_R_ReadConsole)& original()
+        {
+            static decltype(ptr_R_ReadConsole) reader = ptr_R_ReadConsole;
+            return reader;
+        }
+    };
+
+    auto reader = console_input::original();
+    ptr_R_ReadConsole = console_input::first_line;
+    const auto reply = k.execute("eof_value <- 42L\nstop('should not run')");
+    ptr_R_ReadConsole = reader;
+
+    check_error(reply, "Unexpected end of R console input");
+    check(k.of_type("error").size() == 1, "Expected one error message");
+    check_ok(k.execute("eof_value"));
+    check(contains(k.result_text(), "[1] 42"), "Could not execute after EOF");
+}
+#endif
+
 void test_last_value(kernel& k)
 {
     check_ok(k.execute("21L * 2L"));
@@ -285,6 +330,9 @@ int main()
         xeus_r::test::run_test("test_several_values", [&] { test_several_values(k); });
         xeus_r::test::run_test("test_silent", [&] { test_silent(k); });
         xeus_r::test::run_test("test_last_value", [&] { test_last_value(k); });
+#ifndef _WIN32
+        xeus_r::test::run_test("test_unexpected_eof", [&] { test_unexpected_eof(k); });
+#endif
     }
     catch (const std::exception& e)
     {

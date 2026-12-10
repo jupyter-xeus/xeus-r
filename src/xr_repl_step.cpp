@@ -101,9 +101,14 @@ namespace xeus_r::r
             step_continuation
         );
 
-        return status < 0
-            ? repl_step_status::end_of_input
-            : repl_step_status::completed;
+        if (status < 0)
+        {
+            // EOF can leave the console parser partway through input.
+            R_ReplDLLinit();
+            return repl_step_status::end_of_input;
+        }
+
+        return repl_step_status::completed;
     }
 
     void repl_step_end()
