@@ -1,61 +1,131 @@
-add_executable(test_cpp11 test_cpp11.cpp)
+function(add_r_test name)
+    set(target_name test_${name})
 
-target_include_directories(test_cpp11 PRIVATE
-    ${R_INCLUDE_DIR}
-    ${cpp11_INCLUDE_DIR}
-)
+    add_executable(${target_name} ${target_name}.cpp)
 
-target_link_libraries(test_cpp11 PRIVATE
-    ${R_LIBRARY_BASE}
-)
-
-if(MSVC)
-    target_compile_definitions(test_cpp11 PRIVATE
-        R_LEGACY_RCOMPLEX
+    target_include_directories(${target_name} PRIVATE
+        ${R_INCLUDE_DIR}
+        ${PROJECT_SOURCE_DIR}/src
     )
-endif()
+
+    target_include_directories(${target_name} SYSTEM PRIVATE
+        ${cpp11_INCLUDE_DIR}
+    )
+    target_link_libraries(${target_name} PRIVATE
+        ${R_LIBRARY_BASE}
+    )
+
+    target_compile_features(${target_name} PRIVATE cxx_std_17)
+
+    if(MSVC)
+        target_compile_definitions(${target_name} PRIVATE
+            R_LEGACY_RCOMPLEX
+        )
+    endif()
+
+    if(EMSCRIPTEN)
+        target_link_libraries(${target_name} PRIVATE
+            ${R_LIBRARY_BLAS}
+            ${R_LIBRARY_LAPACK}
+        )
+
+        xeus_wasm_compile_options(${target_name})
+        xeus_wasm_link_options(${target_name} "node")
+
+        target_compile_options(${target_name} PRIVATE
+            -sSUPPORT_LONGJMP=wasm
+        )
+
+        target_link_options(${target_name} PRIVATE
+            -sSUPPORT_LONGJMP=wasm
+            -lnodefs.js
+            -sERROR_ON_UNDEFINED_SYMBOLS=1
+        )
+
+        add_test(NAME ${name}
+            COMMAND "${NODE_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/run_r_test.js"
+                "$<TARGET_FILE:${target_name}>"
+                "${R_HOME}"
+        )
+
+        set_tests_properties(${name} PROPERTIES
+            TIMEOUT 60
+        )
+    else()
+        add_test(NAME ${name} COMMAND ${target_name})
+
+        set_tests_properties(${name} PROPERTIES
+            TIMEOUT 30
+            ENVIRONMENT "R_HOME=${R_HOME}"
+        )
+
+        # Embedded R must load the runtime DLLs of R_HOME, not those of
+        # another R installation found earlier on PATH (for example the
+        # R preinstalled on CI runners). Package DLLs built for one R
+        # version fail to load against another version's R.dll.
+        if(WIN32)
+            file(TO_NATIVE_PATH "${R_HOME}/bin/x64" _r_bin)
+
+            set_property(TEST ${name} APPEND PROPERTY
+                ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_r_bin}"
+            )
+        endif()
+    endif()
+endfunction()
 
 if(EMSCRIPTEN)
-    target_link_libraries(test_cpp11 PRIVATE
-        ${R_LIBRARY_BLAS}
-        ${R_LIBRARY_LAPACK}
-    )
-
-    xeus_wasm_compile_options(test_cpp11)
-    xeus_wasm_link_options(test_cpp11 "node")
-
-    target_compile_options(test_cpp11 PRIVATE
-        -sSUPPORT_LONGJMP=wasm
-    )
-
-    target_link_options(test_cpp11 PRIVATE
-        -sSUPPORT_LONGJMP=wasm
-        -lnodefs.js
-        -sERROR_ON_UNDEFINED_SYMBOLS=1
-    )
-
     find_program(NODE_EXECUTABLE
         NAMES node
         NO_CMAKE_FIND_ROOT_PATH
         REQUIRED
     )
+endif()
 
-    add_test(NAME cpp11
-        COMMAND "${NODE_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/run_cpp11.js"
-            "$<TARGET_FILE:test_cpp11>"
-            "${R_HOME}"
+add_r_test(cpp11)
+add_r_test(r_safe)
+add_r_test(r_function)
+add_r_test(r_repl)
+
+target_sources(test_r_repl PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
+)
+
+if(NOT EMSCRIPTEN)
+    find_package(Threads REQUIRED)
+
+    add_executable(test_session test_session.cpp)
+
+    target_link_libraries(test_session PRIVATE
+        xeus-r
+        Threads::Threads
     )
 
-    set_tests_properties(cpp11 PROPERTIES
-        TIMEOUT 60
+    target_compile_features(test_session PRIVATE cxx_std_17)
+
+    add_test(NAME session COMMAND test_session)
+    set_tests_properties(session PROPERTIES TIMEOUT 10)
+
+    add_r_test(r_session)
+
+    target_link_libraries(test_r_session PRIVATE
+        xeus-r
+        Threads::Threads
     )
 
-else()
-    add_test(NAME cpp11 COMMAND test_cpp11)
+    add_r_test(r_repl_native)
 
-    set_tests_properties(cpp11 PROPERTIES
-        TIMEOUT 30
-        ENVIRONMENT "R_HOME=${R_HOME}"
+    target_sources(test_r_repl_native PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/xr_repl.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_repl_native.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_native_eval.cpp
     )
+
+    add_r_test(r_native_renderer)
+
+    target_sources(test_r_native_renderer PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/xr_native_renderer.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_native_eval.cpp
+    )
+
 endif()

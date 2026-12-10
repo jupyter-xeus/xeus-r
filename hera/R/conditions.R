@@ -1,0 +1,365 @@
+# Condition observation and uncaught error presentation.
+#
+# R owns execution semantics; the host owns presentation.
+#
+# hera observes error and interrupt conditions through global calling
+# handlers registered after any existing global handlers, so that other
+# handlers (including those able to invoke restarts) run first.
+#
+# When the host presents uncaught errors itself (for example as a
+# Jupyter error message), hera suppresses only R's console rendering of
+# an error that is about to terminate the current cell, by turning off
+# `show.error.messages` until the host returns to its top-level prompt.
+# R's default error handler still runs unchanged: it updates
+# `geterrmessage()`, runs `getOption("error")`, prints deferred
+# warnings, records `.Traceback` and jumps to a restart or top level.
+#
+# Must be called without condition handlers on the stack.
+conditions_initialize <- function(present_errors = FALSE) {
+  stopifnot(is.logical(present_errors), length(present_errors) == 1L)
+
+  handlers <- globalCallingHandlers(NULL)
+  do.call(globalCallingHandlers, conditions_handlers_append(handlers))
+
+  the$present_errors <- isTRUE(present_errors)
+
+  invisible(NULL)
+}
+
+# Removes previously registered hera handlers, then appends hera's
+# handlers after all others, preserving their relative order.
+conditions_handlers_append <- function(handlers) {
+  ours <- conditions_handlers()
+
+  keep <- !vapply(
+    handlers,
+    function(handler) {
+      any(vapply(ours, identical, logical(1L), handler))
+    },
+    logical(1L)
+  )
+
+  c(handlers[keep], ours)
+}
+
+conditions_handlers <- function() {
+  list(
+    error = conditions_handle_error,
+    interrupt = conditions_observe
+  )
+}
+
+conditions_observe <- function(cnd) {
+  cell <- the$cell
+
+  if (!is.null(cell)) {
+    cell$condition <- cnd
+  }
+
+  invisible(NULL)
+}
+
+conditions_handle_error <- function(cnd) {
+  frame <- sys.nframe()
+
+  # An error signalled while suppression is active comes from code run
+  # during the unwind of the terminating error (on.exit expressions,
+  # finally clauses, options(error)). Keep the terminating condition for
+  # the error reply, and let R present the secondary error on the
+  # console, as it would without suppression.
+  if (!is.null(the$error_presentation)) {
+    conditions_presentation_release()
+    return(invisible(NULL))
+  }
+
+  conditions_observe(cnd)
+
+  # signalCondition() runs calling handlers and returns: R's default
+  # error handling does not follow, so there is nothing to suppress.
+  # rlang's abort() is the exception: after signalling, it prints the
+  # error itself unless show.error.messages is FALSE, then terminates
+  # with a condition that does not reach this handler.
+  if (conditions_signalled_without_default(frame)) {
+    if (conditions_signalled_by_rlang_abort(frame)) {
+      conditions_presentation_begin()
+    }
+
+    return(invisible(NULL))
+  }
+
+  conditions_presentation_begin()
+
+  invisible(NULL)
+}
+
+# TRUE if the handler running in frame `frame` was invoked directly by
+# signalCondition().
+conditions_signalled_without_default <- function(frame) {
+  frame > 1L &&
+    identical(sys.function(frame - 1L), base::signalCondition)
+}
+
+# TRUE if the handler running in frame `frame` was invoked by the
+# signalCondition() call of rlang's abort(), whose signal_abort() then
+# prints the error unless show.error.messages is FALSE, and calls
+# stop() with a fallback condition that is not an error.
+conditions_signalled_by_rlang_abort <- function(frame) {
+  signal_abort <- get0(
+    "signal_abort",
+    envir = asNamespace("rlang"),
+    mode = "function",
+    inherits = FALSE
+  )
+
+  frame > 2L &&
+    !is.null(signal_abort) &&
+    identical(sys.function(frame - 2L), signal_abort)
+}
+
+# Called from the last global error handler, immediately before R's
+# default error handling. Returns TRUE if console presentation was
+# suppressed.
+conditions_presentation_begin <- function() {
+  if (!conditions_presentation_applies()) {
+    return(invisible(FALSE))
+  }
+
+  the$error_presentation <- list(
+    show_error_messages = getOption("show.error.messages"),
+    released = FALSE
+  )
+
+  options(show.error.messages = FALSE)
+
+  invisible(TRUE)
+}
+
+conditions_presentation_applies <- function() {
+  # The host does not present errors (e.g. an ordinary R session).
+  if (!isTRUE(the$present_errors)) {
+    return(FALSE)
+  }
+
+  # Errors outside a notebook cell keep console presentation.
+  if (is.null(the$cell)) {
+    return(FALSE)
+  }
+
+  # Already suppressed, awaiting restoration.
+  if (!is.null(the$error_presentation)) {
+    return(FALSE)
+  }
+
+  # The user disabled error messages: nothing to suppress.
+  if (!isTRUE(getOption("show.error.messages"))) {
+    return(FALSE)
+  }
+
+  # R's default handler jumps to a restart rather than top level: the
+  # error does not terminate the cell, so the console remains the only
+  # place where it is presented.
+  if (conditions_restart_resumes()) {
+    return(FALSE)
+  }
+
+  TRUE
+}
+
+# Mirrors try_jump_to_restart() in R's errors.c: R's default error
+# handler jumps to the first restart named "browser", "tryRestart" or
+# "abort" (for example source(catch.aborts = TRUE)). computeRestarts()
+# also reports a synthetic "abort" restart for top level, which has no
+# exit point and is ignored.
+conditions_restart_resumes <- function() {
+  for (restart in computeRestarts()) {
+    name <- restart[[1L]]
+
+    if (name %in% c("browser", "tryRestart")) {
+      return(TRUE)
+    }
+
+    if (identical(name, "abort") && !is.null(restart[[2L]])) {
+      return(TRUE)
+    }
+  }
+
+  FALSE
+}
+
+# Restores console presentation while keeping the suppression state, so
+# that later errors in the same unwind are not suppressed again.
+conditions_presentation_release <- function() {
+  state <- the$error_presentation
+
+  if (is.null(state) || isTRUE(state$released)) {
+    return(invisible(FALSE))
+  }
+
+  if (identical(getOption("show.error.messages"), FALSE)) {
+    options(show.error.messages = state$show_error_messages)
+  }
+
+  state$released <- TRUE
+  the$error_presentation <- state
+
+  invisible(TRUE)
+}
+
+# Called by the host whenever it regains control at a console prompt,
+# before reading further user input. Idempotent.
+#
+# Suppression only ever turns a TRUE setting into FALSE, so restoration
+# sets the option back to TRUE if it is still FALSE. A user who
+# explicitly sets it to FALSE while suppression is active (for example
+# in an options(error) handler) cannot be distinguished from the
+# suppression itself, and is overridden.
+conditions_presentation_end <- function() {
+  state <- the$error_presentation
+
+  if (is.null(state)) {
+    return(invisible(FALSE))
+  }
+
+  conditions_presentation_release()
+  the$error_presentation <- NULL
+
+  invisible(TRUE)
+}
+
+conditions_reset <- function() {
+  cell <- the$cell
+
+  if (!is.null(cell)) {
+    cell$condition <- NULL
+    cell$previous_traceback <- conditions_traceback()
+  }
+
+  invisible(NULL)
+}
+
+conditions_traceback <- function() {
+  get0(".Traceback", envir = baseenv(), inherits = FALSE)
+}
+
+conditions_snapshot <- function() {
+  cell <- the$cell
+
+  if (is.null(cell)) {
+    return(NULL)
+  }
+
+  list(
+    condition = cell$condition,
+    previous = cell$previous_traceback,
+    current = conditions_traceback()
+  )
+}
+
+# R's error for code that R's parser rejected, as c(name, message), or
+# NULL if parse() accepts it. The message names the cell's source file,
+# with the line and column of the error.
+conditions_parse_diagnostics <- function(code, filename) {
+  tryCatch(
+    {
+      parse(text = code, srcfile = srcfilecopy(filename, code))
+      NULL
+    },
+    error = function(cnd) {
+      c(conditions_format_name(cnd), conditions_format_message(cnd))
+    }
+  )
+}
+
+conditions_format_name <- function(cnd) {
+  class(cnd)[[1L]]
+}
+
+conditions_format_message <- function(cnd) {
+  message <- conditionMessage(cnd)
+
+  if (is.null(message) && inherits(cnd, "interrupt")) {
+    return("Interrupted")
+  }
+
+  paste(message, collapse = "\n")
+}
+
+conditions_format_traceback <- function(trace, max_frames = 100L) {
+  stopifnot(
+    is.numeric(max_frames),
+    length(max_frames) == 1L,
+    is.finite(max_frames),
+    max_frames >= 2L,
+    max_frames == floor(max_frames)
+  )
+
+  n <- length(trace)
+
+  if (n == 0L) {
+    return(character())
+  }
+
+  if (n <= max_frames) {
+    return(conditions_format_frames(trace))
+  }
+
+  trace <- as.list(trace)
+
+  n_inner <- max_frames %/% 2L
+  n_outer <- max_frames - n_inner
+  n_omitted <- n - max_frames
+
+  c(
+    conditions_format_frames(
+      head(trace, n_inner),
+      offset = n - n_inner
+    ),
+    sprintf(
+      ngettext(
+        n_omitted,
+        "... %d traceback frame omitted ...",
+        "... %d traceback frames omitted ..."
+      ),
+      n_omitted
+    ),
+    conditions_format_frames(
+      tail(trace, n_outer)
+    )
+  )
+}
+
+conditions_format_frames <- function(trace, offset = 0L) {
+  if (offset == 0L) {
+    return(utils::capture.output(base::traceback(x = trace)))
+  }
+
+  n <- length(trace)
+
+  unlist(
+    lapply(seq_along(trace), function(i) {
+      lines <- utils::capture.output(
+        base::traceback(x = trace[i])
+      )
+
+      # A single-frame traceback starts with "1: ".
+      # Replace its label and adjust continuation indentation
+      # to preserve the original frame number.
+      label <- paste0(n - i + 1L + offset, ": ")
+
+      lines[[1L]] <- paste0(
+        label,
+        substring(lines[[1L]], 4L)
+      )
+
+      if (length(lines) > 1L) {
+        lines[-1L] <- paste0(
+          strrep(" ", nchar(label) - 3L),
+          lines[-1L]
+        )
+      }
+
+      lines
+    }),
+    use.names = FALSE
+  )
+}

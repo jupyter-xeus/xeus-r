@@ -1,0 +1,5 @@
+[format]
+indent-width = 2
+line-width = 80
+indent-style = "space"
+line-ending = "lf"

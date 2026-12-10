@@ -1,0 +1,668 @@
+#include "xr_mainloop.hpp"
+
+#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <optional>
+
+#include <cpp11.hpp>
+
+#include "xr_internals.hpp"
+
+#include "xeus-r/xsession.hpp"
+
+#include "xr_repl.hpp"
+#include "xr_repl_driver.hpp"
+#include "xr_safe.hpp"
+#include "xr_render.hpp"
+#include "xr_cell.hpp"
+#include "xr_conditions.hpp"
+#include "xr_native_renderer.hpp"
+#include "xr_console.hpp"
+#include "xr_windows.hpp"
+
+namespace
+{
+    namespace r = xeus_r::r;
+
+    struct native_console_state
+    {
+        xeus_r::session& session;
+        std::thread& kernel_thread;
+        std::exception_ptr& kernel_error;
+
+        r::console::read_function nested_read_console;
+
+        std::optional<r::execution_request> pending;
+        SEXP pending_render = nullptr;
+
+        r::repl repl;
+        r::repl_driver driver;
+        r::native_renderer renderer;
+
+
+        bool driver_initialized = false;
+        bool conditions_initialized = false;
+        bool conditions_initializing = false;
+        bool cell_started = false;
+        bool evaluation_in_progress = false;
+        bool terminated = false;
+        bool rendering_in_progress = false;
+        bool restore_failure_reported = false;
+
+        native_console_state(
+            xeus_r::session& session,
+            std::thread& kernel_thread,
+            std::exception_ptr& kernel_error,
+            r::console::read_function nested_read_console
+        )
+            : session(session)
+            , kernel_thread(kernel_thread)
+            , kernel_error(kernel_error)
+            , nested_read_console(nested_read_console)
+        {
+        }
+
+        void reset_cell()
+        {
+            pending_render = nullptr;
+
+            renderer.clear();
+            driver.abort_delivery();
+            repl.clear();
+
+            cell_started = false;
+            evaluation_in_progress = false;
+            rendering_in_progress = false;
+        }
+
+        void complete(
+            r::execution_status status,
+            const char* message = ""
+        )
+        {
+            r::execution_outcome outcome{status};
+
+            if (status != r::execution_status::completed)
+            {
+                outcome.error.emplace(
+                    r::execution_error{
+                        "REvaluationError",
+                        message,
+                        {}
+                    }
+                );
+
+                if (status == r::execution_status::parse_error ||
+                    status == r::execution_status::incomplete)
+                {
+                    try
+                    {
+                        auto diagnostics = r::conditions_parse_diagnostics(
+                            pending->code,
+                            pending->execution_count
+                        );
+
+                        if (diagnostics)
+                        {
+                            outcome.error = std::move(diagnostics);
+                        }
+                    }
+                    catch (...)
+                    {
+                        // Preserve the fallback parse error.
+                    }
+                }
+
+                if (status == r::execution_status::evaluation_error &&
+                    cell_started)
+                {
+                    try
+                    {
+                        auto diagnostics = r::conditions_diagnostics(message);
+
+                        if (diagnostics)
+                        {
+                            outcome.error = std::move(diagnostics);
+                        }
+                    }
+                    catch (...)
+                    {
+                        // Preserve the fallback execution error if
+                        // condition extraction fails.
+                    }
+                }
+            }
+
+            if (status == r::execution_status::completed &&
+                renderer.has_result())
+            {
+                outcome.result.emplace(
+                    renderer.result()
+                );
+            }
+
+            if (cell_started)
+            {
+                if (status == r::execution_status::completed)
+                {
+                    r::cell_end();
+                }
+                else
+                {
+                    try
+                    {
+                        r::cell_abort();
+                    }
+                    catch (...)
+                    {
+                        // Preserve the original execution error.
+                    }
+                }
+            }
+
+            reset_cell();
+
+            pending->completion.set_value(
+                std::move(outcome)
+            );
+
+            pending.reset();
+        }
+
+        void fail(std::exception_ptr error)
+        {
+            if (cell_started)
+            {
+                try
+                {
+                    r::cell_abort();
+                }
+                catch (...)
+                {
+                    // Preserve the original exception.
+                }
+            }
+
+            reset_cell();
+
+            pending->completion.set_exception(
+                std::move(error)
+            );
+
+            pending.reset();
+        }
+
+        void restore_error_presentation() noexcept
+        {
+            if (!conditions_initialized)
+            {
+                return;
+            }
+
+            try
+            {
+                r::conditions_presentation_end();
+            }
+            catch (...)
+            {
+                // Report once: this runs at every console prompt.
+                if (!restore_failure_reported)
+                {
+                    restore_failure_reported = true;
+
+                    std::cerr
+                        << "Native REPL: unable to restore R error presentation"
+                        << std::endl;
+                }
+            }
+        }
+
+        void start_cell()
+        {
+            if (!driver_initialized)
+            {
+                driver.initialize();
+                driver_initialized = true;
+            }
+
+            if (!conditions_initialized)
+            {
+                conditions_initializing = true;
+
+                r::conditions_initialize();
+
+                conditions_initializing = false;
+                conditions_initialized = true;
+            }
+            const auto status = repl.parse(
+                pending->code,
+                pending->execution_count
+            );
+
+            switch (status)
+            {
+                case PARSE_OK:
+                    cell_started = true;
+
+                    r::cell_begin(
+                        pending->execution_count,
+                        pending->silent
+                    );
+
+                    break;
+
+                case PARSE_NULL:
+                    complete(
+                        r::execution_status::completed
+                    );
+                    break;
+
+                case PARSE_INCOMPLETE:
+                    complete(
+                        r::execution_status::incomplete,
+                        "Incomplete R expression"
+                    );
+                    break;
+
+                default:
+                    complete(
+                        r::execution_status::parse_error,
+                        "Unable to parse R source"
+                    );
+                    break;
+            }
+        }
+
+        const char* next_input()
+        {
+            for (;;)
+            {
+                if (!pending)
+                {
+                    if (!session.dispatch_one())
+                    {
+                        return nullptr;
+                    }
+
+                    continue;
+                }
+
+                if (conditions_initializing)
+                {
+                    conditions_initializing = false;
+
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "Unable to initialize R condition observation"
+                    );
+
+                    continue;
+                }
+
+                // Reaching another outer prompt while evaluation
+                // is in progress indicates a nonlocal exit.
+                if (evaluation_in_progress || repl.aborted())
+                {
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "R evaluation aborted"
+                    );
+
+                    continue;
+                }
+
+                if (rendering_in_progress || renderer.aborted())
+                {
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "R rendering aborted"
+                    );
+
+                    continue;
+                }
+
+                if (!cell_started)
+                {
+                    start_cell();
+                    continue;
+                }
+
+                if (driver.has_deferred_delivery())
+                {
+                    return r::safe_execute([this]() {
+                        return driver.resume_delivery();
+                    });
+                }
+
+                const auto iteration =
+                    r::safe_execute([this]() {
+                        return driver.check_completion();
+                    });
+
+                if (iteration ==
+                    r::repl_driver::iteration_status::failed)
+                {
+                    complete(
+                        r::execution_status::evaluation_error,
+                        "Native REPL iteration failed"
+                    );
+
+                    continue;
+                }
+
+                r::cell_capture();
+
+                if (!repl.has_next())
+                {
+                    if (pending_render != nullptr &&
+                        !renderer.has_result())
+                    {
+                        r::conditions_reset();
+
+                        renderer.prepare(pending_render);
+
+                        driver.begin_evaluation();
+
+                        rendering_in_progress = true;
+
+                        // Native R rendering boundary.
+                        //
+                        // Representation methods may execute arbitrary R
+                        // code and perform a non-local exit.
+                        //
+                        // No nontrivially destructible automatic objects
+                        // may remain live across this call.
+                        renderer.evaluate();
+
+                        rendering_in_progress = false;
+
+                        pending_render = nullptr;
+
+                        if (driver.consume_nested_console())
+                        {
+                            // Allow the native console to reset its parser
+                            // before completing the cell.
+                            return " \n";
+                        }
+                    }
+
+                    complete(
+                        r::execution_status::completed
+                    );
+
+                    continue;
+                }
+
+                r::conditions_reset();
+                driver.begin_evaluation();
+
+                evaluation_in_progress = true;
+                r::cell_capture();
+
+                // Native R evaluation boundary.
+                //
+                // No nontrivially destructible automatic objects
+                // may remain live across this call.
+                auto result = repl.evaluate_next();
+
+                evaluation_in_progress = false;
+
+                const auto delivery = r::select_delivery(
+                    result.value,
+                    result.visible,
+                    !repl.has_next(),
+                    pending->silent
+                );
+
+                switch (delivery)
+                {
+                    case r::result_delivery::invisible:
+                        result.visible = false;
+                        break;
+
+                    case r::result_delivery::native_print:
+                        result.visible = true;
+                        break;
+
+                    case r::result_delivery::mime_bundle:
+                        pending_render = result.value;
+                        result.visible = false;
+                        break;
+                }
+
+                // Expression evaluation completed successfully.
+                // Native result delivery starts a new diagnostic scope.
+                r::conditions_reset();
+
+                return r::safe_execute([this, result]() {
+                    return driver.deliver(result);
+                });
+            }
+        }
+
+        void shutdown()
+        {
+            if (terminated)
+            {
+                return;
+            }
+
+#ifdef _WIN32
+            xeus_r::windows::stop_interrupt_watcher();
+#endif
+
+            if (driver_initialized)
+            {
+                driver.shutdown();
+                driver_initialized = false;
+            }
+
+            repl.clear();
+            renderer.clear();
+
+            kernel_thread.join();
+
+            terminated = true;
+
+            if (kernel_error)
+            {
+                std::rethrow_exception(kernel_error);
+            }
+        }
+    };
+
+    // Accessed exclusively from the R thread.
+    native_console_state* native_console = nullptr;
+
+    // Published independently for kernel-thread queries.
+    std::atomic<bool> native_active{false};
+
+    int return_input(
+        const char* code,
+        unsigned char* buffer,
+        int length
+    )
+    {
+        if (code == nullptr)
+        {
+            return 0;
+        }
+
+        const auto size = std::strlen(code);
+
+        if (buffer == nullptr ||
+            length <= 0 ||
+            size >= static_cast<std::size_t>(length))
+        {
+            throw std::runtime_error(
+                "Native REPL input buffer is too small"
+            );
+        }
+
+        std::memcpy(buffer, code, size + 1);
+
+        return 1;
+    }
+
+    int native_read_console(
+        const char* prompt,
+        unsigned char* buffer,
+        int length,
+        int add_to_history
+    ) noexcept
+    {
+        auto& state = *native_console;
+
+        if (buffer != nullptr && length > 0)
+        {
+            buffer[0] = '\0';
+        }
+
+        if (state.terminated)
+        {
+            return 0;
+        }
+
+        // Whatever path led back to a console prompt (top-level
+        // jump after an error, interrupt, browser or recover()),
+        // restore R's error presentation before any further input.
+        state.restore_error_presentation();
+
+        state.driver.capture_outer_context();
+
+        if (!state.driver.is_outer_context())
+        {
+            state.driver.note_nested_console(
+                state.repl.evaluating() ||
+                state.renderer.evaluating()
+            );
+
+            return state.nested_read_console(
+                prompt,
+                buffer,
+                length,
+                add_to_history
+            );
+        }
+
+        for (;;)
+        {
+            try
+            {
+                const char* code = state.next_input();
+
+                if (code == nullptr)
+                {
+                    state.shutdown();
+
+                    native_active.store(false);
+
+                    return 0;
+                }
+
+                return return_input(
+                    code,
+                    buffer,
+                    length
+                );
+            }
+            catch (...)
+            {
+                if (state.pending)
+                {
+                    try
+                    {
+                        state.fail(
+                            std::current_exception()
+                        );
+
+                        continue;
+                    }
+                    catch (...)
+                    {
+                        // Failure to complete a pending request
+                        // is a fatal infrastructure error.
+                    }
+                }
+
+                std::cerr
+                    << "Native REPL: infrastructure failure"
+                    << std::endl;
+
+                std::exit(EXIT_FAILURE);
+            }
+        }
+    }
+}
+
+void xeus_r::r::run_native_mainloop(
+    xeus_r::session& session,
+    std::thread& kernel_thread,
+    std::exception_ptr& kernel_error
+)
+{
+    native_console_state state{
+        session,
+        kernel_thread,
+        kernel_error,
+        nullptr
+    };
+
+    native_console = &state;
+    state.nested_read_console =
+        r::console::set_reader(native_read_console);
+
+    native_active.store(true);
+
+    run_Rmainloop();
+
+    // The native R mainloop owns process termination.
+    std::abort();
+}
+
+bool xeus_r::r::native_mainloop_active() noexcept
+{
+    return native_active.load();
+}
+
+xeus_r::r::execution_outcome xeus_r::r::execute_native(
+    session& session,
+    const std::string& code,
+    int execution_count,
+    bool silent
+)
+{
+    return session.invoke_deferred<execution_outcome>(
+        [code, execution_count, silent, &session](
+            session::completion<execution_outcome>& completion
+        ) {
+            if (native_console == nullptr ||
+                &native_console->session != &session)
+            {
+                throw std::logic_error(
+                    "Native mainloop is not active"
+                );
+            }
+
+            if (native_console->pending)
+            {
+                throw std::logic_error(
+                    "An execution request is already pending"
+                );
+            }
+
+            native_console->pending.emplace(
+                code,
+                execution_count,
+                silent,
+                std::move(completion)
+            );
+        }
+    );
+}
+
+#endif

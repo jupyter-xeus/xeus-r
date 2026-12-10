@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  Embedded in xr.exe on Windows.
+
+  Selects UTF-8 as the process's active code page, as R's own front
+  ends (Rterm.exe, Rgui.exe) do since R 4.2. R then runs in a UTF-8
+  locale, so text from Jupyter, which is always UTF-8, is not
+  converted to a legacy code page that cannot represent it.
+
+  Requires Windows 10 version 1903 or later. Earlier versions ignore
+  activeCodePage.
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

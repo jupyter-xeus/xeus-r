@@ -18,14 +18,19 @@ export(mime_bundle)
 export(mime_types)
 import(glue)
 importFrom(IRdisplay,display)
-importFrom(IRdisplay,prepare_mimebundle)
 importFrom(R6,R6Class)
-importFrom(grDevices,pdf)
-importFrom(grDevices,png)
-importFrom(jsonlite,fromJSON)
-importFrom(jsonlite,toJSON)
-importFrom(jsonlite,unbox)
+importFrom(grDevices,
+  pdf,
+  png
+)
+importFrom(jsonlite,
+  fromJSON,
+  toJSON,
+  unbox
+)
 importFrom(rlang,caller_env)
-importFrom(utils,capture.output)
-importFrom(utils,head)
-importFrom(utils,tail)
+importFrom(utils,
+  capture.output,
+  head,
+  tail
+)

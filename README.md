@@ -70,6 +70,90 @@ http://xeus-r.readthedocs.io
 See [CONTRIBUTING.md](./CONTRIBUTING.md) to know how to contribute and set up a
 development environment.
 
+### Development tools
+
+The `dev/` directory provides scripts for building, installing and
+testing xeus-r during development.
+
+#### Local validation
+
+With the native development environment activated, run:
+
+```bash
+./dev/validate.sh --native --fresh
+```
+
+Subsequent validations can reuse the existing CMake configuration:
+
+```bash
+./dev/validate.sh --native
+```
+
+To validate both native and WebAssembly builds, run:
+
+```bash
+./dev/validate.sh
+```
+
+WebAssembly validation requires `micromamba` and the corresponding
+build and host environments:
+
+```bash
+micromamba create -f environment-wasm-build.yml
+micromamba create -f environment-wasm-host.yml
+```
+
+The validation script supports the following options:
+
+| Option | Description |
+| --- | --- |
+| `--incremental` | Reuse the existing CMake configuration (default). |
+| `--fresh` | Recreate the CMake configuration. |
+| `--native` | Validate the native build only. |
+| `--wasm` | Validate the WebAssembly build only. |
+| `--all` | Validate both targets (default). |
+| `--clipboard` | Copy the validation output to the clipboard (macOS). |
+| `--help` | Display available options. |
+
+Options can be combined:
+
+```bash
+./dev/validate.sh --fresh --clipboard
+```
+
+Validation stops on the first failure and reports elapsed times
+for each successfully completed target.
+
+#### Individual build and test scripts
+
+For more targeted development workflows, the individual scripts
+can also be invoked directly from the repository root.
+
+| Script | Description |
+| --- | --- |
+| `dev/build.sh` | Configure, build and install native xeus-r. |
+| `dev/test.sh` | Run native C++ and kernel tests. |
+| `dev/build-wasm.sh` | Build and install hera and xeus-r for WebAssembly. |
+| `dev/test-wasm.sh` | Run WebAssembly C++ tests. |
+
+Native development:
+
+```bash
+./dev/build.sh
+./dev/test.sh
+```
+
+WebAssembly development:
+
+```bash
+micromamba run -n xeus-r-wasm-build bash dev/build-wasm.sh
+micromamba run -n xeus-r-wasm-build bash dev/test-wasm.sh
+```
+
+The build scripts accept additional CMake configuration arguments.
+The native test script accepts additional pytest arguments, and
+the WebAssembly test script accepts additional CTest arguments.
+
 ## License
 
 This software is licensed under the `GNU General Public License v3`.

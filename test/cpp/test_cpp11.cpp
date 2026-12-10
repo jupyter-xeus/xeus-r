@@ -1,3 +1,5 @@
+#include "test_utils.hpp"
+
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -11,6 +13,8 @@
 #include <cpp11/declarations.hpp>
 
 namespace {
+
+using xeus_r::test::check;
 
 void disable_error_messages()
 {
@@ -27,21 +31,6 @@ void disable_error_messages()
     );
 
     cpp11::safe[Rf_eval](call, R_BaseEnv);
-}
-
-void check(bool condition, const char* message)
-{
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
-}
-
-template <class F>
-void run_test(const char* name, F&& f)
-{
-    std::cout << name << " ... " << std::flush;
-    std::forward<F>(f)();
-    std::cout << "passed\n";
 }
 
 void test_vectors()
@@ -378,18 +367,15 @@ int main()
 
     try {
         disable_error_messages();
-        run_test("test_vectors", test_vectors);
-        run_test("test_conversion", test_conversion);
-        run_test("test_gc_protection", test_gc_protection);
-        run_test("test_cpp_exception", test_cpp_exception);
+        RUN_TEST(test_vectors);
+        RUN_TEST(test_conversion);
+        RUN_TEST(test_gc_protection);
+        RUN_TEST(test_cpp_exception);
 
-        run_test("test_r_evaluation", test_r_evaluation);
-        run_test("test_r_error", test_r_error);
-        run_test(
-            "test_recovery_after_error",
-            test_recovery_after_error
-        );
-        run_test("test_nested_r_error", test_nested_r_error);
+        RUN_TEST(test_r_evaluation);
+        RUN_TEST(test_r_error);
+        RUN_TEST(test_recovery_after_error);
+        RUN_TEST(test_nested_r_error);
 
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

@@ -180,19 +180,44 @@ endif ()
 set(XEUS_R_HEADERS
     include/xeus-r/xeus_r_config.hpp
     include/xeus-r/xinterpreter.hpp
+    include/xeus-r/xsession.hpp
 )
 
 set(XEUS_R_SRC
     src/xinterpreter.cpp
+    src/xr_console.cpp
     src/routines.cpp
+    src/xsession.cpp
+    src/xr_repl.cpp
+    src/xr_render.cpp
+    src/xr_cell.cpp
+    src/xr_conditions.cpp
+    src/xr_legacy.cpp
 )
+if(NOT EMSCRIPTEN)
+    list(APPEND XEUS_R_SRC
+        src/xr_repl_native.cpp
+        src/xr_native_eval.cpp
+        src/xr_native_renderer.cpp
+        src/xr_repl_driver.cpp
+    )
+endif()
+
+if(NOT EMSCRIPTEN)
+    list(APPEND XEUS_R_SRC src/xr_mainloop.cpp)
+endif()
 
 if(EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)
 endif()
 
+if(WIN32)
+    list(APPEND XEUS_R_SRC src/xr_windows.cpp)
+endif()
+
 set(XEUS_R_MAIN_SRC
     src/main.cpp
+    src/xserver.cpp
 )
 
 # Targets and link - Macros
@@ -204,6 +229,22 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 string(TOUPPER "${CMAKE_BUILD_TYPE}" U_CMAKE_BUILD_TYPE)
 
 set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}")
+
+# Conda toolchains may inject the installation RPATH through LDFLAGS.
+# Let CMake manage this RPATH to avoid duplicate entries on macOS.
+if(APPLE AND NOT XEUS_R_CROSS_COMPILING AND NOT CMAKE_SKIP_RPATH
+         AND NOT CMAKE_SKIP_INSTALL_RPATH)
+    foreach(_kind EXE SHARED)
+        set(_flags_var CMAKE_${_kind}_LINKER_FLAGS)
+        string(REPLACE
+            "-Wl,-rpath,${CMAKE_INSTALL_FULL_LIBDIR} " ""
+            ${_flags_var} "${${_flags_var}} "
+        )
+        string(STRIP "${${_flags_var}}" ${_flags_var})
+    endforeach()
+    unset(_kind)
+    unset(_flags_var)
+endif()
 
 macro(xeus_r_set_common_options target_name)
     if(MSVC)
@@ -279,12 +320,13 @@ macro(xeus_r_create_target target_name linkage output_name)
     target_compile_definitions(${target_name} PUBLIC "XEUS_R_EXPORTS")
 
     target_include_directories(${target_name}
-                                PUBLIC
-                                $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
-                                $<INSTALL_INTERFACE:include>
-                                ${R_INCLUDE_DIR}
-                                PRIVATE
-                                ${cpp11_INCLUDE_DIR})
+        PUBLIC
+        $<BUILD_INTERFACE:${XEUS_R_INCLUDE_DIR}>
+        $<INSTALL_INTERFACE:include>
+        ${R_INCLUDE_DIR})
+
+    target_include_directories(${target_name} SYSTEM PRIVATE
+        ${cpp11_INCLUDE_DIR})
 
     if (XEUS_R_USE_SHARED_XEUS)
         set(XEUS_R_XEUS_TARGET xeus)
@@ -366,6 +408,13 @@ if (XEUS_R_BUILD_EXECUTABLE)
     xeus_r_set_common_options(xr)
     xeus_r_set_kernel_options(xr)
     target_link_libraries(xr PRIVATE xeus xeus-zmq)
+
+    # R runs in the locale of the process's active code page on
+    # Windows: select UTF-8, as R's own front ends do. The MSVC
+    # toolchain embeds .manifest sources in the executable.
+    if(WIN32)
+        target_sources(xr PRIVATE src/xr.manifest)
+    endif()
 endif()
 
 if(EMSCRIPTEN)

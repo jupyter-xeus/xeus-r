@@ -9,7 +9,11 @@ NULL
 print_vignette <- function(x, ...) {
   file <- x$PDF
   if (nzchar(file) == 0) {
-    warning(gettextf("vignette %s has no PDF/HTML", sQuote(x$Topic)), call. = FALSE, domain = NA)
+    warning(
+      gettextf("vignette %s has no PDF/HTML", sQuote(x$Topic)),
+      call. = FALSE,
+      domain = NA
+    )
     return(invisible(x))
   }
 
@@ -39,59 +43,58 @@ NAMESPACE <- environment()
 the <- NULL
 
 .onLoad <- function(libname, pkgname) {
-    # - verify this is running within xeus-r
-    # - handshake
-    NAMESPACE$the <- new.env()
-    the$frame_cell_execute <- NULL
-    the$last_plot <- NULL
-    the$last_visible <- TRUE
-    the$last_error <- NULL
+  # - verify this is running within xeus-r
+  # - handshake
+  NAMESPACE$the <- new.env()
+  the$cell <- NULL
+  the$present_errors <- FALSE
+  the$error_presentation <- NULL
+  the$repl <- NULL
 
-    ns_utils <- asNamespace("utils")
-    get("unlockBinding", envir = baseenv())("print.vignette", ns_utils)
+  ns_utils <- asNamespace("utils")
+  get("unlockBinding", envir = baseenv())("print.vignette", ns_utils)
 
-    assign("print.vignette", print_vignette, ns_utils)
-    get("lockBinding", envir = baseenv())("print.vignette", ns_utils)
+  assign("print.vignette", print_vignette, ns_utils)
+  get("lockBinding", envir = baseenv())("print.vignette", ns_utils)
 
-    NAMESPACE$CommManager <- CommManagerClass$new()
+  NAMESPACE$CommManager <- CommManagerClass$new()
 
-    init_options()
+  init_options()
 
-    if(R.version$platform == "wasm32-unknown-emscripten") {
-
-        ###################################################
-        # download.file
-        ###################################################
-        utils_ns <- asNamespace("utils")
-        utils_pkg <- as.environment("package:utils")
-        for (env in list(utils_ns, utils_pkg)) {
-            get("unlockBinding", envir = baseenv())("download.file", env)
-            assign("download.file", xeus_download_file, envir = env)
-            get("lockBinding", envir = baseenv())("download.file", env)
-        }
-
-        ###################################################
-        # url
-        ###################################################
-        base_ns <- asNamespace("base")
-        base_pkg <- as.environment("package:base")
-        for (env in list(base_ns, base_pkg)) {
-            get("unlockBinding", envir = baseenv())("url", env)
-            assign("url", xeus_url, envir = env)
-            get("lockBinding", envir = baseenv())("url", env)
-        }
-
-        ###################################################
-        # file
-        ###################################################
-        base_ns <- asNamespace("base")
-        base_pkg <- as.environment("package:base")
-        for (env in list(base_ns, base_pkg)) {
-            get("unlockBinding", envir = baseenv())("file", env)
-            assign("file", xeus_file, envir = env)
-            get("lockBinding", envir = baseenv())("file", env)
-        }
+  if (R.version$platform == "wasm32-unknown-emscripten") {
+    ###################################################
+    # download.file
+    ###################################################
+    utils_ns <- asNamespace("utils")
+    utils_pkg <- as.environment("package:utils")
+    for (env in list(utils_ns, utils_pkg)) {
+      get("unlockBinding", envir = baseenv())("download.file", env)
+      assign("download.file", xeus_download_file, envir = env)
+      get("lockBinding", envir = baseenv())("download.file", env)
     }
+
+    ###################################################
+    # url
+    ###################################################
+    base_ns <- asNamespace("base")
+    base_pkg <- as.environment("package:base")
+    for (env in list(base_ns, base_pkg)) {
+      get("unlockBinding", envir = baseenv())("url", env)
+      assign("url", xeus_url, envir = env)
+      get("lockBinding", envir = baseenv())("url", env)
+    }
+
+    ###################################################
+    # file
+    ###################################################
+    base_ns <- asNamespace("base")
+    base_pkg <- as.environment("package:base")
+    for (env in list(base_ns, base_pkg)) {
+      get("unlockBinding", envir = baseenv())("file", env)
+      assign("file", xeus_file, envir = env)
+      get("lockBinding", envir = baseenv())("file", env)
+    }
+  }
 }
 
 init_options <- function() {
@@ -119,11 +122,11 @@ init_options <- function() {
 
 NAMESPACE <- environment()
 hera_call <- function(fn, ...) {
-    get(fn, envir = NAMESPACE)(...)
+  get(fn, envir = NAMESPACE)(...)
 }
 
 hera_new <- function(class, xp, ...) {
-    get(class, envir = NAMESPACE)$new(xp, ...)
+  get(class, envir = NAMESPACE)$new(xp, ...)
 }
 
 #' Is this a running xeusr jupyter kernel
@@ -136,18 +139,23 @@ hera_new <- function(class, xp, ...) {
 #' @export
 is_xeusr <- function() {
   embedding <- getLoadedDLLs()[["(embedding)"]]
-  !is.null(embedding) && "xeusr_kernel_info_request" %in% names(getDLLRegisteredRoutines(embedding)$.Call)
+  !is.null(embedding) &&
+    "xeusr_kernel_info_request" %in%
+      names(getDLLRegisteredRoutines(embedding)$.Call)
 }
 
 hera_dot_call <- function(fn, ..., error_call = caller_env()) {
   call <- rlang::call2(".Call", fn, ..., PACKAGE = "(embedding)")
 
   if (!is_xeusr()) {
-    cli::cli_abort(c(
-      "The {.val {fn}} routine must be called inside a xeusr kernel.",
-      i   = "Full internal call to the xeusr routine:",
-      " " = "{deparse(call)}"
-    ), call = error_call)
+    cli::cli_abort(
+      c(
+        "The {.val {fn}} routine must be called inside a xeusr kernel.",
+        i = "Full internal call to the xeusr routine:",
+        " " = "{deparse(call)}"
+      ),
+      call = error_call
+    )
   }
   eval.parent(call)
 }
@@ -155,10 +163,18 @@ hera_dot_call <- function(fn, ..., error_call = caller_env()) {
 get_null_device <- function() {
   os <- get_os()
 
-  ok_device     <- switch(os, win = png,   osx = pdf,  unix = png, wasm = png)
-  null_filename <- switch(os, win = 'NUL', osx = NULL, unix = '/dev/null', wasm = '/tmp/null')
+  ok_device <- switch(os, win = png, osx = pdf, unix = png, wasm = png)
+  null_filename <- switch(
+    os,
+    win = 'NUL',
+    osx = NULL,
+    unix = '/dev/null',
+    wasm = '/tmp/null'
+  )
 
-  null_device <- function(filename = null_filename, ...) ok_device(filename, ...)
+  null_device <- function(filename = null_filename, ...) {
+    ok_device(filename, ...)
+  }
   null_device
 }
 

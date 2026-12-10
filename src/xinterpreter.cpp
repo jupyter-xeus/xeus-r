@@ -6,6 +6,13 @@
 * The full license is in the file LICENSE, distributed with this software.
 ****************************************************************************/
 
+// R's headers declare the Windows-specific members of Rstart (console
+// callbacks, R_HOME, character mode) only when Win32 is defined, as it
+// is when R itself is built. Define it before any R header is included.
+#if defined(_WIN32) && !defined(Win32)
+#define Win32
+#endif
+
 #include <string>
 #include <vector>
 #include <iostream>
@@ -19,7 +26,11 @@
 #include "xeus-r/xinterpreter.hpp"
 
 #define R_NO_REMAP
+#define STRICT_R_HEADERS
 #define R_INTERFACE_PTRS
+
+#include <cpp11.hpp>
+#include <cpp11/function.hpp>
 
 #include "R.h"
 #include "Rinternals.h"
@@ -30,13 +41,78 @@
 
 #ifndef _WIN32
 #include "Rinterface.h"
+#else
+#include "R_ext/RStartup.h"
 #endif
 
 #include "rtools.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <chrono>
+#include <cstdio>
+#include <stdexcept>
+#include <utility>
+
+#include "xr_safe.hpp"
+#include "xr_mainloop.hpp"
+#include "xr_legacy.hpp"
+#include "xr_console.hpp"
+#include "xr_windows.hpp"
 
 namespace xeus_r {
+
+template <class F>
+auto interpreter::invoke_r(F&& f) -> std::invoke_result_t<F>
+{
+    return m_session.invoke(
+        [&f]() {
+            return r::safe_execute(std::forward<F>(f));
+        }
+    );
+}
+
+namespace {
+
+struct silent_execution_scope
+{
+    bool& silent;
+    bool previous;
+
+    ~silent_execution_scope()
+    {
+        silent = previous;
+    }
+};
+
+// The message of the exception being handled, for an error reply.
+std::string current_exception_message()
+{
+    try {
+        throw;
+    } catch (const std::exception& e) {
+        return e.what();
+    } catch (...) {
+        return "Unknown C++ exception";
+    }
+}
+
+void report_console_error(
+    const char* callback,
+    const char* message
+    ) noexcept
+{
+    std::fprintf(
+        stderr,
+        "xeus-r: %s: %s\n",
+        callback,
+        message
+    );
+
+}
+}
 
 static interpreter* p_interpreter = nullptr;
 
@@ -44,36 +120,238 @@ interpreter* get_interpreter() {
     return p_interpreter;
 }
 
-void WriteConsoleEx(const char *buf, int buflen, int otype) {
-    std::string output(buf, buflen);
-    if (otype == 1) {
-        p_interpreter->publish_stream("stderr", output);
-    } else {
-        p_interpreter->publish_stream("stdout", output);
+void WriteConsoleEx(
+    const char* buf,
+    int buflen,
+    int otype
+) noexcept
+{
+    if (buf == nullptr || buflen <= 0) {
+        return;
+    }
+
+    try {
+        if (p_interpreter != nullptr) {
+            p_interpreter->write_console(
+                std::string(buf, buflen),
+                otype
+            );
+
+            return;
+        }
+
+    } catch (const std::exception& e) {
+        report_console_error(
+            "WriteConsoleEx",
+            e.what()
+        );
+
+    } catch (...) {
+        report_console_error(
+            "WriteConsoleEx",
+            "Unknown C++ exception"
+        );
+    }
+
+    std::fwrite(
+        buf,
+        1,
+        static_cast<std::size_t>(buflen),
+        stderr
+    );
+
+    std::fflush(stderr);
+}
+
+void capture_WriteConsoleEx(
+    const char* buf,
+    int buflen,
+    int otype
+) noexcept
+{
+    if (
+        otype == 1 ||
+        buf == nullptr ||
+        buflen <= 0 ||
+        p_interpreter == nullptr
+    ) {
+        return;
+    }
+
+    try {
+        p_interpreter->capture_stream.write(
+            buf,
+            static_cast<std::streamsize>(buflen)
+        );
+
+    } catch (const std::exception& e) {
+        report_console_error(
+            "capture_WriteConsoleEx",
+            e.what()
+        );
+
+    } catch (...) {
+        report_console_error(
+            "capture_WriteConsoleEx",
+            "Unknown C++ exception"
+        );
     }
 }
 
-void capture_WriteConsoleEx(const char *buf, int buflen, int otype) {
-    std::string output(buf, buflen);
-    if (otype == 1) {
-        // do nothing
-    } else {
-        p_interpreter->capture_stream << output;
+int ReadConsole(
+    const char* prompt,
+    unsigned char* buffer,
+    int length,
+    int /*addtohistory*/
+) noexcept
+{
+    if (buffer == nullptr || length <= 0) {
+        return 0;
     }
+
+    buffer[0] = '\0';
+
+    if (length < 2 || p_interpreter == nullptr) {
+        return 0;
+    }
+
+    try {
+        std::string response =
+            p_interpreter->read_console(
+                prompt == nullptr ? "" : prompt
+            );
+
+        std::size_t size = std::min(
+            response.size(),
+            static_cast<std::size_t>(length - 2)
+        );
+
+        std::copy_n(
+            response.data(),
+            size,
+            buffer
+        );
+
+        buffer[size] = '\n';
+        buffer[size + 1] = '\0';
+
+        return 1;
+
+    } catch (const std::exception& e) {
+        report_console_error(
+            "ReadConsole",
+            e.what()
+        );
+
+    } catch (...) {
+        report_console_error(
+            "ReadConsole",
+            "Unknown C++ exception"
+        );
+    }
+
+    buffer[0] = '\0';
+
+    return 0;
 }
 
-int ReadConsole(const char *prompt, unsigned char *buffer, int length, int /*addtohistory*/) {
-    std::string res = xeus::blocking_input_request(prompt, false);
-    
-    std::size_t size = std::min(res.size(), std::size_t(length));
-    std::copy(res.c_str(), res.c_str() + size , buffer);
-    buffer[size] = '\n';
+#ifdef _WIN32
+namespace {
 
-    // TODO: return 0 when xeus::blocking_input_request fails
-    return 1;
+void show_message(const char* message) noexcept
+{
+    if (message == nullptr) {
+        return;
+    }
+
+    std::string text(message);
+    text += "\n";
+
+    WriteConsoleEx(text.data(), static_cast<int>(text.size()), 1);
 }
 
-interpreter::interpreter(int argc, char* argv[])
+int yes_no_cancel(const char* /*question*/) noexcept
+{
+    // A kernel cannot answer an interactive question. R asks one
+    // mainly at exit when the save action is "ask": answer no.
+    return -1;
+}
+
+void busy(int /*which*/) noexcept
+{
+}
+
+void process_events() noexcept
+{
+}
+
+void request_user_break() noexcept
+{
+    // R_ProcessEvents() dispatches the window message on R's thread
+    // before checking UserBreak.
+    UserBreak = 1;
+}
+
+// Starts R as Rf_initEmbeddedR() does on Windows
+// (src/gnuwin32/embeddedR.c), with xeus-r's console callbacks.
+//
+// On Windows, R takes its console callbacks through the Rstart
+// structure at startup only, and keeps them private: unlike on Unix,
+// they cannot be replaced after Rf_initEmbeddedR().
+void init_embedded_r(int argc, char* argv[])
+{
+    structRstart parameters;
+    Rstart rp = &parameters;
+
+    R_setStartTime();
+    R_DefParamsEx(rp, RSTART_VERSION);
+
+    char* r_home = get_R_HOME();
+    if (r_home == nullptr) {
+        throw std::runtime_error(
+            "R_HOME must be set in the environment or Registry"
+        );
+    }
+    char* r_user = getRUser();
+
+    rp->rhome = r_home;
+    rp->home = r_user;
+    rp->CharacterMode = LinkDLL;
+    rp->EmitEmbeddedUTF8 = FALSE;
+
+    rp->ReadConsole = r::console::read;
+    rp->WriteConsole = nullptr;
+    rp->WriteConsoleEx = WriteConsoleEx;
+    rp->CallBack = process_events;
+    rp->ShowMessage = show_message;
+    rp->YesNoCancel = yes_no_cancel;
+    rp->Busy = busy;
+
+    rp->R_Quiet = TRUE;
+    rp->R_Interactive = TRUE;
+    rp->RestoreAction = SA_RESTORE;
+    rp->SaveAction = SA_NOSAVE;
+
+    R_SetParams(rp);
+    freeRUser(r_user);
+    free_R_HOME(r_home);
+
+    R_set_command_line_arguments(argc, argv);
+
+    // Unlike Rf_initEmbeddedR(), this cannot disable loading the
+    // Rconsole file: R_LoadRconsole is not exported by R.dll. Its
+    // settings only affect the R GUI console.
+    windows::init_graphapp();
+    readconsolecfg();
+
+    setup_Rmainloop();
+}
+
+}
+#endif
+
+interpreter::interpreter(int argc, char* argv[], session& session)
+    : m_session(session)
 {
     // When building with Emscripten, pass --no-readline to disable
     // readline support, as r-base is not compiled with readline
@@ -83,6 +361,9 @@ interpreter::interpreter(int argc, char* argv[])
 #ifdef __EMSCRIPTEN__
     const char* argvNew[] = {"--no-readline", "--no-save", "--no-restore", "--no-environ"};
     Rf_initEmbeddedR(sizeof(argvNew) / sizeof(argvNew[0]), const_cast<char**>(argvNew));
+#elif defined(_WIN32)
+    init_embedded_r(argc, argv);
+    windows::start_interrupt_watcher(request_user_break);
 #else
     Rf_initEmbeddedR(argc, argv);
 #endif
@@ -95,14 +376,159 @@ interpreter::interpreter(int argc, char* argv[])
 
     ptr_R_WriteConsole = nullptr;
     ptr_R_WriteConsoleEx = WriteConsoleEx;
-    ptr_R_ReadConsole = ReadConsole;
+    ptr_R_ReadConsole = r::console::read;
 #endif
+
+    r::console::set_reader(ReadConsole);
 
     xeus::register_interpreter(this);
     p_interpreter = this;
 }
 
+interpreter::~interpreter()
+{
+    if (p_interpreter == this) {
+        p_interpreter = nullptr;
+    }
+}
 
+namespace {
+
+// Console output queued for one stream message. Written on the R
+// thread until the kernel thread takes it.
+struct stream_batch
+{
+    int otype;
+    std::uint64_t posted = 0;
+    std::chrono::steady_clock::time_point created;
+
+    std::mutex mutex;
+    std::string text;
+    bool taken = false;
+};
+
+// A batch collects writes for at most this long before it is published.
+constexpr auto stream_batch_window = std::chrono::milliseconds(10);
+
+// Larger output starts a new message.
+constexpr std::size_t stream_batch_limit = 64 * 1024;
+
+// The last batch posted. R thread only.
+std::shared_ptr<stream_batch> last_stream_batch;
+
+}
+
+// Each console write would otherwise become its own stream message:
+// print(1) writes "[1]", " 1" and "\n" separately, and printing in a
+// tight loop floods the frontend (#133).
+//
+// A write is appended to the last batch posted if it is for the same
+// stream, nothing else was queued for the kernel thread since (so
+// output order is preserved), the request it was posted for is still
+// running, and the kernel thread has not taken it yet. The kernel
+// thread publishes a batch once it is about stream_batch_window old,
+// or as soon as another task is queued behind it, the request ends, or
+// R starts a new batch because this one reached stream_batch_limit.
+// It waits on the session's condition variable, so a task queued
+// behind the batch, such as a synchronous call back into the kernel,
+// is not delayed. When R and the kernel share a thread (WebAssembly),
+// each write is published at once.
+void interpreter::write_console(
+    std::string output,
+    int otype
+)
+{
+    if (auto batch = last_stream_batch;
+        batch &&
+        batch->otype == otype &&
+        m_session.kernel_task_is_last(batch->posted))
+    {
+        std::lock_guard<std::mutex> lock(batch->mutex);
+
+        if (!batch->taken &&
+            batch->text.size() + output.size() <= stream_batch_limit)
+        {
+            batch->text += output;
+            return;
+        }
+    }
+
+    auto batch = std::make_shared<stream_batch>();
+    batch->otype = otype;
+    batch->created = std::chrono::steady_clock::now();
+    batch->text = std::move(output);
+
+    const bool shared_thread = m_session.is_kernel_thread();
+
+    // Set before posting: the kernel thread compares it with the
+    // session's count to know whether a task is queued behind it.
+    batch->posted = m_session.kernel_tasks_posted() + 1;
+
+    m_session.post_kernel([this, batch, shared_thread]() {
+        // Output of silent requests is not published: no need to wait.
+        if (!shared_thread && !is_silent_execution())
+        {
+            m_session.wait_while_kernel_task_is_last(
+                batch->posted,
+                batch->created + stream_batch_window
+            );
+        }
+
+        std::string text;
+
+        {
+            std::lock_guard<std::mutex> lock(batch->mutex);
+            batch->taken = true;
+            text = std::move(batch->text);
+        }
+
+        if (is_silent_execution()) {
+            return;
+        }
+
+        publish_stream(
+            batch->otype == 1 ? "stderr" : "stdout",
+            text
+        );
+    });
+
+    if (shared_thread)
+    {
+        // Published at once: never append to it.
+        batch->taken = true;
+    }
+
+    last_stream_batch = std::move(batch);
+}
+
+std::string interpreter::read_console(
+    const std::string& prompt
+)
+{
+    return m_session.invoke_kernel([prompt]() {
+        return xeus::blocking_input_request(
+            prompt,
+            false
+        );
+    });
+}
+
+void interpreter::shutdown_r()
+{
+    m_session.invoke([this]() {
+        if (m_r_shutdown) {
+            return;
+        }
+
+        m_r_shutdown = true;
+
+#ifdef _WIN32
+        windows::stop_interrupt_watcher();
+#endif
+
+        Rf_endEmbeddedR(0);
+    });
+}
 void interpreter::execute_request_impl(
     send_reply_callback cb,
     int execution_count,
@@ -111,179 +537,255 @@ void interpreter::execute_request_impl(
     nl::json /*user_expressions*/
 )
 {
-    if (config.store_history) {
-        const_cast<xeus::xhistory_manager&>(get_history_manager()).store_inputs(0, execution_count, code);
-    }
+    const silent_execution_scope silent_scope{
+        m_silent_execution,
+        std::exchange(m_silent_execution, config.silent)
+    };
 
-    SEXP code_ = PROTECT(r::utf8_string(code));
-    SEXP execution_counter_ = PROTECT(Rf_ScalarInteger(execution_count));
-    SEXP silent_ = PROTECT(Rf_ScalarLogical(config.silent));
-    SEXP result = PROTECT(r::invoke_hera_fn("execute", code_, execution_counter_, silent_));
+    // xeus publishes the idle status when the reply is sent, and only
+    // logs an exception that escapes this function: the request would
+    // then get no reply and the kernel would stay busy. Every request
+    // therefore gets exactly one reply, an error reply if anything
+    // fails before the reply is sent.
+    bool replied = false;
 
-    if (Rf_inherits(result, "error_reply")) {
-        std::string evalue = r::as_utf8(
-            STRING_ELT(VECTOR_ELT(result, 0), 0)
-        );
+    auto reply = [&](nl::json content) {
+        replied = true;
+        cb(std::move(content));
+    };
 
-        std::string ename = r::as_utf8(
-            STRING_ELT(VECTOR_ELT(result, 1), 0)
-        );
-        std::vector<std::string> trace_back;
-        if (XLENGTH(result) > 2) {
-            SEXP trace_back_ = VECTOR_ELT(result, 2);
-            auto n = XLENGTH(trace_back_);
-            for (decltype(n) i = 0; i < n; i++) {
-                trace_back.push_back(
-                    r::as_utf8(STRING_ELT(trace_back_, i))
+    auto execute = [&]() {
+        auto outcome = [&]() {
+            #ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
+                if (r::native_mainloop_active())
+                {
+                    return r::execute_native(
+                        m_session,
+                        code,
+                        execution_count,
+                        config.silent
+                    );
+                }
+            #endif
+
+            // Transitional legacy backend (WebAssembly, or
+            // XEUS_R_NATIVE_REPL=0).
+            return invoke_r([&]() {
+                return r::legacy_execute(
+                    code,
+                    execution_count,
+                    config.silent
                 );
+            });
+        }();
+
+        if (outcome.error)
+        {
+            const auto& error = *outcome.error;
+
+            if (!config.silent) {
+                publish_execution_error(
+                    error.name,
+                    error.message,
+                    error.traceback
+                );
+            }
+
+            reply(xeus::create_error_reply(
+                error.name,
+                error.message,
+                error.traceback
+            ));
+
+            return;
+        }
+
+        if (outcome.result && !config.silent)
+        {
+            publish_execution_result(
+                execution_count,
+                nl::json::parse(outcome.result->data),
+                nl::json::parse(outcome.result->metadata)
+            );
+        }
+
+        reply(xeus::create_successful_reply());
+    };
+
+    try {
+        execute();
+    } catch (...) {
+        if (replied) {
+            throw;
+        }
+
+        const std::string message = current_exception_message();
+
+        if (!config.silent) {
+            try {
+                publish_execution_error(
+                    "REvaluationError",
+                    message,
+                    nl::json::array()
+                );
+            } catch (...) {
+                // Still reply: the reply ends the request.
             }
         }
 
-        publish_execution_error(evalue, ename, trace_back);
-
-        cb(xeus::create_error_reply(evalue, ename, std::move(trace_back)));
-    } else {
-        if (Rf_inherits(result, "execution_result")) {
-            SEXP data_ = VECTOR_ELT(result, 0);
-            SEXP metadata_ = VECTOR_ELT(result, 1);
-            auto data = nl::json::parse(
-                r::as_utf8(STRING_ELT(data_, 0))
-            );
-
-            auto metadata = nl::json::parse(
-                r::as_utf8(STRING_ELT(metadata_, 0))
-            );
-            publish_execution_result(execution_count, data, metadata);
-        }
-
-        cb(xeus::create_successful_reply(/*payload, user_expressions*/));
-    } 
-    
-    UNPROTECT(4);
+        reply(xeus::create_error_reply(
+            "REvaluationError",
+            message,
+            nl::json::array()
+        ));
+    }
 }
 
 void interpreter::configure_impl()
 {
-    SEXP sym_library       = Rf_install("require");
-    SEXP str_hera          = PROTECT(Rf_mkString("hera"));
-    SEXP sym_quietly       = Rf_install("quietly");
-    SEXP call_library_hera = PROTECT(xeus_r::r::r_call(sym_library, str_hera, /* quietly = */ Rf_ScalarLogical(TRUE)));
-    SET_TAG(CDDR(call_library_hera), sym_quietly);
-    SEXP out = PROTECT(Rf_eval(call_library_hera, R_GlobalEnv));
-    if (LOGICAL_ELT(out, 0) == FALSE) {
-        // TODO: suicide the kernel because hera is not installed
-    }
+    using namespace cpp11::literals;
 
-    UNPROTECT(3);
+    invoke_r([]() {
+        auto require = cpp11::package("base")["require"];
+
+        cpp11::logicals out(
+            require("hera", "quietly"_nm = true)
+        );
+
+        if (!cpp11::as_cpp<bool>(out)) {
+            throw std::runtime_error(
+                "Unable to load the hera package"
+            );
+        }
+    });
 }
 
-nl::json interpreter::is_complete_request_impl(const std::string& code_)
+nl::json interpreter::is_complete_request_impl(
+    const std::string& code_
+)
 {
-    // initially code holds the string, but then it is being
-    // replaced by incomplete, invalid or complete either in the
-    // body handler or the error handler
-    SEXP code = PROTECT(r::utf8_string(code_));
+    try {
+        return invoke_r([&]() {
+            cpp11::strings code(cpp11::as_sexp(code_));
 
-    // we can't simply use an R callback because the R parse(text =)
-    // approach does not distinguish between invalid code and
-    // incomplete: they both just throw an error
-    R_tryCatchError(
-        [](void* void_code) { // body
             ParseStatus status;
-            SEXP code = reinterpret_cast<SEXP>(void_code);
 
-            R_ParseVector(code, -1, &status, R_NilValue);
+            cpp11::safe[R_ParseVector](
+                code,
+                -1,
+                &status,
+                R_NilValue
+            );
 
-            switch(status) {
+            switch (status) {
                 case PARSE_INCOMPLETE:
-                    SET_STRING_ELT(code, 0, Rf_mkChar("incomplete"));
-                    break;
+                    return xeus::create_is_complete_reply(
+                        "incomplete", ""
+                    );
 
                 case PARSE_ERROR:
-                    SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
-                    break;
+                    return xeus::create_is_complete_reply(
+                        "invalid", ""
+                    );
 
                 default:
-                    SET_STRING_ELT(code, 0, Rf_mkChar("complete"));
+                    return xeus::create_is_complete_reply(
+                        "complete", ""
+                    );
+            }
+        });
+
+    } catch (const r::evaluation_error&) {
+        return xeus::create_is_complete_reply(
+            "invalid", ""
+        );
+    }
+}
+
+nl::json interpreter::complete_request_impl(
+    const std::string& code,
+    int cursor_pos
+)
+{
+    try {
+        return invoke_r([&]() {
+            cpp11::strings code_(cpp11::as_sexp(code));
+            cpp11::integers cursor_pos_(cpp11::as_sexp(cursor_pos));
+
+            cpp11::list result(
+                r::invoke_hera_fn(
+                    "complete",
+                    code_,
+                    cursor_pos_
+                )
+            );
+
+            cpp11::strings matches(result.at(0));
+            cpp11::integers cursor(result.at(1));
+
+            return xeus::create_complete_reply(
+                nl::json(matches),
+                cursor.at(0),
+                cursor.at(1)
+            );
+        });
+
+    } catch (const r::evaluation_error& e) {
+        return xeus::create_error_reply(
+            "REvaluationError",
+            e.what(),
+            {}
+        );
+    }
+}
+
+nl::json interpreter::inspect_request_impl(
+    const std::string& code,
+    int cursor_pos,
+    int /*detail_level*/
+)
+{
+    try {
+        return invoke_r([&]() {
+            cpp11::strings code_(cpp11::as_sexp(code));
+            cpp11::integers cursor_pos_(cpp11::as_sexp(cursor_pos));
+
+            cpp11::list result(
+                r::invoke_hera_fn(
+                    "inspect",
+                    code_,
+                    cursor_pos_
+                )
+            );
+
+            bool found = cpp11::as_cpp<bool>(result.at(0));
+
+            if (!found) {
+                return xeus::create_inspect_reply(false);
             }
 
-            return R_NilValue;
-        },
-        reinterpret_cast<void*>(code),
+            auto data = nl::json::parse(
+                cpp11::as_cpp<std::string>(result.at(1))
+            );
 
-        [](SEXP, void* void_code) { // handler
-            // some parse error cases are not propagated to PARSE_ERROR
-            // but rather throw an error, so we need to catch it
-            // and set the result to invalid
-            SEXP code = reinterpret_cast<SEXP>(void_code);
-            SET_STRING_ELT(code, 0, Rf_mkChar("invalid"));
+            return xeus::create_inspect_reply(found, data);
+        });
 
-            return R_NilValue;
-        },
-        reinterpret_cast<void*>(code)
-    );
-
-    // eventually we just have to extract the string from code (which has been replaced)
-    auto result = xeus::create_is_complete_reply(CHAR(STRING_ELT(code, 0)), "");
-    UNPROTECT(1);
-    return result;
-}
-
-nl::json json_from_character_vector(SEXP x)
-{
-    auto n = XLENGTH(x);
-    std::vector<std::string> vec(n);
-
-    for (decltype(n) i = 0; i < n; i++) {
-        vec[i] = r::as_utf8(STRING_ELT(x, i));
+    } catch (const r::evaluation_error& e) {
+        return xeus::create_error_reply(
+            "REvaluationError",
+            e.what(),
+            {}
+        );
     }
-
-    return nl::json(vec);
 }
 
-nl::json interpreter::complete_request_impl(const std::string& code, int cursor_pos)
+nl::json interpreter::shutdown_request_impl(
+    bool /*restart*/
+)
 {
-    SEXP code_ = PROTECT(r::utf8_string(code));
-    SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
-
-    SEXP result = PROTECT(r::invoke_hera_fn("complete", code_, cursor_pos_));
-
-    auto matches = json_from_character_vector(VECTOR_ELT(result, 0));
-    int cursor_start = INTEGER_ELT(VECTOR_ELT(result, 1), 0);
-    int cursor_end = INTEGER_ELT(VECTOR_ELT(result, 1), 1);
-
-    auto reply = xeus::create_complete_reply(
-        matches, cursor_start, cursor_end
-    );
-
-    UNPROTECT(3); // result, cursor_pos_, code_
-    return reply;
-}
-
-nl::json interpreter::inspect_request_impl(const std::string& code, int cursor_pos, int /*detail_level*/)
-{
-    SEXP code_ = PROTECT(r::utf8_string(code));
-    SEXP cursor_pos_ = PROTECT(Rf_ScalarInteger(cursor_pos));
-
-    SEXP result = PROTECT(r::invoke_hera_fn("inspect", code_, cursor_pos_));
-    bool found = LOGICAL_ELT(VECTOR_ELT(result, 0), 0);
-    if (!found) {
-        UNPROTECT(3);
-        return xeus::create_inspect_reply(false);
-    }
-
-    auto data = nl::json::parse(r::as_utf8(STRING_ELT(VECTOR_ELT(result, 1), 0)));
-
-    UNPROTECT(3); // result, code_, cursor_pos_
-    return xeus::create_inspect_reply(found, data);
-}
-
-nl::json interpreter::shutdown_request_impl(bool /*restart*/)
-{
-    Rf_endEmbeddedR(0);
     return xeus::create_shutdown_reply(false);
 }
-
 nl::json interpreter::interrupt_request_impl()
 {
     return xeus::create_interrupt_reply();

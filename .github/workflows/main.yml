@@ -6,6 +6,7 @@ on:
   push:
     branches:
     - main
+    - 'dev/**'
 
   schedule:
     - cron: '0 2 * * *' # run at 2 AM UTC
@@ -90,6 +91,15 @@ jobs:
         shell: micromamba-shell {0}
         run: pytest test/ --reruns 5
 
+      # The transitional legacy execution path, still the default on
+      # Windows and WebAssembly, and selectable with XEUS_R_NATIVE_REPL=0.
+      - name: Kernel tests (legacy execution)
+        if: matrix.os == 'ubuntu-latest'
+        shell: micromamba-shell {0}
+        env:
+          XEUS_R_NATIVE_REPL: "0"
+        run: pytest test/ --reruns 5
+
   win:
     needs: ci-filter
     if: needs.ci-filter.outputs.windows == 'true'
@@ -137,4 +147,11 @@ jobs:
         run: micromamba run -n xeus-r ctest --test-dir build/ --output-on-failure --no-tests=error
 
       - name: Kernel tests
-        run: micromamba run -n xeus-r pytest -sv test/test_xr_kernel.py
+        run: micromamba run -n xeus-r pytest -svx --tb=long test/test_xr_kernel.py
+
+      # The transitional legacy execution path, selectable with
+      # XEUS_R_NATIVE_REPL=0.
+      - name: Kernel tests (legacy execution)
+        env:
+          XEUS_R_NATIVE_REPL: "0"
+        run: micromamba run -n xeus-r pytest -svx --tb=long test/test_xr_kernel.py

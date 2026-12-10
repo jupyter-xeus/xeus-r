@@ -33,3 +33,41 @@ step() {
         return "$status"
     fi
 }
+
+step_stream() {
+    local pending="$1"
+    local completed="$2"
+    shift 2
+
+    printf '⏳ %s\n' "$pending"
+
+    local status=0
+    "$@" 2>&1 | tee "$log" || status=$?
+
+    if [[ "$status" -eq 0 ]]; then
+        printf '✅ %s\n' "$completed"
+    else
+        printf '❌ %s failed\n' "$pending"
+        return "$status"
+    fi
+}
+
+document_hera() {
+    local arg
+
+    for arg in "$@"; do
+        if [[ "$arg" == "--fresh" ]]; then
+            step "Generating hera documentation" "Hera documentation ready" \
+                ./dev/document.sh --fresh
+            return $?
+        fi
+    done
+
+    step "Checking hera documentation" "Hera documentation ready" \
+        ./dev/document.sh
+}
+
+format_hera() {
+    step "Formatting hera" "Hera formatting ready" \
+        ./dev/format.sh
+}
