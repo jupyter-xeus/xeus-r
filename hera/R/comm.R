@@ -164,13 +164,15 @@ Comm <- R6::R6Class(
 
     #' @return information about the comm
     print = function() {
-      if (identical(private$description, "")) {
-        writeLines(glue("<Comm id={self$id} target_name='{self$target_name}'>"))
+      description <- if (identical(private$description, "")) {
+        ""
       } else {
-        writeLines(glue(
-          "<Comm id={self$id} target_name='{self$target_name}' description='{private$description}' >"
-        ))
+        cli::format_inline(" description='{private$description}'")
       }
+
+      writeLines(cli::format_inline(
+        "<Comm id={self$id} target_name='{self$target_name}'{description}>"
+      ))
     }
   ),
 
@@ -211,16 +213,16 @@ Message <- R6::R6Class(
 
     print = function() {
       print(cli::rule("$content"))
-      str(self$content)
+      utils::str(self$content)
 
       print(cli::rule("$header"))
-      str(self$header)
+      utils::str(self$header)
 
       print(cli::rule("$parent_header"))
-      str(self$parent_header)
+      utils::str(self$parent_header)
 
       print(cli::rule("$metadata"))
-      str(self$metadata)
+      utils::str(self$metadata)
     }
   ),
 
