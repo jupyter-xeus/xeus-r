@@ -32,21 +32,24 @@ installs the required environments from `pixi.lock`.
 
 ### Native development
 
-On Linux or macOS, start with a clean build and test both REPL modes:
+On Linux or macOS, start with a clean build and run the kernel tests:
 
 ```bash
 pixi run --locked validate-native
 ```
+
+This runs the tests with the continuous desktop driver and with the
+line-by-line driver used by WebAssembly.
 
 Use these tasks during development:
 
 | Command | What it does |
 | --- | --- |
 | `pixi run --locked build-native` | Configure, build, and install the kernel in the Pixi environment. Add `--fresh` after switching environments. |
-| `pixi run --locked test-native` | Run the C++ tests and native kernel tests. Add a pytest filter such as `-k comm` or select a REPL mode with `--stepping-repl` or `--all-repls`. |
+| `pixi run --locked test-native` | Run the C++ tests and native kernel tests. Add a pytest filter such as `-k comm` or select a driver with `--stepping-repl` or `--all-repls`. |
 | `pixi run --locked lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) with the kernel you built. |
 
-Put the REPL option before any pytest arguments, for example
+Put the driver option before any pytest arguments, for example
 `pixi run --locked test-native --all-repls -k comm`.
 
 ### WebAssembly development
