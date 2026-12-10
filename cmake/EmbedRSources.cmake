@@ -15,10 +15,14 @@ foreach(source IN LISTS SOURCES)
     get_filename_component(name "${source}" NAME)
 
     file(READ "${source}" bytes HEX)
-    string(LENGTH "${bytes}" length)
-    math(EXPR size "${length} / 2")
-
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${bytes}")
+
+    # R does not parse carriage returns in text: line endings are LF, also
+    # when Git checks the files out with CRLF, as on Windows.
+    string(REPLACE "0x0d,0x0a," "0x0a," bytes "${bytes}")
+
+    string(LENGTH "${bytes}" length)
+    math(EXPR size "${length} / 5")
     # 16 bytes a line. CMake regular expressions have no {n} quantifier.
     string(REPEAT "0x[0-9a-f][0-9a-f]," 16 row)
     string(REGEX REPLACE "(${row})" "\\1\n    " bytes "${bytes}")
