@@ -143,6 +143,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     code_execute_result = [
         {"code": "6*7", "result": "[1] 42"},
         {"code": "is_xeusr()", "result": "[1] TRUE"},
+        {"code": "identical(View, utils::View)", "result": "[1] TRUE"},
     ]
 
     supported_history_operations = ("tail",)
@@ -150,7 +151,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
         {"code": "ggplot2::ggplot(iris, ggplot2::aes(Sepal.Length, Sepal.Width)) + ggplot2::geom_point()", "mime": "image/png"}, 
-        {"code": "View(head(iris))", "mime": "text/html"}
+        {"code": "display(head(iris))", "mime": "text/html"},
     ]
     
     # code_page_something = "?cat"
@@ -370,11 +371,11 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     reply["content"]["status"], "ok", reply["content"]
                 )
                 results = [
-                    msg["content"]["data"]["text/plain"]
+                    msg["content"]["data"]
                     for msg in messages
                     if msg["msg_type"] == "execute_result"
                 ]
-                self.assertEqual(results, [expected])
+                self.assertEqual(results, [{"text/plain": expected}])
                 self.assertEqual(self.stream_messages(messages), [])
 
         self.assert_execute_ok("""

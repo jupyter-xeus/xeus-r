@@ -48,22 +48,3 @@ clear_output <- function(wait = FALSE) {
 is_complete_request <- function(code) {
   hera_dot_call("xeusr_is_complete_request", code)
 }
-
-#' View
-#'
-#' @param x something to display
-#' @param title title of the display
-#'
-#' @examples
-#' \dontrun{
-#'   View(mtcars)
-#' }
-#'
-#' @export
-View <- function(x, title) {
-  if (!missing(title)) {
-    IRdisplay::display_text(title)
-  }
-  IRdisplay::display(x)
-  invisible(x)
-}
