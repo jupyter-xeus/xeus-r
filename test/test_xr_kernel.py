@@ -331,6 +331,58 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result("6L * 7L", "[1] 42")
 
+    def test_print_method_result(self):
+        # #75: the result of a cell is shown with the value's own print()
+        # or show() method, in the execute_result rather than on stdout.
+        cases = [
+            (
+                "S3 print()",
+                """
+                print.xeusr_printed <- function(x, ...) {
+                    cat("<xeusr_printed: ", unclass(x), ">\\n", sep = "")
+                    invisible(x)
+                }
+                format.xeusr_printed <- function(x, ...) "format() was used"
+                structure(42L, class = "xeusr_printed")
+                """,
+                "<xeusr_printed: 42>",
+            ),
+            (
+                "S4 show()",
+                """
+                setClass("XeusrShown", representation(value = "numeric"))
+                setMethod("show", "XeusrShown", function(object) {
+                    cat("<XeusrShown: ", object@value, ">\\n", sep = "")
+                })
+                new("XeusrShown", value = 42)
+                """,
+                "<XeusrShown: 42>",
+            ),
+        ]
+
+        for name, code, expected in cases:
+            with self.subTest(name):
+                self.flush_channels()
+
+                reply, messages = self.execute_helper(code=code)
+
+                self.assertEqual(
+                    reply["content"]["status"], "ok", reply["content"]
+                )
+                results = [
+                    msg["content"]["data"]["text/plain"]
+                    for msg in messages
+                    if msg["msg_type"] == "execute_result"
+                ]
+                self.assertEqual(results, [expected])
+                self.assertEqual(self.stream_messages(messages), [])
+
+        self.assert_execute_ok("""
+            rm(print.xeusr_printed, format.xeusr_printed)
+            removeMethod("show", "XeusrShown")
+            removeClass("XeusrShown")
+        """)
+
     def test_protocol_render_error_fields(self):
         # An error raised while printing the result of a cell reaches the
         # reply through a different path from errors in the cell itself
