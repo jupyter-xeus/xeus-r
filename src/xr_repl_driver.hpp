@@ -38,6 +38,7 @@ namespace xeus_r::r
         bool awaiting_completion() const noexcept;
 
         void capture_outer_context() noexcept;
+        void reset_outer_context() noexcept;
         bool is_outer_context() const noexcept;
 
         void begin_evaluation() noexcept;

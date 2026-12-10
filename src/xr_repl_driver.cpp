@@ -114,6 +114,11 @@ namespace xeus_r::r
         }
     }
 
+    void repl_driver::reset_outer_context() noexcept
+    {
+        m_outer_context = nullptr;
+    }
+
     bool repl_driver::is_outer_context() const noexcept
     {
         return m_outer_context != nullptr &&
