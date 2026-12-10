@@ -9,89 +9,72 @@
 
 `xeus-r` is a Jupyter kernel for the R programming language.
 
-## Try xeus-r
+## Install with Pixi
 
-Open the [example notebook in JupyterLite](https://jupyter-xeus.github.io/xeus-r/)
-to run the WebAssembly kernel in your browser. The Binder badge above opens
-the notebook with a native kernel.
-
-To install the released kernel locally, use [Pixi](https://pixi.sh/) to create
-a notebook workspace:
+[Install Pixi](https://pixi.sh/latest/installation/), then run these commands
+from the directory where you want to keep your notebooks:
 
 ```bash
-pixi init xeus-r-notebooks
+pixi init --channel conda-forge xeus-r-notebooks
 cd xeus-r-notebooks
 pixi add xeus-r jupyterlab
 pixi run jupyter lab
 ```
 
-The released package is also available on conda-forge for Conda and Mamba.
+Create a notebook and select the **R (xr)** kernel. To try xeus-r without a
+local install, open [JupyterLite](https://jupyter-xeus.github.io/xeus-r/)
+or use the Binder badge above.
 
-## Build and test from source
+## Develop with Pixi
 
-Install [Pixi](https://pixi.sh/latest/installation/) and run the commands below
-from the repository root. Pixi uses the versions in `pixi.lock` and installs
-the required environment when you first run a task.
+Run the development tasks from the root of your xeus-r checkout. Pixi
+installs the required environments from `pixi.lock`.
 
-### Native kernel
+### Native development
 
-On Linux or macOS, build and test the kernel in both REPL modes:
+On Linux or macOS, start with a clean build and test both REPL modes:
 
 ```bash
 pixi run --locked validate-native
 ```
 
-For targeted work, run the build and test steps separately. Use
-`--stepping-repl` to test the stepping driver or `--all-repls` for both.
+Use these tasks during development:
 
-```bash
-pixi run --locked build-native
-pixi run --locked test-native -k comm
-pixi run --locked lab
-```
-
-The `lab` task opens [the manual-testing notebook](notebooks/manual-testing.ipynb)
-using the installed native kernel. If you already built with another
-environment, run `pixi run --locked build-native --fresh` first.
-
-### WebAssembly and JupyterLite
-
-On Linux x86-64 or Apple Silicon macOS, build the WebAssembly kernel and
-run its C++ tests under Node.js:
-
-```bash
-pixi run --locked -e wasm-build test-wasm
-```
-
-To build the kernel and open the manual-testing notebook in local
-JupyterLite, run:
-
-```bash
-pixi run --locked -e wasm-build open-jupyterlite-test-notebook
-```
-
-Press Ctrl+C in the terminal to stop the server. Pass `--no-browser` to
-print the notebook URL without opening it. Run cells individually and
-skip the intentional infinite-loop interrupt test, which is for the native
-kernel.
-
-### Use the development scripts directly
-
-The Pixi tasks call the scripts in [`dev/`](dev/). With the corresponding
-environment active, you can invoke them directly:
-
-| Script | Purpose |
+| Command | What it does |
 | --- | --- |
-| `dev/build.sh` | Configure, build, and install xeus-r. Extra arguments go to CMake. |
-| `dev/test.sh` | Run C++ and kernel tests. Extra arguments go to pytest. |
-| `dev/validate.sh --native` | Build and test both native REPL modes. Add `--fresh` after switching environments. |
-| `dev/lab.sh` | Open the manual-testing notebook with the installed native kernel. |
-| `dev/open-jupyterlite-test-notebook.sh` | Build the WebAssembly kernel and open the manual-testing notebook in JupyterLite. |
+| `pixi run --locked build-native` | Configure, build, and install the kernel in the Pixi environment. Add `--fresh` after switching environments. |
+| `pixi run --locked test-native` | Run the C++ tests and native kernel tests. Add a pytest filter such as `-k comm` or select a REPL mode with `--stepping-repl` or `--all-repls`. |
+| `pixi run --locked lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) with the kernel you built. |
 
-Both `dev/build.sh` and `dev/test.sh` default to native. Pass `--platform wasm`
-before other arguments to build or test WebAssembly. In that mode
-`dev/test.sh` runs the C++ tests and passes extra arguments to CTest.
-The existing Conda environment files are available for direct use with
+Put the REPL option before any pytest arguments, for example
+`pixi run --locked test-native --all-repls -k comm`.
+
+### WebAssembly development
+
+The local Wasm build tasks support Linux x86-64 and Apple Silicon macOS.
+Pixi installs the Emscripten tools and the `emscripten-wasm32` target
+environment separately.
+
+| Command | What it does |
+| --- | --- |
+| `pixi run --locked -e wasm-build build-wasm` | Build and install the WebAssembly kernel. |
+| `pixi run --locked -e wasm-build test-wasm` | Build the kernel and run its C++ tests under Node.js. |
+| `pixi run --locked -e wasm-build open-jupyterlite-test-notebook` | Build the kernel and open the manual-testing notebook in local JupyterLite. |
+
+In JupyterLite, run cells individually and skip the intentional infinite-loop
+interrupt test, which is for the native kernel. Press Ctrl+C in the terminal to
+stop the server. Add `--no-browser` to print the notebook URL without opening it.
+
+### Call the development scripts directly
+
+The Pixi tasks use the scripts in [`dev/`](dev/). With the corresponding
+environment active, `dev/build.sh` and `dev/test.sh` default to native.
+Pass `--platform wasm` as the first option for WebAssembly. Extra build
+arguments go to CMake. Extra test arguments go to pytest for native or
+CTest for WebAssembly.
+
+The released package is also available on conda-forge for Conda and Mamba.
+The environment YAML files in this repository support development with
 Micromamba.
 
 ## Documentation and contributing
