@@ -684,7 +684,7 @@ nl::json interpreter::is_complete_request_impl(
 )
 {
     try {
-        return invoke_hera(m_session, [&]() {
+        return invoke_r([&]() {
             cpp11::strings code(cpp11::as_sexp(code_));
 
             ParseStatus status;
@@ -727,7 +727,7 @@ nl::json interpreter::complete_request_impl(
 )
 {
     try {
-        return invoke_r([&]() {
+        return invoke_hera(m_session, [&]() {
             cpp11::strings code_(cpp11::as_sexp(code));
             cpp11::integers cursor_pos_(cpp11::as_sexp(cursor_pos));
 

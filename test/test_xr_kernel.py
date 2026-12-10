@@ -2899,19 +2899,21 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_traceback_without_condition(self):
-
+        # hera restores its global calling handlers at each cell, so the
+        # cell that fails removes them itself: the error then reaches R's
+        # default handler unobserved.
         self.execute_comm_helper(code="""
             xeusr_unobserved_failure <- function() {
                 stop("Unobserved execution failure")
             }
-
-            xeusr_saved_handlers <- globalCallingHandlers()
-            globalCallingHandlers(NULL)
         """)
 
         try:
             content = self.assert_native_error(
-                "xeusr_unobserved_failure()",
+                """
+                invisible(globalCallingHandlers(NULL))
+                xeusr_unobserved_failure()
+                """,
                 "REvaluationError",
                 "R evaluation aborted",
             )
@@ -2924,7 +2926,10 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             self.assert_text_result("6L * 7L", "42")
 
             content = self.assert_native_error(
-                'invokeRestart("abort")',
+                """
+                invisible(globalCallingHandlers(NULL))
+                invokeRestart("abort")
+                """,
                 "REvaluationError",
                 "R evaluation aborted",
             )
@@ -2933,17 +2938,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         finally:
             self.execute_comm_helper(code="""
-                globalCallingHandlers(NULL)
-
-                do.call(
-                    globalCallingHandlers,
-                    xeusr_saved_handlers
-                )
-
-                rm(
-                    xeusr_unobserved_failure,
-                    xeusr_saved_handlers
-                )
+                rm(xeusr_unobserved_failure)
             """)
 
         self.assert_native_error(
@@ -2951,6 +2946,20 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "simpleError",
             "Observation restored",
         )
+
+    def test_native_global_handlers_restored(self):
+        # Removing every global calling handler in a cell does not
+        # degrade the error replies of later cells (#272).
+        self.execute_comm_helper(code="""
+            invisible(globalCallingHandlers(NULL))
+        """)
+
+        self.assert_native_error('stop("e after")', "simpleError", "e after")
+
+        reply, messages = self.execute_helper(code='rlang::abort("rl after")')
+        self.assert_error_reply(reply, messages, "rlang_error", "rl after")
+        self.assertNotIn("rl after", self.stream_text(messages, "stdout"))
+        self.assertNotIn("rl after", self.stream_text(messages, "stderr"))
 
     def test_native_error_handler(self):
 
@@ -4350,10 +4359,16 @@ class HeraUnloadedTests(unittest.TestCase):
                 self.assert_hera_unloaded(self.execute(kc, "1 + 1"))
 
             # Other requests that need hera get a reply too.
-            kc.complete("rno", 3)
-            self.assertEqual(
-                kc.get_shell_msg(timeout=30)["content"]["status"], "error"
-            )
+            for request in (kc.complete, kc.inspect):
+                msg_id = request("rno", cursor_pos=3)
+                reply = kc.get_shell_msg(timeout=30)
+                self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
+                self.assert_hera_unloaded(reply)
+
+            msg_id = kc.is_complete("1 + 1")
+            reply = kc.get_shell_msg(timeout=30)
+            self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
+            self.assertEqual(reply["content"]["status"], "complete")
 
         finally:
             kc.stop_channels()

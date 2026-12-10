@@ -256,15 +256,18 @@ namespace
                 return;
             }
 
-            if (!conditions_initialized)
-            {
-                conditions_initializing = true;
+            // At every cell, not only the first: code can remove hera's
+            // global calling handlers, for example with
+            // globalCallingHandlers(NULL), and uncaught errors would then
+            // be reported without their condition. Initialization is
+            // idempotent, and puts hera's handlers after any others.
+            conditions_initializing = true;
 
-                r::conditions_initialize();
+            r::conditions_initialize();
 
-                conditions_initializing = false;
-                conditions_initialized = true;
-            }
+            conditions_initializing = false;
+            conditions_initialized = true;
+
             const auto status = repl.parse(
                 pending->code,
                 pending->execution_count
