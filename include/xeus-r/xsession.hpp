@@ -250,6 +250,52 @@ namespace xeus_r
             return future.get();
         }
 
+        // Shared-thread counterpart of invoke_deferred(), for a session
+        // whose R runtime runs on the kernel thread (WebAssembly).
+        // schedule() receives the completion, as with invoke_deferred(),
+        // then step() is called until the completion is fulfilled: R
+        // cannot run beside the kernel, so the caller drives it.
+        template <class T, class F, class S>
+        T invoke_stepped(F&& schedule, S&& step)
+        {
+            if (!is_kernel_thread() || !is_session_thread())
+            {
+                throw std::logic_error(
+                    "Stepped invocation requires a shared kernel thread"
+                );
+            }
+
+            check_running();
+
+            auto state =
+                std::make_shared<typename completion<T>::state>(
+                    *this
+                );
+
+            auto future = state->promise->get_future();
+
+            {
+                completion<T> result(state);
+
+                try
+                {
+                    std::forward<F>(schedule)(result);
+                }
+                catch (...)
+                {
+                    state->fail(std::current_exception());
+                }
+            }
+
+            while (future.wait_for(std::chrono::seconds(0)) !=
+                   std::future_status::ready)
+            {
+                step();
+            }
+
+            return future.get();
+        }
+
         template<class F>
         auto invoke(F&& f) -> std::invoke_result_t<F>
         {

@@ -72,8 +72,7 @@ std::unique_ptr<xeus::xlogger> make_file_logger(xeus::xlogger::level log_level) 
 void run_kernel(
     xeus_r::session& session,
     std::unique_ptr<xeus_r::interpreter> interpreter,
-    const std::string& connection_filename,
-    bool native_mainloop = false
+    const std::string& connection_filename
 )
 {
     session.bind_kernel_thread();
@@ -94,8 +93,6 @@ void run_kernel(
 
     auto context = xeus::make_zmq_context();
 
-    auto* r_interpreter = interpreter.get();
-
     auto start = [&](xeus::xkernel& kernel) {
         std::exception_ptr error;
 
@@ -103,17 +100,6 @@ void run_kernel(
             kernel.start();
         } catch (...) {
             error = std::current_exception();
-        }
-
-        try {
-            if (!native_mainloop)
-            {
-                r_interpreter->shutdown_r();
-            }
-        } catch (...) {
-            if (!error) {
-                error = std::current_exception();
-            }
         }
 
         try {
@@ -219,32 +205,6 @@ int main(int argc, char* argv[]) try
     std::string connection_filename =
         xeus::extract_filename(argc, argv);
 
-    #ifdef __EMSCRIPTEN__
-
-    run_kernel(
-        session,
-        std::move(interpreter),
-        connection_filename
-    );
-
-    #else
-
-    bool native_mainloop = false;
-
-#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
-    // The native R REPL is the default where it is available.
-    // XEUS_R_NATIVE_REPL=0 selects the transitional legacy execution
-    // path (hera's execute()) instead. Only the value "0" does: any
-    // other value keeps the native R REPL.
-    native_mainloop = true;
-
-    if (const char* value =
-            std::getenv("XEUS_R_NATIVE_REPL"))
-    {
-        native_mainloop = std::string(value) != "0";
-    }
-#endif
-
     std::exception_ptr kernel_error;
 
     std::thread kernel_thread([&]() {
@@ -252,8 +212,7 @@ int main(int argc, char* argv[]) try
             run_kernel(
                 session,
                 std::move(interpreter),
-                connection_filename,
-                native_mainloop
+                connection_filename
             );
         } catch (...) {
             kernel_error = std::current_exception();
@@ -262,30 +221,11 @@ int main(int argc, char* argv[]) try
         session.stop();
     });
 
-#ifdef XEUS_R_NATIVE_MAINLOOP_AVAILABLE
-    if (native_mainloop)
-    {
-        xeus_r::r::run_native_mainloop(
-            session,
-            kernel_thread,
-            kernel_error
-        );
-    }
-#endif
-
-    session.run();
-
-    kernel_thread.join();
-
-    if (kernel_error) {
-        std::rethrow_exception(kernel_error);
-    }
-
-    #endif
-
-    return 0;
-
-
+    xeus_r::r::run_native_mainloop(
+        session,
+        kernel_thread,
+        kernel_error
+    );
 } catch (const std::exception& e) {
     std::cerr << "xr: " << e.what() << std::endl;
     return EXIT_FAILURE;

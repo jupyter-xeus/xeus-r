@@ -59,8 +59,7 @@ open the notebook in JupyterLab from the repository root:
 
 ```bash
 ./dev/build.sh
-./dev/lab.sh                 # native R REPL
-./dev/lab.sh --legacy-repl   # transitional legacy backend
+./dev/lab.sh
 ```
 
 Clear the notebook's outputs before committing changes to it.

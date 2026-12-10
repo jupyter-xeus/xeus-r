@@ -19,12 +19,17 @@ namespace xeus_r::r::console
     // so that the reader can change after startup on every platform.
     //
     // Accessed from the R thread only.
+    //
+    // Not noexcept: readers can evaluate R code, and R's jumps must pass
+    // through. Under Emscripten a longjmp unwinds as an exception, which
+    // would terminate the process at a noexcept boundary. Readers must
+    // not let C++ exceptions escape.
     int read(
         const char* prompt,
         unsigned char* buffer,
         int length,
         int add_to_history
-    ) noexcept;
+    );
 
     // Makes `reader` the current reader and returns the previous one.
     read_function set_reader(read_function reader) noexcept;
