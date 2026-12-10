@@ -2386,6 +2386,36 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             {"width": 100, "height": 75},
         )
 
+    def test_graphics_repr_plot_options(self):
+        # repr's plot options, set by notebooks written for IRkernel, are
+        # still used, with a deprecation warning.
+        reply, messages = self.execute_helper(code="""
+            hera::cell_options(
+                repr.plot.width = 4,
+                repr.plot.height = 3,
+                repr.plot.res = 50,
+                jupyter.plot_mimetypes = c("text/plain", "image/png"),
+                lifecycle_verbosity = "warning"
+            )
+            plot(1:3, main = "small")
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        displays = self.message_contents(messages, "display_data")
+        self.assertEqual(len(displays), 1)
+        self.assertEqual(
+            displays[0]["metadata"]["image/png"],
+            {"width": 100, "height": 75},
+        )
+
+        stderr = "".join(
+            content["text"]
+            for content in self.message_contents(messages, "stream")
+            if content["name"] == "stderr"
+        )
+        self.assertIn("`repr.plot.width` option was deprecated", stderr)
+        self.assertIn("jupyter.plot_width", stderr)
+
     def test_graphics_multiple_pages(self):
         self.assert_plot_count("""
             for (i in seq_len(3L)) {

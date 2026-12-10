@@ -16,6 +16,7 @@ Imports:
     cli,
     glue,
     jsonlite,
+    lifecycle,
     R6,
     rlang,
     tools,
