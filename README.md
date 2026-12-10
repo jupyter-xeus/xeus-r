@@ -21,6 +21,21 @@ pixi add xeus-r jupyterlab
 pixi run jupyter lab
 ```
 
+## Install with mamba
+
+xeus-r is packaged on conda-forge for Linux, macOS and Windows. Create an
+environment with xeus-r and JupyterLab, then start JupyterLab:
+
+```bash
+mamba create -n xeus-r -c conda-forge xeus-r jupyterlab
+mamba activate xeus-r
+jupyter lab
+```
+
+`conda` accepts the same commands.
+
+## Use xeus-r
+
 Create a notebook and select the **R (xr)** kernel. To try xeus-r without a
 local install, open [JupyterLite](https://jupyter-xeus.github.io/xeus-r/)
 or use the Binder badge above.
@@ -79,8 +94,6 @@ environment. `dev/build.sh` and `dev/test.sh` default to native. Pass
 `--platform wasm` as the first option for WebAssembly. Extra build
 arguments go to CMake. Extra test arguments go to pytest for native or
 CTest for WebAssembly.
-
-The released package is also available on conda-forge for Conda and Mamba.
 
 ## Documentation and contributing
 
