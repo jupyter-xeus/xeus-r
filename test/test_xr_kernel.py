@@ -7,6 +7,7 @@
 #############################################################################
 
 import base64
+import math
 import os
 import shutil
 import signal
@@ -1326,6 +1327,27 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             stopifnot(!comm_id %in% names(cm$get_comm_info()))
             stopifnot(20 + 22 == 42)
         """)
+
+    def test_comm_message_numbers(self):
+        reply, messages = self.execute_comm_helper(code="""
+            comm <- hera::CommManager$new_comm("xeusr_numbers_test")
+            comm$open(data = list(x = pi, v = c(1, NA, NaN, Inf)))
+            comm$close()
+            rm(comm)
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        opened = [
+            msg for msg in messages if msg["msg_type"] == "comm_open"
+        ]
+
+        self.assertEqual(len(opened), 1)
+
+        data = opened[0]["content"]["data"]
+
+        self.assertAlmostEqual(data["x"], math.pi, places=13)
+        self.assertEqual(data["v"], [1, None, None, None])
 
     def test_comm_close_from_frontend(self):
         from uuid import uuid4
