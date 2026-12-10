@@ -67,21 +67,22 @@ mime_bundle.default <- function(x, mimetypes = mime_types(x), ...) {
     return(list(data = data, metadata = metadata))
   }
 
-  prepare_mime_bundle(x, mimetypes = mimetypes, ...)
+  prepare_mime_bundle(x, mimetypes = mimetypes, ..., console_text = TRUE)
 }
 
 prepare_mime_bundle <- function(
   obj,
-  mimetypes,
+  mimetypes = getOption("jupyter.display_mimetypes"),
   metadata = NULL,
-  error_handler = stop
+  error_handler = stop,
+  console_text = FALSE
 ) {
   if (!length(mimetypes)) {
     cli::cli_abort("No MIME types specified.")
   }
 
   represent <- function(mime) {
-    if (identical(mime, "text/plain")) {
+    if (console_text && identical(mime, "text/plain")) {
       return(text_plain(obj))
     }
 

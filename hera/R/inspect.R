@@ -46,9 +46,9 @@ inspect <- function(code, cursor_pos, eval_env = rlang::global_env()) {
       error = function(e) NULL
     )
     class_data <- if (!is.null(obj)) {
-      IRdisplay::prepare_mimebundle(class(obj))$data
+      prepare_mime_bundle(class(obj))$data
     }
-    print_data <- if (!is.null(obj)) IRdisplay::prepare_mimebundle(obj)$data
+    print_data <- if (!is.null(obj)) prepare_mime_bundle(obj)$data
 
     # `help(token)` is not used here because it does not works
     # in the cases `token` is in `pkg::topic`or `pkg:::topic` form.
@@ -56,7 +56,7 @@ inspect <- function(code, cursor_pos, eval_env = rlang::global_env()) {
       {
         help_obj <- eval(parse(text = paste0('?', token), encoding = "UTF-8"))
         if (length(help_obj) > 0) {
-          IRdisplay::prepare_mimebundle(help_obj)$data
+          prepare_mime_bundle(help_obj)$data
         }
       },
       error = function(e) NULL

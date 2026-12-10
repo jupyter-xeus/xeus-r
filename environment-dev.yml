@@ -16,7 +16,6 @@ dependencies:
   # Run dependencies
   - r-cli
   - r-glue
-  - r-irdisplay
   - r-jsonlite
   - r-r6
   - r-repr

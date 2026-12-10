@@ -18,7 +18,6 @@ export(is_xeusr)
 export(mime_bundle)
 export(mime_types)
 import(glue)
-importFrom(IRdisplay,display)
 importFrom(R6,R6Class)
 importFrom(grDevices,
   pdf,
