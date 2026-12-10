@@ -43,7 +43,7 @@ Development environments are defined with [Pixi](https://pixi.sh) in
 - `wasm-build` for the WebAssembly build tools (Linux x86-64 and Apple Silicon macOS).
 - `wasm-host` for the `emscripten-wasm32` target libraries, installed by the `wasm-build` tasks.
 
-Run commands with `pixi run --locked`, adding `-e wasm-build` for WebAssembly, so that they use the locked environments. CI uses the same lock file.
+Run development commands as Pixi tasks with `pixi run <task>`. Pixi selects the environment each task needs. CI runs the same tasks with `--locked`.
 
 `environment.yml` is the Binder environment and `docs/environment.yml` the Read the Docs environment. They are not development environments.
 
@@ -53,46 +53,44 @@ The native CMake configuration installs `hera` into the development environment.
 
 ## Build and validation
 
-Prefer the Pixi tasks and the development scripts in `dev/` over manually reproducing build commands.
-
-Run commands from the repository root. `dev/validate.sh` runs each target through its Pixi task and only needs `pixi` on the `PATH`.
+Prefer the Pixi tasks over manually reproducing build commands. Run them from the repository root.
 
 ```bash
 # Incremental hera, native and WebAssembly validation
-./dev/validate.sh
+pixi run validate
 
 # Fresh CMake configuration and validation
-./dev/validate.sh --fresh
+pixi run validate --fresh
 
 # Native validation only
-./dev/validate.sh --native
+pixi run validate --native
 
 # WebAssembly validation only
-./dev/validate.sh --wasm
+pixi run validate --wasm
 ```
 
 For targeted development:
 
 ```bash
-pixi run --locked build-native
-pixi run --locked test-native
-pixi run --locked -e wasm-build build-wasm
-pixi run --locked -e wasm-build test-wasm
+pixi run build
+pixi run test
+pixi run build-wasm
+pixi run test-wasm
 ```
 
-These tasks call `dev/build.sh` and `dev/test.sh`. Additional arguments to the build tasks are passed to CMake. Additional arguments to `test-native` are passed to pytest, and to `test-wasm` are passed to CTest. `test-wasm` builds the WebAssembly kernel first.
+Additional arguments to `build` and `build-wasm` are passed to CMake. Additional arguments to `test` are passed to pytest, and to `test-wasm` are passed to CTest. `test-wasm` builds the WebAssembly kernel first.
 
 For example:
 
 ```bash
-pixi run --locked test-native -k comm
+pixi run test -k comm
 ```
 
 Desktop builds run the continuous R main loop. WebAssembly steps the R
 REPL a line at a time (`src/xr_repl_step.hpp`) so it can yield to the
 browser. The stepping driver has dedicated C++ tests.
 
-The validation script builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
+Validation builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
 
 CI fails when building changes the working tree, for example when Air reformats hera or roxygen2 regenerates its documentation. Build before committing and include the resulting changes.
 
@@ -112,13 +110,13 @@ Report the validation actually performed, including failures, skipped tests and 
 
 Hera uses roxygen2 to generate its NAMESPACE and manual pages.
 
-The development build scripts automatically regenerate documentation
+The build tasks automatically regenerate documentation
 when package sources, documentation outputs or the roxygen2 version
 change. Fresh builds force documentation regeneration.
 
 To regenerate documentation independently:
 
-    ./dev/document.sh --fresh
+    pixi run document --fresh
 
 Do not edit generated NAMESPACE or Rd files manually. Update the
 corresponding roxygen comments in the R sources instead.
@@ -142,16 +140,16 @@ Roxygen2 is a development dependency, not a runtime dependency.
 R sources in `hera/R/` are formatted using Air, with the
 repository-level configuration in `air.toml`.
 
-Development build scripts automatically format R sources
+The build tasks automatically format R sources
 before regenerating documentation.
 
 To format R sources independently:
 
-    ./dev/format.sh
+    pixi run format
 
 To check formatting without modifying files:
 
-    ./dev/format.sh --check
+    pixi run format --check
 
 Use the Air version pinned in `pixi.toml`. Avoid manual formatting changes that conflict
 with Air.

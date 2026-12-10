@@ -9,7 +9,7 @@ fi
 
 configure_wasm() {
     if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" ]]; then
-        echo "Run the WebAssembly build through Pixi: pixi run --locked -e wasm-build build-wasm" >&2
+        echo "Run the WebAssembly build through Pixi: pixi run build-wasm" >&2
         return 1
     fi
 

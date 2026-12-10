@@ -27,8 +27,8 @@ the kernel's features one cell at a time and describes the expected output.
 Build and install the kernel, then open the notebook in JupyterLab:
 
 ```bash
-pixi run --locked build-native
-pixi run --locked lab
+pixi run build
+pixi run lab
 ```
 
 Clear the notebook's outputs before committing changes to it.
@@ -36,7 +36,7 @@ Clear the notebook's outputs before committing changes to it.
 To try the same notebook in JupyterLite, run:
 
 ```bash
-pixi run --locked -e wasm-build open-jupyterlite-test-notebook
+pixi run open-jupyterlite-test-notebook
 ```
 
 The launcher builds the local WebAssembly kernel and opens the notebook

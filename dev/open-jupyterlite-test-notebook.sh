@@ -18,7 +18,7 @@ case "${1:-}" in
 esac
 
 if [[ -z "${XEUS_R_WASM_HOST_PREFIX:-}" ]]; then
-    exec pixi run --locked -e wasm-build open-jupyterlite-test-notebook "$@"
+    exec pixi run open-jupyterlite-test-notebook "$@"
 fi
 
 source ./dev/common.sh

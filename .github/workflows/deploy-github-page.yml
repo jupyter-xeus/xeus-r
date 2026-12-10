@@ -34,7 +34,7 @@ jobs:
           activate-environment: wasm-build
 
       - name: Build and test xeus-r for WebAssembly
-        run: pixi run --locked -e wasm-build test-wasm
+        run: pixi run --locked test-wasm
 
       - name: JupyterLite integration
         shell: bash

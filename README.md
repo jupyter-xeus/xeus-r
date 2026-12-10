@@ -43,55 +43,40 @@ or use the Binder badge above.
 
 ## Develop with Pixi
 
-Run the development tasks from the root of your xeus-r checkout. Pixi
-installs the required environments from `pixi.lock`.
-
-### Native development
-
-On Linux or macOS, start with a clean build and run the native tests:
-
-```bash
-./dev/validate.sh --native --fresh
-```
-
-Use these tasks during development:
+Run these commands from the root of your xeus-r checkout, on Linux or
+macOS. Pixi installs the environments each command needs from
+`pixi.lock` the first time.
 
 | Command | What it does |
 | --- | --- |
-| `pixi run --locked build-native` | Configure, build, and install the kernel in the Pixi environment. Pass `--fresh`, as in `pixi run --locked build-native --fresh`, to discard the CMake configuration of `build/` and configure it again, and to regenerate hera's documentation, for example when it was configured outside Pixi or after changing dependencies. |
-| `pixi run --locked test-native` | Run the C++ tests and native kernel tests. Pass a pytest filter such as `-k comm` to run a subset of kernel tests. |
-| `pixi run --locked lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) with the kernel you built. |
+| `pixi run build` | Build the kernel and install it in the Pixi environment. |
+| `pixi run test` | Run the C++ tests and the kernel tests. Add `-k` and part of a test name, such as `pixi run test -k comm`, to run only the matching kernel tests. |
+| `pixi run lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) in JupyterLab with the kernel you built. |
+| `pixi run validate` | Test hera, then build and test the native and WebAssembly kernels. Add `--native`, `--wasm` or `--hera` to check one of them. |
+| `pixi run format` | Format hera's R code with Air. |
+| `pixi run document` | Regenerate hera's `NAMESPACE` and help pages. |
 
-### WebAssembly development
+`pixi run build` formats hera and regenerates its documentation before
+building. Commit the files it changes: CI fails when they are out of date.
 
-The local WebAssembly build tasks support Linux x86-64 and Apple Silicon macOS.
-Pixi installs the Emscripten tools and the `emscripten-wasm32` target
-environment separately.
+`pixi run build` reuses the existing CMake configuration in `build/`. Add
+`--fresh`, as in `pixi run build --fresh`, to configure from scratch and
+regenerate all of hera's documentation, for example after changing
+dependencies or when `build/` was configured outside Pixi.
+`pixi run validate --fresh` does the same for every kernel.
+
+### WebAssembly
+
+The WebAssembly commands run on Linux x86-64 and Apple Silicon macOS.
 
 | Command | What it does |
 | --- | --- |
-| `pixi run --locked -e wasm-build build-wasm` | Build and install the WebAssembly kernel. |
-| `pixi run --locked -e wasm-build test-wasm` | Build the kernel and run its C++ tests under Node.js. |
-| `pixi run --locked -e wasm-build open-jupyterlite-test-notebook` | Build the kernel and open the manual-testing notebook in local JupyterLite. |
+| `pixi run build-wasm` | Build the WebAssembly kernel. |
+| `pixi run test-wasm` | Build the WebAssembly kernel and run its C++ tests under Node.js. |
+| `pixi run open-jupyterlite-test-notebook` | Build the WebAssembly kernel and open the manual-testing notebook in JupyterLite. Add `--no-browser` to print the notebook's address instead. Press Ctrl+C to stop the server. |
 
-In JupyterLite, run cells individually and skip the intentional infinite-loop
-interrupt test, which is for the native kernel. Press Ctrl+C in the terminal to
-stop the server. Add `--no-browser` to print the notebook URL without opening it.
-
-### Validate every target
-
-`./dev/validate.sh` runs the hera tests, then builds and tests the native
-and WebAssembly kernels, each through its Pixi task. Pass `--native`,
-`--wasm` or `--hera` to select one target, and `--fresh` to reconfigure.
-
-### Call the development scripts directly
-
-The Pixi tasks use the scripts in [`dev/`](dev/). Run them through
-`pixi run --locked [-e wasm-build]` so that they use the locked
-environment. `dev/build.sh` and `dev/test.sh` default to native. Pass
-`--platform wasm` as the first option for WebAssembly. Extra build
-arguments go to CMake. Extra test arguments go to pytest for native or
-CTest for WebAssembly.
+In JupyterLite, run the cells one at a time and skip the infinite loop,
+which tests interrupting the native kernel.
 
 ## Documentation and contributing
 

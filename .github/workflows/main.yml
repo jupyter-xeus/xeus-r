@@ -67,14 +67,14 @@ jobs:
           locked: true
 
       - name: Build and install
-        run: pixi run --locked build-native
+        run: pixi run --locked build
 
       - name: Check generated files are up to date
         run: |
           if [[ -n "$(git status --porcelain)" ]]; then
             git status --short
             git diff
-            echo "::error::The build formatted or regenerated files. Run 'pixi run --locked build-native' and commit the changes."
+            echo "::error::The build formatted or regenerated files. Run 'pixi run build' and commit the changes."
             exit 1
           fi
 

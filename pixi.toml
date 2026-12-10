@@ -94,15 +94,18 @@ default = ["native"]
 wasm-build = ["wasm-build"]
 wasm-host = ["wasm-host"]
 
-# Used only when CMake creates a build tree, so an existing tree keeps
-# the generator it was configured with.
-[feature.native.activation.env]
-CMAKE_GENERATOR = "Ninja"
+[feature.native.tasks.build]
+cmd = 'bash dev/build.sh -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON'
+# CMake uses this only when it creates a build tree, so an existing tree
+# keeps the generator it was configured with.
+env = { CMAKE_GENERATOR = "Ninja" }
 
 [feature.native.tasks]
-build-native = 'bash dev/build.sh -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" -DCMAKE_INSTALL_PREFIX="$CONDA_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=ON'
-test-native = "bash dev/test.sh"
+test = "bash dev/test.sh"
 lab = "bash dev/lab.sh"
+validate = "bash dev/validate.sh"
+format = "bash dev/format.sh"
+document = "bash dev/document.sh"
 
 [feature.wasm-build.tasks.wasm-host]
 cmd = "pixi install --locked -e wasm-host --platform emscripten-wasm32"

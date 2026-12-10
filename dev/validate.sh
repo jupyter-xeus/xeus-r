@@ -51,27 +51,27 @@ while [[ $# -gt 0 ]]; do
 done
 
 validate_hera() {
-    pixi run --locked Rscript --vanilla -e 'testthat::test_local("hera")'
+    pixi run Rscript --vanilla -e 'testthat::test_local("hera")'
 }
 
 validate_native() {
     if "$fresh"; then
-        pixi run --locked build-native --fresh || return $?
+        pixi run build --fresh || return $?
     else
-        pixi run --locked build-native || return $?
+        pixi run build || return $?
     fi
 
-    pixi run --locked test-native
+    pixi run test
 }
 
 validate_wasm() {
     if "$fresh"; then
-        pixi run --locked -e wasm-build build-wasm --fresh || return $?
+        pixi run build-wasm --fresh || return $?
     else
-        pixi run --locked -e wasm-build build-wasm || return $?
+        pixi run build-wasm || return $?
     fi
 
-    pixi run --locked -e wasm-build test-wasm
+    pixi run test-wasm
 }
 
 section() {
