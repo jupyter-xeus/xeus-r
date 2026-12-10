@@ -8,11 +8,13 @@
 
 
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <thread>
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <stdexcept>
 #include <utility>
 
 #include <signal.h>
@@ -175,6 +177,28 @@ int main(int argc, char* argv[]) try
         std::clog << "xr " << XEUS_R_VERSION  << std::endl;
         return 0;
     }
+
+#ifndef _WIN32
+    const char* r_home = std::getenv("R_HOME");
+    if (r_home == nullptr || *r_home == '\0')
+    {
+        throw std::runtime_error(
+            "R_HOME is unset or empty. Set it to the R installation directory "
+            "(for example, export R_HOME=\"$(R RHOME)\")."
+        );
+    }
+
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(
+            std::filesystem::path(r_home) / "etc" / "Renviron", error))
+    {
+        throw std::runtime_error(
+            "R_HOME='" + std::string(r_home)
+            + "' does not contain etc/Renviron. Set R_HOME to the R installation "
+              "directory (for example, export R_HOME=\"$(R RHOME)\")."
+        );
+    }
+#endif
 
     // If we are called from the Jupyter launcher, silence all logging. This
     // is important for a JupyterHub configured with cleanup_servers = False:
