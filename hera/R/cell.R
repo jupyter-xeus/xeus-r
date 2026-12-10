@@ -62,7 +62,7 @@ cell_end <- function() {
 #'
 #' @examples
 #' \dontrun{
-#'   cell_options(repr.plot.bg = "gray")
+#'   cell_options(jupyter.plot_bg = "gray")
 #' }
 #'
 #' @export

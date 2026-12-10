@@ -109,6 +109,15 @@ init_options <- function() {
     jupyter.clear_output_func = clear_output
   )
 
+  # Plot options keep the values set before hera loads, by a startup profile
+  # for example.
+  unset <- vapply(
+    names(plot_option_defaults),
+    function(name) is.null(getOption(name)),
+    logical(1)
+  )
+  options(plot_option_defaults[unset])
+
   if (is.null(getOption("jupyter.display_mimetypes"))) {
     options(
       jupyter.display_mimetypes = c(
