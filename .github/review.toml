@@ -1,0 +1,22 @@
+# Paths whose changes need a closer review, and why.
+# For reviewers, human or AI. Format: https://github.com/tadascience/team/blob/main/critical-paths.md
+
+[[critical]]
+paths = ["src/xr_safe.hpp", "src/xr_conditions.*", "src/xr_execution_error.hpp", "src/routines.cpp"]
+reason = "R execution and exception boundaries; native routines called from R"
+review = "deep"
+
+[[critical]]
+paths = ["src/xr_mainloop.*", "src/xr_repl*", "src/xinterpreter*", "src/main*.cpp"]
+reason = "the R main loop and REPL, native and WebAssembly"
+review = "deep"
+
+[[critical]]
+paths = ["wasm_patches/", "CMakeLists.txt", "cmake/"]
+reason = "build, and the WebAssembly integration"
+review = "deep"
+
+[[critical]]
+paths = ["hera/", "src/r/api*", "include/xeus-r/"]
+reason = "interfaces other projects use: hera, the widget packages, embedders"
+review = "ecosystem"
