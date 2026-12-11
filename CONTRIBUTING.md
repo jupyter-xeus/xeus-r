@@ -2,12 +2,12 @@
 
 Xeus and xeus-r are subprojects of Project Jupyter and subject to the
 [Jupyter governance](https://github.com/jupyter/governance) and
-[Code of conduct](https://github.com/jupyter/governance/blob/master/conduct/code_of_conduct.md).
+[Code of conduct](https://github.com/jupyter/governance/blob/main/docs/conduct/code_of_conduct.md).
 
 ## General Guidelines
 
 For general documentation about contributing to Jupyter projects, see the
-[Project Jupyter Contributor Documentation](https://jupyter.readthedocs.io/en/latest/contributor/content-contributor.html).
+[Project Jupyter Contributor Documentation](https://docs.jupyter.org/en/latest/contributing/content-contributor.html).
 
 ## Community
 
