@@ -51,15 +51,56 @@ step_stream() {
     local completed="$2"
     shift 2
 
+    local interactive=false
+    if [[ -t 1 &&
+          "${TERM:-dumb}" != "dumb" &&
+          -z "${CI:-}" &&
+          "${verbose:-false}" != "true" ]]; then
+        interactive=true
+    fi
+
+    if "$interactive"; then
+        tput smcup
+    fi
+
     printf '⏳ %s\n' "$pending"
 
     local status=0
-    "$@" 2>&1 | tee "$log" || status=$?
+    "$@" 2>&1 | tee "$log" |
+    python -u -c '
+    import sys
+
+    start = True
+
+    while char := sys.stdin.read(1):
+        if start:
+            sys.stdout.write("  │ ")
+            start = False
+
+        sys.stdout.write(char)
+
+        if char == "\n":
+            start = True
+    ' || status=$?
+
+    if "$interactive"; then
+        tput rmcup
+    fi
 
     if [[ "$status" -eq 0 ]]; then
         printf '✅ %s\n' "$completed"
+
+        if "$interactive" &&
+            grep -qiE 'warning:|error:|CMake Warning|warnings summary' "$log"; then
+            cat "$log"
+        fi
     else
         printf '❌ %s failed\n' "$pending"
+
+        if "$interactive"; then
+            cat "$log"
+        fi
+
         return "$status"
     fi
 }

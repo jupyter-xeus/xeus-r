@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Usage: dev/test.sh [--platform native|wasm] [--cpp|--kernel|--hera] [args]
-#
+# Usage: dev/test.sh [--platform native|wasm] [--verbose] [--cpp|--kernel|--hera] [args]
+
 # Native runs the C++, kernel and hera tests, or one of them. Arguments
 # after --cpp go to CTest, after --kernel to pytest. WebAssembly has only
 # C++ tests, and its arguments go to CTest.
@@ -13,6 +13,13 @@ if [[ "${1:-}" == "--platform" ]]; then
     shift 2
 fi
 
+verbose=false
+
+if [[ "${1:-}" == "--verbose" ]]; then
+    verbose=true
+    shift
+fi
+
 suite=all
 case "${1:-}" in
     --cpp) suite=cpp; shift ;;
@@ -20,12 +27,24 @@ case "${1:-}" in
     --hera) suite=hera; shift ;;
 esac
 
+ctest_compact() {
+    ctest "$@" 2>&1 |
+        python -u -c '
+import sys
+import re
+
+for line in sys.stdin:
+    if not re.match(r"^\s*Start\s+\d+:", line):
+        sys.stdout.write(line)
+'
+}
+
 cpp_tests() {
     local build_dir="$1"
     shift
-    step "Running C++ tests" "C++ tests passed" \
-        ctest --test-dir "$build_dir" --output-on-failure --no-tests=error "$@"
-    grep -E 'tests passed' "$log"
+    step_stream "Running C++ tests" "C++ tests passed" \
+        ctest_compact --test-dir "$build_dir" \
+        --output-on-failure --no-tests=error "$@"
 }
 
 kernel_tests() {
@@ -72,7 +91,7 @@ case "$suite" in
             exit 2
         fi
         cpp_tests build
-        step_stream "Running kernel tests" "Kernel tests passed" kernel_tests
+        step_stream "Running kernel tests" "Kernel tests passed" kernel_tests "$@"
         step_stream "Running hera tests" "Hera tests passed" hera_tests
         ;;
 esac
