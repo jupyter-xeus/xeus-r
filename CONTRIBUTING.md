@@ -31,7 +31,11 @@ pixi run build
 pixi run lab
 ```
 
-Clear the notebook's outputs before committing changes to it.
+`pixi run lab` saves the notebooks of `notebooks/` without their outputs,
+execution counts and kernel version, so that running them leaves the Git
+working tree clean and only your edits show up. Outputs stay on screen until
+you close or reload the notebook. If you edit these notebooks with another
+tool, clear their outputs before committing.
 
 To try the same notebook in JupyterLite, run:
 
