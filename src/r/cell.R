@@ -86,6 +86,10 @@ cell_start_execution <- function(execution_count, silent) {
 cell_abort_execution <- function() {
   on.exit(cell_end())
 
+  # The cell may have detached the API, and stopped before the next result
+  # delivery, which attaches it again (repl.R).
+  api_attach()
+
   if (!is.null(the$cell$graphics_device)) {
     # The cell already failed: a failure to publish its graphics must
     # not replace that error.

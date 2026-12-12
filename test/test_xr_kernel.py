@@ -4463,6 +4463,32 @@ class RuntimeTests(unittest.TestCase):
             kc.stop_channels()
             km.shutdown_kernel(now=True)
 
+    def test_detach_api_then_error(self):
+        km, kc = start_new_kernel(kernel_name="xr")
+
+        try:
+            # One expression that detaches the API and fails delivers no
+            # value, so the API must be attached again when the cell ends:
+            # the next cell's first expression needs it.
+            reply = kc.execute_interactive(
+                '{ detach("tools:xeus-r", character.only = TRUE);'
+                ' stop("failed") }',
+                timeout=30,
+                output_hook=lambda msg: None,
+            )
+            self.assertEqual(reply["content"]["status"], "error")
+
+            self.assertEqual(
+                self.execute(
+                    kc, "c(hera::is_xeusr(), is.null(hera::CommManager))"
+                ),
+                ["[1]  TRUE FALSE"],
+            )
+
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
+
 
 class StartupProfileTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     """The kernel must source R's startup profiles in the documented order:
