@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Usage: dev/test.sh [--platform native|wasm] [--cpp|--kernel|--hera] [args]
-#
+
 # Native runs the C++, kernel and hera tests, or one of them. Arguments
 # after --cpp go to CTest, after --kernel to pytest. WebAssembly has only
 # C++ tests, and its arguments go to CTest.
@@ -20,12 +20,24 @@ case "${1:-}" in
     --hera) suite=hera; shift ;;
 esac
 
+ctest_compact() {
+    ctest "$@" 2>&1 |
+        python -u -c '
+import sys
+import re
+
+for line in sys.stdin:
+    if not re.match(r"^\s*Start\s+\d+:", line):
+        sys.stdout.write(line)
+'
+}
+
 cpp_tests() {
     local build_dir="$1"
     shift
-    step "Running C++ tests" "C++ tests passed" \
-        ctest --test-dir "$build_dir" --output-on-failure --no-tests=error "$@"
-    grep -E 'tests passed' "$log"
+    step_stream "Running C++ tests" "C++ tests passed" \
+        ctest_compact --test-dir "$build_dir" \
+        --output-on-failure --no-tests=error "$@"
 }
 
 kernel_tests() {
@@ -33,27 +45,13 @@ kernel_tests() {
         -q \
         --tb=short \
         -o faulthandler_timeout=30 \
-        "$@" 2>&1 |
-        perl -e '
-            $| = 1;
-            $count = 0;
-
-            while (read(STDIN, $c, 1)) {
-                print $c;
-
-                if ($c =~ /[.FsExX]/) {
-                    print "\n" if ++$count % 20 == 0;
-                } else {
-                    $count = 0;
-                }
-            }
-        '
+        "$@"
 }
 
 hera_tests() {
     (
         unset R_HOME
-        Rscript --vanilla -e 'testthat::test_local("hera", stop_on_failure = TRUE)'
+        Rscript --vanilla -e 'testthat::test_local("hera", reporter = "summary", stop_on_failure = TRUE)'
     )
 }
 

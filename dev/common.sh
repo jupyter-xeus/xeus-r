@@ -5,6 +5,14 @@ set -euo pipefail
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
+section() {
+    if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+        printf '\n\033[1;36m── %s ────────────────────\033[0m\n' "$1"
+    else
+        printf '\n── %s ────────────────────\n' "$1"
+    fi
+}
+
 select_platform() {
     if [[ "${1:-}" != "--platform" ]]; then
         printf '%s\n' native
@@ -51,10 +59,25 @@ step_stream() {
     local completed="$2"
     shift 2
 
-    printf '⏳ %s\n' "$pending"
+    section "⏳ $pending"
 
     local status=0
-    "$@" 2>&1 | tee "$log" || status=$?
+    "$@" 2>&1 | tee "$log" |
+        python -u -c '
+import sys
+
+start = True
+
+while char := sys.stdin.read(1):
+    if start:
+        sys.stdout.write("│ ")
+        start = False
+
+    sys.stdout.write(char)
+
+    if char == "\n":
+        start = True
+' || status=$?
 
     if [[ "$status" -eq 0 ]]; then
         printf '✅ %s\n' "$completed"
