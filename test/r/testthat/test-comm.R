@@ -1,6 +1,6 @@
 local_mocked_comm <- function(env = parent.frame()) {
-  local_mocked_bindings(
-    hera_dot_call = function(fn, ...) {
+  local_runtime_bindings(
+    kernel_call = function(fn, ...) {
       switch(fn, Comm__id = "abc", Comm__target_name = "jupyter.widget")
     },
     .env = env

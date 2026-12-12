@@ -56,16 +56,6 @@ cell_end <- function() {
   invisible(NULL)
 }
 
-#' Options for current jupyter cell
-#'
-#' @param ... options to set locally to the notebook cell. Forwarded to [rlang::local_options()].
-#'
-#' @examples
-#' \dontrun{
-#'   cell_options(jupyter.plot_bg = "gray")
-#' }
-#'
-#' @export
 cell_options <- function(...) {
   if (is.null(the$cell)) {
     cli::cli_abort("{.fn cell_options} must be called from a notebook cell.")
@@ -95,6 +85,10 @@ cell_start_execution <- function(execution_count, silent) {
 # itself, as R's console would have shown them.
 cell_abort_execution <- function() {
   on.exit(cell_end())
+
+  # The cell may have detached the API, and stopped before the next result
+  # delivery, which attaches it again (repl.R).
+  api_attach()
 
   if (!is.null(the$cell$graphics_device)) {
     # The cell already failed: a failure to publish its graphics must

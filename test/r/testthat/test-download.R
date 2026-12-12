@@ -13,14 +13,16 @@ local_mocked_download <- function(lines = "hello", env = parent.frame()) {
 }
 
 test_that("download.file() returns 0 on success, invisibly", {
-  local_mocked_bindings(hera_dot_call = function(...) NULL)
+  local_runtime_bindings(kernel_call = function(...) NULL)
 
-  expect_invisible(status <- xeus_download_file("https://example.com", tempfile()))
+  expect_invisible(
+    status <- xeus_download_file("https://example.com", tempfile())
+  )
   expect_identical(status, 0L)
 })
 
 test_that("download.file() signals an error when the download fails", {
-  local_mocked_bindings(hera_dot_call = function(...) "404")
+  local_runtime_bindings(kernel_call = function(...) "404")
 
   expect_error(
     xeus_download_file("https://example.com", tempfile()),

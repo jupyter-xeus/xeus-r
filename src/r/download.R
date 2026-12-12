@@ -31,7 +31,7 @@ xeus_download_file <- function(
     )
   }
 
-  ret <- hera_dot_call(
+  ret <- kernel_call(
     "xeus_download_file",
     url,
     destfile,

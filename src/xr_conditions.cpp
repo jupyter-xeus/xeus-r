@@ -10,13 +10,7 @@ namespace xeus_r::r
     // May perform an R non-local exit.
     void conditions_initialize()
     {
-        SEXP package = PROTECT(
-            Rf_mkString("hera")
-        );
-
-        SEXP ns = PROTECT(
-            R_FindNamespace(package)
-        );
+        SEXP runtime = runtime_env();
 
         // The native REPL host presents uncaught errors as Jupyter
         // error messages.
@@ -27,36 +21,28 @@ namespace xeus_r::r
             )
         );
 
-        Rf_eval(call, ns);
+        Rf_eval(call, runtime);
 
-        UNPROTECT(3);
+        UNPROTECT(1);
     }
 
     void conditions_input_unavailable()
     {
-        SEXP package = PROTECT(
-            Rf_mkString("hera")
-        );
-
-        SEXP ns = PROTECT(
-            R_FindNamespace(package)
-        );
+        SEXP runtime = runtime_env();
 
         SEXP call = PROTECT(
             Rf_lang1(Rf_install("conditions_input_unavailable"))
         );
 
-        Rf_eval(call, ns);
+        Rf_eval(call, runtime);
 
-        UNPROTECT(3);
+        UNPROTECT(1);
     }
 
     bool conditions_presentation_end()
     {
-        require_hera();
-
         return safe_execute([]() {
-            auto restored = invoke_hera_fn(
+            auto restored = invoke_runtime_fn(
                 "conditions_presentation_end"
             );
 
@@ -66,10 +52,8 @@ namespace xeus_r::r
 
     void conditions_reset()
     {
-        require_hera();
-
         safe_execute([]() {
-            invoke_hera_fn("conditions_reset");
+            invoke_runtime_fn("conditions_reset");
         });
     }
 
@@ -78,10 +62,8 @@ namespace xeus_r::r
         int execution_count
     )
     {
-        require_hera();
-
         auto diagnostics = safe_execute([&]() {
-            return invoke_hera_fn(
+            return invoke_runtime_fn(
                 "conditions_parse_diagnostics",
                 cpp11::as_sexp(code),
                 cpp11::as_sexp(cell_filename(execution_count))
@@ -115,10 +97,8 @@ namespace xeus_r::r
         const char* fallback_message
     )
     {
-        require_hera();
-
         auto snapshot = safe_execute([]() {
-            return invoke_hera_fn("conditions_snapshot");
+            return invoke_runtime_fn("conditions_snapshot");
         });
 
         if (snapshot.data() == R_NilValue)
@@ -153,7 +133,7 @@ namespace xeus_r::r
             try
             {
                 error.name = safe_execute([&]() {
-                    auto name = invoke_hera_fn(
+                    auto name = invoke_runtime_fn(
                         "conditions_format_name",
                         condition
                     );
@@ -173,7 +153,7 @@ namespace xeus_r::r
             try
             {
                 error.message = safe_execute([&]() {
-                    auto message = invoke_hera_fn(
+                    auto message = invoke_runtime_fn(
                         "conditions_format_message",
                         condition
                     );
@@ -194,7 +174,7 @@ namespace xeus_r::r
             try
             {
                 error.traceback = safe_execute([&]() {
-                    auto formatted = invoke_hera_fn(
+                    auto formatted = invoke_runtime_fn(
                         "conditions_format_traceback",
                         current
                     );
@@ -217,7 +197,7 @@ namespace xeus_r::r
             try
             {
                 auto header = safe_execute([&]() {
-                    auto formatted = invoke_hera_fn(
+                    auto formatted = invoke_runtime_fn(
                         "conditions_format_traceback_header",
                         condition
                     );

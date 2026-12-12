@@ -2,7 +2,7 @@
 
 # Plots are sized and styled by the jupyter.plot_* options, next to
 # jupyter.plot_mimetypes and jupyter.plot_scale. Width and height are in
-# inches, res in pixels per inch, quality applies to JPEG. hera sets these
+# inches, res in pixels per inch, quality applies to JPEG. The kernel sets these
 # defaults at startup when they are unset.
 plot_option_defaults <- list(
   jupyter.plot_width = 7,
@@ -43,17 +43,37 @@ plot_option <- function(name) {
   # deferred warnings: print this one at once, in the cell's output.
   rlang::local_options(warn = 1)
 
-  lifecycle::deprecate_warn(
-    when = "0.7.0",
-    what = I(sprintf("The `%s` option", repr_name)),
-    with = I(sprintf("`%s`", name)),
-    details = "Set it with `options()` or `hera::cell_options()`.",
-    id = paste0("hera_", repr_name),
-    # Options are set by the notebook's code, not by a package.
-    user_env = globalenv()
-  )
+  deprecate_option(repr_name, name)
 
   repr_value
+}
+
+# Warns that option `old` is deprecated in favour of `new`, as
+# lifecycle::deprecate_warn() does, following the lifecycle_verbosity
+# option: lifecycle attributes deprecations to an R package, and the
+# runtime is none.
+deprecate_option <- function(old, new) {
+  message <- c(
+    sprintf("The `%s` option was deprecated in xeus-r 0.12.0.", old),
+    i = sprintf("Please use `%s` instead.", new),
+    i = "Set it with `options()` or `hera::cell_options()`."
+  )
+  class <- c("lifecycle_warning_deprecated", "deprecatedWarning")
+
+  switch(
+    getOption("lifecycle_verbosity", "default"),
+    quiet = NULL,
+    warning = rlang::warn(message, class = class),
+    error = rlang::abort(message, class = "defunctError"),
+    rlang::warn(
+      message,
+      class = class,
+      .frequency = "regularly",
+      .frequency_id = paste0("xeusr_", old)
+    )
+  )
+
+  invisible(NULL)
 }
 
 # repr's name for plot option `name`: repr.plot.width for jupyter.plot_width.

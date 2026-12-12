@@ -14,12 +14,12 @@ png_size <- function(bytes) {
 }
 
 plot_opts <- function(...) {
-  utils::modifyList(hera:::plot_options(), list(...))
+  utils::modifyList(plot_options(), list(...))
 }
 
 test_that("PNG plots follow the size and resolution options", {
   plot <- record_plot(plot(1:3))
-  bytes <- hera:::plot_render(
+  bytes <- plot_render(
     plot,
     "image/png",
     plot_opts(width = 4, height = 3, res = 50)
@@ -33,26 +33,26 @@ test_that("PNG plots follow the size and resolution options", {
 test_that("plots render as JPEG, SVG and PDF", {
   plot <- record_plot(plot(1:3))
 
-  jpeg <- hera:::plot_render(plot, "image/jpeg")
+  jpeg <- plot_render(plot, "image/jpeg")
   skip_if(is.null(jpeg), "No JPEG device")
   expect_identical(jpeg[1:2], as.raw(c(0xff, 0xd8)))
 
-  svg <- hera:::plot_render(plot, "image/svg+xml")
+  svg <- plot_render(plot, "image/svg+xml")
   skip_if(is.null(svg), "No SVG device")
   expect_type(svg, "character")
   expect_match(svg, "<svg", fixed = TRUE)
 
-  pdf <- hera:::plot_render(plot, "application/pdf")
+  pdf <- plot_render(plot, "application/pdf")
   expect_identical(rawToChar(pdf[1:5]), "%PDF-")
 })
 
 test_that("text/plain describes the plot by its title", {
   expect_identical(
-    hera:::plot_render(record_plot(plot(1:3)), "text/plain"),
+    plot_render(record_plot(plot(1:3)), "text/plain"),
     "plot without title"
   )
   expect_identical(
-    hera:::plot_render(record_plot(plot(1:3, main = "Hi")), "text/plain"),
+    plot_render(record_plot(plot(1:3, main = "Hi")), "text/plain"),
     sprintf("Plot with title %s", dQuote("Hi"))
   )
 })
@@ -69,7 +69,7 @@ test_that("rendering a plot keeps the current device", {
   device <- grDevices::dev.cur()
   withr::defer(grDevices::dev.off(device))
 
-  hera:::plot_render(plot, "image/png")
+  plot_render(plot, "image/png")
 
   expect_identical(grDevices::dev.cur(), device)
 })
@@ -82,7 +82,7 @@ test_that("a device that does not open leaves the format out", {
   withr::defer(grDevices::dev.off(device))
 
   result <- expect_no_warning(
-    hera:::plot_replay(plot, ".svg", FALSE, function(file) {
+    plot_replay(plot, ".svg", FALSE, function(file) {
       warning("failed to load cairo DLL")
     })
   )
@@ -93,14 +93,14 @@ test_that("a device that does not open leaves the format out", {
 
 test_that("unknown plot MIME types are an error", {
   expect_error(
-    hera:::plot_render(record_plot(plot(1:3)), "image/gif"),
+    plot_render(record_plot(plot(1:3)), "image/gif"),
     "Unsupported plot MIME type"
   )
 })
 
 test_that("plots keep the options in effect when they were captured", {
   withr::local_options(jupyter.plot_width = 3)
-  plot <- hera:::graphics_annotate(record_plot(plot(1:3)))
+  plot <- graphics_annotate(record_plot(plot(1:3)))
   withr::local_options(jupyter.plot_width = 9)
 
   expect_identical(attr(plot, "hera_plot_options")$width, 3)
@@ -113,7 +113,7 @@ test_that("repr.plot.* options are used, with a deprecation warning", {
     lifecycle_verbosity = "warning"
   )
 
-  expect_snapshot(width <- hera:::plot_options()$width)
+  expect_snapshot(width <- plot_options()$width)
   expect_identical(width, 3)
 })
 
@@ -126,7 +126,7 @@ test_that("repr.plot.* options apply only to jupyter.plot_* defaults", {
     lifecycle_verbosity = "quiet"
   )
 
-  opts <- hera:::plot_options()
+  opts <- plot_options()
 
   expect_identical(opts$width, 3)
   expect_identical(opts$height, 4)
@@ -139,7 +139,7 @@ test_that("plots ignore repr.plot.* options that are unset", {
     lifecycle_verbosity = "warning"
   )
 
-  expect_no_warning(width <- hera:::plot_options()$width)
+  expect_no_warning(width <- plot_options()$width)
   expect_identical(width, 7)
 })
 
@@ -157,7 +157,7 @@ test_that("a plot that cannot be rendered is an error naming the plot size", {
   grDevices::dev.off()
 
   cnd <- expect_error(
-    hera:::send_plot(plot),
+    send_plot(plot),
     class = "hera_plot_render_error"
   )
 

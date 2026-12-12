@@ -144,6 +144,10 @@ if(NOT EMSCRIPTEN)
     target_sources(test_r_native_renderer PRIVATE
         ${PROJECT_SOURCE_DIR}/src/xr_native_renderer.cpp
         ${PROJECT_SOURCE_DIR}/src/xr_native_eval.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_runtime.cpp
+        ${XEUS_R_R_SOURCES_CPP}
     )
+
+    add_dependencies(test_r_native_renderer xeus-r-r-sources)
 
 endif()

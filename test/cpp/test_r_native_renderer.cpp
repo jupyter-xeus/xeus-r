@@ -2,6 +2,7 @@
 #include "xr_native_renderer.hpp"
 #include "xr_internals.hpp"
 #include "xr_safe.hpp"
+#include "xr_runtime.hpp"
 
 #include <Rembedded.h>
 #include <cpp11.hpp>
@@ -466,7 +467,7 @@ int main()
 
     try
     {
-        eval("loadNamespace('hera')");
+        r::safe_execute([]() { r::runtime_load(); });
         eval("options(show.error.messages = FALSE)");
 
         RUN_TEST(test_scalar);

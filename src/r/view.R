@@ -1,7 +1,7 @@
 # utils::View() opens R's graphical data viewer on the machine that runs
 # the kernel, which may not be the one that runs the notebook, and which
 # usually has none: on macOS without XQuartz, in a headless session, in
-# JupyterLite. hera replaces View() in utils with a wrapper that explains
+# JupyterLite. The kernel replaces View() in utils with a wrapper that explains
 # what to do when the viewer cannot open, instead of R's own error, for
 # example "X11 is not available".
 

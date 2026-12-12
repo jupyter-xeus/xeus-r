@@ -1,7 +1,7 @@
 local_utils_view <- function(view, env = parent.frame()) {
-  old <- hera:::the$utils_view
-  withr::defer(assign("utils_view", old, envir = hera:::the), envir = env)
-  assign("utils_view", view, envir = hera:::the)
+  old <- the$utils_view
+  withr::defer(assign("utils_view", old, envir = the), envir = env)
+  assign("utils_view", view, envir = the)
 }
 
 test_that("View() explains why the data viewer cannot open", {
@@ -9,7 +9,7 @@ test_that("View() explains why the data viewer cannot open", {
 
   df <- data.frame(x = 1)
   cnd <- expect_error(
-    hera:::xeus_view(df),
+    xeus_view(df),
     class = "hera_view_unavailable"
   )
 
@@ -23,19 +23,19 @@ test_that("View() passes the data and its title to R's viewer", {
   df <- data.frame(x = 1)
 
   expect_identical(
-    hera:::xeus_view(df),
+    xeus_view(df),
     list(x = df, title = "Data: df")
   )
-  expect_identical(hera:::xeus_view(df, "t")$title, "t")
+  expect_identical(xeus_view(df, "t")$title, "t")
 })
 
 test_that("errors in View()'s data are not about the viewer", {
   local_utils_view(function(x, title) stop("X11 is not available"))
 
-  cnd <- expect_error(hera:::xeus_view(stop("boom")), "boom")
+  cnd <- expect_error(xeus_view(stop("boom")), "boom")
   expect_false(inherits(cnd, "hera_view_unavailable"))
 })
 
-test_that("printing a vignette dispatches to hera's method", {
+test_that("printing a vignette dispatches to the kernel's method", {
   expect_identical(utils::getS3method("print", "vignette"), print_vignette)
 })

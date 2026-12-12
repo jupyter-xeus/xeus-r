@@ -8,17 +8,6 @@ utils___guessTokenFromLine <- triple_colon("utils", ".guessTokenFromLine")
 utils___completeToken <- triple_colon("utils", ".completeToken")
 utils___retrieveCompletions <- triple_colon("utils", ".retrieveCompletions")
 
-#' Code completion
-#'
-#' @param code R code to complete
-#' @param cursor_pos position of the cursor
-#'
-#' @examples
-#' complete("rnorm(")
-#'
-#' @return a list that contains potential completions as the first item
-#'
-#' @export
 complete <- function(code, cursor_pos = nchar(code)) {
   # Find which line we're on and position within that line
   lines <- strsplit(code, '\n', fixed = TRUE)[[1]]

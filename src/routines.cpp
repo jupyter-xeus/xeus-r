@@ -529,19 +529,19 @@ SEXP CommManager__register_target(SEXP name_) {
             ]() mutable {
                 r::safe_execute([&]() {
                     auto xp_comm = make_comm_external_ptr(std::move(comm));
-                    auto r6_comm = r::new_hera_r6("Comm", xp_comm);
+                    auto r6_comm = r::new_runtime_r6("Comm", xp_comm);
 
                     // request
                     auto xptr_request = make_message_external_ptr(
                         std::move(request)
                     );
 
-                    auto r6_request = r::new_hera_r6(
+                    auto r6_request = r::new_runtime_r6(
                         "Message", xptr_request
                     );
 
                     // callback
-                    r::invoke_hera_fn(
+                    r::invoke_runtime_fn(
                         ".CommManager__register_target_callback",
                         r6_comm,
                         r6_request
@@ -633,7 +633,7 @@ SEXP CommManager__new_comm(
         make_comm_external_ptr(std::move(comm))
     );
 
-    return r::new_hera_r6("Comm", xp_comm, s_description);
+    return r::new_runtime_r6("Comm", xp_comm, s_description);
 }
 
 SEXP CommManager__get_comm_info(SEXP target_name_) {
@@ -868,7 +868,7 @@ public:
                         std::move(message)
                     );
 
-                    auto msg = r::new_hera_r6(
+                    auto msg = r::new_runtime_r6(
                         "Message", xptr_message
                     );
 
