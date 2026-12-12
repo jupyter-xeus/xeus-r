@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Usage: dev/test.sh [--platform native|wasm] [--verbose] [--cpp|--kernel|--hera] [args]
+# Usage: dev/test.sh [--platform native|wasm] [--cpp|--kernel|--hera] [args]
 
 # Native runs the C++, kernel and hera tests, or one of them. Arguments
 # after --cpp go to CTest, after --kernel to pytest. WebAssembly has only
@@ -11,13 +11,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 platform=$(select_platform "$@")
 if [[ "${1:-}" == "--platform" ]]; then
     shift 2
-fi
-
-verbose=false
-
-if [[ "${1:-}" == "--verbose" ]]; then
-    verbose=true
-    shift
 fi
 
 suite=all
@@ -91,7 +84,7 @@ case "$suite" in
             exit 2
         fi
         cpp_tests build
-        step_stream "Running kernel tests" "Kernel tests passed" kernel_tests "$@"
+        step_stream "Running kernel tests" "Kernel tests passed" kernel_tests
         step_stream "Running hera tests" "Hera tests passed" hera_tests
         ;;
 esac

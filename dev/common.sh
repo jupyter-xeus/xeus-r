@@ -5,6 +5,14 @@ set -euo pipefail
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
+section() {
+    if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+        printf '\n\033[1;36m── %s ────────────────────\033[0m\n' "$1"
+    else
+        printf '\n── %s ────────────────────\n' "$1"
+    fi
+}
+
 select_platform() {
     if [[ "${1:-}" != "--platform" ]]; then
         printf '%s\n' native
@@ -51,56 +59,30 @@ step_stream() {
     local completed="$2"
     shift 2
 
-    local interactive=false
-    if [[ -t 1 &&
-          "${TERM:-dumb}" != "dumb" &&
-          -z "${CI:-}" &&
-          "${verbose:-false}" != "true" ]]; then
-        interactive=true
-    fi
-
-    if "$interactive"; then
-        tput smcup
-    fi
-
-    printf '⏳ %s\n' "$pending"
+    section "⏳ $pending"
 
     local status=0
     "$@" 2>&1 | tee "$log" |
-    python -u -c '
-    import sys
+        python -u -c '
+import sys
 
-    start = True
+start = True
 
-    while char := sys.stdin.read(1):
-        if start:
-            sys.stdout.write("  │ ")
-            start = False
+while char := sys.stdin.read(1):
+    if start:
+        sys.stdout.write("│ ")
+        start = False
 
-        sys.stdout.write(char)
+    sys.stdout.write(char)
 
-        if char == "\n":
-            start = True
-    ' || status=$?
-
-    if "$interactive"; then
-        tput rmcup
-    fi
+    if char == "\n":
+        start = True
+' || status=$?
 
     if [[ "$status" -eq 0 ]]; then
         printf '✅ %s\n' "$completed"
-
-        if "$interactive" &&
-            grep -qiE 'warning:|error:|CMake Warning|warnings summary' "$log"; then
-            cat "$log"
-        fi
     else
         printf '❌ %s failed\n' "$pending"
-
-        if "$interactive"; then
-            cat "$log"
-        fi
-
         return "$status"
     fi
 }
