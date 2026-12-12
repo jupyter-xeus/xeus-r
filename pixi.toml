@@ -32,6 +32,7 @@ r-withr = "*"
 r-roxygen2 = "*"
 air = "=0.13.0"
 jupyterlab = "*"
+nodejs = ">=22.23.5,<26.15"
 
 [feature.wasm-build]
 platforms = ["linux-64", "osx-arm64"]
