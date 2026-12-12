@@ -44,5 +44,6 @@ testthat::test_dir(
   file.path(root, "test", "r", "testthat"),
   filter = if (length(args)) args[[1L]],
   env = new.env(parent = runtime),
+  reporter = "summary",
   stop_on_failure = TRUE
 )
