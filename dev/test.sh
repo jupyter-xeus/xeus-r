@@ -33,27 +33,13 @@ kernel_tests() {
         -q \
         --tb=short \
         -o faulthandler_timeout=30 \
-        "$@" 2>&1 |
-        perl -e '
-            $| = 1;
-            $count = 0;
-
-            while (read(STDIN, $c, 1)) {
-                print $c;
-
-                if ($c =~ /[.FsExX]/) {
-                    print "\n" if ++$count % 20 == 0;
-                } else {
-                    $count = 0;
-                }
-            }
-        '
+        "$@"
 }
 
 hera_tests() {
     (
         unset R_HOME
-        Rscript --vanilla -e 'testthat::test_local("hera", stop_on_failure = TRUE)'
+        Rscript --vanilla -e 'testthat::test_local("hera", reporter = "summary", stop_on_failure = TRUE)'
     )
 }
 
