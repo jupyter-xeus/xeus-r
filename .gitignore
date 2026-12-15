@@ -41,6 +41,7 @@ share/jupyter/kernels/xr/kernel.json
 # Build directory
 build/
 build-wasm/
+build-oldest-r/
 .pixi/
 
 # vscode

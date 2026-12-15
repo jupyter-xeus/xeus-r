@@ -11,10 +11,10 @@ make = "*"
 cmake = "*"
 cxx-compiler = "*"
 ninja = "*"
-xeus = ">=6.2.0"
-xeus-zmq = ">=4.1.2,<5.0"
+xeus = ">=7.0.0"
+xeus-zmq = ">=5.0.0,<6.0"
 nlohmann_json = "*"
-r-base = "=4.5.3"
+r-base = ">=4.5"
 r-cpp11 = "*"
 r-cli = "*"
 r-jsonlite = "*"
@@ -38,7 +38,7 @@ python = "*"
 
 [feature.wasm-build]
 platforms = ["linux-64", "osx-arm64"]
-channels = [{ channel = "https://repo.prefix.dev/emscripten-forge-4x", priority = 1 }]
+channels = [{ channel = "https://prefix.dev/emscripten-forge/6x", priority = 1 }]
 
 [feature.wasm-build.dependencies]
 cmake = "*"
@@ -52,19 +52,19 @@ python = "*"
 
 [feature.wasm-host]
 platforms = ["emscripten-wasm32"]
-channels = [{ channel = "https://repo.prefix.dev/emscripten-forge-4x", priority = 1 }]
+channels = [{ channel = "https://prefix.dev/emscripten-forge/6x", priority = 1 }]
 
 [feature.wasm-host.dependencies]
 nlohmann_json = "*"
 nlohmann_json-abi = "*"
-xeus-lite = ">=5.0,<6.0"
-xeus = ">=6.0.6"
+xeus-lite-static = ">=6.0,<7.0"
+xeus = ">=7.0.0"
 pcre2 = "*"
 zlib = "*"
 xz = "*"
-bzip2 = "*"
-libiconv = "*"
-libflang = "*"
+libbzip2-static = "*"
+libiconv-static = "*"
+libflang-rt-static = "*"
 r-base = "*"
 r-cpp11 = "*"
 r-rlang = "*"
@@ -78,8 +78,20 @@ r-ggplot2 = "*"
 r-munsell = "*"
 r-colorspace = "*"
 
+# The oldest R that xeus-r supports, tested in CI. conda-forge has no
+# build of R 4.5.0.
+[feature.oldest-r]
+platforms = ["linux-64", "osx-arm64"]
+
+[feature.oldest-r.dependencies]
+r-base = "=4.5.1"
+
+[feature.oldest-r.activation.env]
+XEUS_R_BUILD_DIR = "build-oldest-r"
+
 [environments]
 default = ["native"]
+oldest-r = ["native", "oldest-r"]
 wasm-build = ["wasm-build"]
 wasm-host = ["wasm-host"]
 

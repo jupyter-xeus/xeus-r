@@ -46,6 +46,7 @@ Development environments are defined with [Pixi](https://pixi.sh) in
 - `default` for native development.
 - `wasm-build` for the WebAssembly build tools (Linux x86-64 and Apple Silicon macOS).
 - `wasm-host` for the `emscripten-wasm32` target libraries, installed by the `wasm-build` tasks.
+- `oldest-r` for native development on the oldest R that xeus-r supports, 4.5.1, built in `build-oldest-r/`. CI tests it on Linux. Run its tasks with `-e oldest-r`, for example `pixi run -e oldest-r test-r`.
 
 Run development commands as Pixi tasks with `pixi run <task>`. Pixi selects the environment each task needs. CI runs the same tasks with `--locked`.
 

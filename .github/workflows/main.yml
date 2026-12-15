@@ -87,6 +87,35 @@ jobs:
       - name: R runtime tests
         run: pixi run --locked test-r
 
+  # The oldest R that xeus-r supports.
+  oldest-r:
+    needs: ci-filter
+    if: needs.ci-filter.outputs.unix == 'true'
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.86.0
+          environments: oldest-r
+          locked: true
+
+      - name: Build and install
+        run: pixi run --locked -e oldest-r build
+
+      - name: C++ tests
+        run: pixi run --locked -e oldest-r test-cpp
+
+      - name: Kernel tests
+        run: pixi run --locked -e oldest-r test-kernel --reruns 5
+
+      - name: R runtime tests
+        run: pixi run --locked -e oldest-r test-r
+
   win:
     needs: ci-filter
     if: needs.ci-filter.outputs.windows == 'true'
