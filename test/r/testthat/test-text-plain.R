@@ -47,3 +47,12 @@ test_that("empty data and metadata are JSON objects", {
     '{"text/plain":"a"}'
   )
 })
+
+test_that("htmlwidgets say what is missing instead of printing", {
+  widget <- structure(list(), class = c("leaflet", "htmlwidget"))
+
+  expect_identical(
+    text_plain(widget),
+    "HTML widget requires the jupyter.htmlwidgets package."
+  )
+})

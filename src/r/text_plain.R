@@ -18,6 +18,15 @@ text_plain.default <- function(x) {
   paste(utils::capture.output(print(x)), collapse = "\n")
 }
 
+# htmlwidgets are represented by the jupyter.htmlwidgets package, which
+# registers a mime_bundle() method for them with hera. Without it, the text
+# says what is missing: printing a widget would open a viewer, and its
+# internals mean nothing to the user. hera's display() gets this text through
+# the text_plain capability, so the rule is only here.
+text_plain.htmlwidget <- function(x) {
+  "HTML widget requires the jupyter.htmlwidgets package."
+}
+
 # Printing a help object opens a pager, or a browser for HTML help, so its
 # text is rendered from the Rd file directly. Rd2txt emits nroff overstrike
 # ("_\bX" underline, "X\bX" bold), which Jupyter does not interpret: it is
