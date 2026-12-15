@@ -28,7 +28,7 @@ test_that("the runtime is attached as tools:xeus-r, with its API", {
   env <- as.environment("tools:xeus-r")
 
   expect_identical(get(".xr.runtime", envir = env), .xr.runtime)
-  expect_identical(.xr.api.version()$version, 1L)
+  expect_true(is.function(.xr.api.info))
   expect_true(all(
     paste0(".xr.api.", names(.xr.runtime$api)) %in% ls(env, all.names = TRUE)
   ))
@@ -44,11 +44,19 @@ test_that("tools:xeus-r is attached again when it was detached", {
 })
 
 test_that("the API lists only capabilities it provides", {
-  info <- .xr.api.version()
+  info <- .xr.api.info()
 
   expect_setequal(
     info$capabilities,
     c("display", "clear_output", "text_plain", "comm", "cell_options")
   )
   expect_false(exists(".xr.api.update_display_data"))
+})
+
+test_that("the API describes the kernel as a named list", {
+  info <- .xr.api.info()
+
+  expect_named(info, c("xeusr", "capabilities"))
+  # Outside a kernel, as these tests run, the xeus-r version is unknown.
+  expect_identical(info$xeusr, NA_character_)
 })

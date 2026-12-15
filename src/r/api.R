@@ -19,9 +19,9 @@
 # Updating a display needs display ids, which neither display function
 # takes yet: the API has no update_display capability until they do.
 
-# The version of the description that .xr.api.version() returns, not of the
-# capabilities: it changes only if that description's shape does.
-api_version <- 1L
+# .xr.api.info() describes the kernel: its xeus-r version, and the
+# capabilities it provides. It is a named list whose elements are only ever
+# added, never removed or changed, so that any version of hera can read it.
 
 api_capabilities <- c(
   "display",
@@ -32,8 +32,8 @@ api_capabilities <- c(
 )
 
 api <- list(
-  version = function() {
-    list(version = api_version, capabilities = api_capabilities)
+  info = function() {
+    list(xeusr = xeusr_version(), capabilities = api_capabilities)
   },
 
   display_data = function(data = NULL, metadata = NULL) {
@@ -57,6 +57,19 @@ api <- list(
     cell_options(...)
   }
 )
+
+# The kernel's xeus-r version, from its kernel info, or NA outside a
+# kernel. It is read once: it does not change during a session.
+xeusr_version <- function() {
+  if (is.null(the$xeusr_version)) {
+    the$xeusr_version <- if (is_xeusr()) {
+      fromJSON(kernel_info_request())$implementation_version
+    } else {
+      NA_character_
+    }
+  }
+  the$xeusr_version
+}
 
 api_env_name <- "tools:xeus-r"
 
