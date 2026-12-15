@@ -209,6 +209,8 @@ Preserve the single-threaded WebAssembly execution model. Native threading assum
 
 The boundary between the C++ kernel and its R runtime should remain explicit, and hera should use only the runtime's `.xr.api.*` functions.
 
+The `.xr.api.*` functions are a contract with hera, in terms of capabilities (`src/r/api.R`), so that the kernel and hera are updated independently. Never change a released capability's arguments or behaviour: add a new capability, and keep the old one until a release removes it and says so.
+
 When modifying native routines:
 
 - Keep R wrappers and native routine registration consistent.

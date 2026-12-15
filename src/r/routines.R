@@ -6,14 +6,6 @@ display_data <- function(data = NULL, metadata = NULL) {
   ))
 }
 
-update_display_data <- function(data = NULL, metadata = NULL) {
-  invisible(kernel_call(
-    "xeusr_update_display_data",
-    json_object(data),
-    json_object(metadata)
-  ))
-}
-
 kernel_info_request <- function() {
   kernel_call("xeusr_kernel_info_request")
 }
