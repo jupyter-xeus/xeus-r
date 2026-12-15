@@ -38,7 +38,7 @@ step "Building JupyterLite" "Built JupyterLite" \
     --XeusAddon.prefix="$host_prefix" \
     --XeusAddon.mounts="$repo_dir/wasm_patches/Rprofile.site:/lib/R/etc" \
     --XeusAddon.mounts="$repo_dir/wasm_patches/.Rprofile:/home/web_user" \
-    --XeusAddon.default_channels=https://repo.prefix.dev/emscripten-forge-4x \
+    --XeusAddon.default_channels=https://prefix.dev/emscripten-forge/6x \
     --XeusAddon.default_channels=https://repo.prefix.dev/conda-forge \
     --contents "$repo_dir/notebooks/manual-testing.ipynb"
 

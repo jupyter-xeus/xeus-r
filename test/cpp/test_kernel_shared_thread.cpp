@@ -316,6 +316,21 @@ void test_last_value(kernel& k)
     check(contains(k.result_text(), "TRUE"), ".Last.value not set");
 }
 
+#ifdef __EMSCRIPTEN__
+// download.file(), url() and file() call this routine on WebAssembly
+// (#147). It is registered only when the toolchain's macro is tested.
+void test_download_routine(kernel& k)
+{
+    check_ok(k.execute(
+        "is.loaded('xeus_download_file', PACKAGE = '(embedding)', type = 'Call')"
+    ));
+    check(
+        contains(k.result_text(), "TRUE"),
+        "xeus_download_file is not registered"
+    );
+}
+#endif
+
 }
 
 int main()
@@ -337,6 +352,9 @@ int main()
         xeus_r::test::run_test("test_several_values", [&] { test_several_values(k); });
         xeus_r::test::run_test("test_silent", [&] { test_silent(k); });
         xeus_r::test::run_test("test_last_value", [&] { test_last_value(k); });
+#ifdef __EMSCRIPTEN__
+        xeus_r::test::run_test("test_download_routine", [&] { test_download_routine(k); });
+#endif
 #ifndef _WIN32
         xeus_r::test::run_test("test_unexpected_eof", [&] { test_unexpected_eof(k); });
 #endif
