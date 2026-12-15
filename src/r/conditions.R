@@ -73,6 +73,7 @@ conditions_handle_error <- function(cnd) {
   }
 
   conditions_observe(cnd)
+  backtrace_capture(cnd, frame)
 
   # signalCondition() runs calling handlers and returns: R's default
   # error handling does not follow, so there is nothing to suppress.
@@ -231,6 +232,9 @@ conditions_reset <- function() {
 
   if (!is.null(cell)) {
     cell$condition <- NULL
+    cell$trace <- NULL
+    cell$trace_top <- 0L
+    cell$trace_captured <- FALSE
     cell$previous_traceback <- conditions_traceback()
   }
 
@@ -270,14 +274,41 @@ conditions_parse_diagnostics <- function(code, filename) {
   )
 }
 
-# The lines that head an error's traceback: the error as R's console
-# prints it, then a "Traceback:" label. Frontends show the traceback
-# instead of the error's name and message when it is not empty, so it
-# must carry the message too.
-conditions_format_traceback_header <- function(cnd) {
-  message <- conditions_format_message(cnd)
+# The error's report, when the cell ends: the lines of its error output,
+# and the output that shows its backtrace, or NULL. Frontends show the
+# traceback lines instead of the error's name and message when there are
+# any, so they start with the error, as R's console or rlang print it. The
+# backtrace follows the xeusr.backtrace option (backtrace.R). `traceback`,
+# R's .Traceback for the error, is used when the kernel's handler did not
+# see the error, as for interrupts.
+conditions_report <- function(cnd, traceback = NULL, cell = the$cell) {
+  lines <- conditions_format_error(cnd)
+  mode <- backtrace_mode()
 
-  if (inherits(cnd, "error")) {
+  frames <- tryCatch(backtrace_frames(cnd, cell), error = function(e) NULL)
+
+  if (!is.null(frames)) {
+    if (mode == "tree") {
+      return(list(traceback = lines, display = backtrace_display(frames)))
+    }
+    if (mode == "text") {
+      lines <- c(lines, "", "Backtrace:", backtrace_text(frames))
+    }
+  } else if (
+    !isTRUE(cell$trace_captured) && length(traceback) && mode != "none"
+  ) {
+    lines <- c(lines, "", "Traceback:", conditions_format_traceback(traceback))
+  }
+
+  list(traceback = lines, display = NULL)
+}
+
+# The error as R's console prints it, or as rlang does for its errors, in
+# lines.
+conditions_format_error <- function(cnd) {
+  message <- if (inherits(cnd, "rlang_error")) {
+    rlang::cnd_message(cnd, prefix = TRUE)
+  } else if (inherits(cnd, "error")) {
     call <- conditionCall(cnd)
 
     prefix <- if (is.null(call)) {
@@ -286,17 +317,25 @@ conditions_format_traceback_header <- function(cnd) {
       paste0("Error in ", deparse(call, nlines = 1L)[[1L]], " : ")
     }
 
-    message <- paste0(prefix, message)
+    paste0(prefix, conditions_message(cnd))
+  } else {
+    conditions_message(cnd)
   }
 
-  c(strsplit(message, "\n", fixed = TRUE)[[1L]], "", "Traceback:")
+  strsplit(message, "\n", fixed = FALSE)[[1L]]
 }
 
 conditions_format_name <- function(cnd) {
   class(cnd)[[1L]]
 }
 
+# The error's message as plain text, without cli's styles, for the error
+# reply's evalue.
 conditions_format_message <- function(cnd) {
+  cli::ansi_strip(conditions_message(cnd))
+}
+
+conditions_message <- function(cnd) {
   message <- conditionMessage(cnd)
 
   if (is.null(message) && inherits(cnd, "interrupt")) {
