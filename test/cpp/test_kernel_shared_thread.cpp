@@ -6,6 +6,7 @@
 
 #include "test_utils.hpp"
 
+#include "xeus/xcomm.hpp"
 #include "xeus/xinterpreter.hpp"
 #include "xeus/xrequest_context.hpp"
 
@@ -39,6 +40,11 @@ struct message
 struct kernel
 {
     xeus_r::session session;
+
+    // A kernel gives the interpreter its comm manager before configuring
+    // it: the runtime registers comm targets at startup.
+    xeus::xcomm_manager comm_manager;
+
     std::unique_ptr<xeus_r::interpreter> interpreter;
     std::vector<message> published;
 
@@ -69,6 +75,7 @@ struct kernel
             }
         );
 
+        interpreter->register_comm_manager(&comm_manager);
         interpreter->configure();
     }
 

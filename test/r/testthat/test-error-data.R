@@ -1,0 +1,378 @@
+# A fresh set of open comms, restored after the test.
+local_error_data_comms <- function(env = parent.frame()) {
+  old <- the$error_data_comms
+  the$error_data_comms <- new.env(parent = emptyenv())
+  withr::defer(the$error_data_comms <- old, envir = env)
+  the$error_data_comms
+}
+
+# A comm as error_data_comm_open() uses it: its id, its close handler, and
+# what it sends.
+fake_comm <- function(id) {
+  comm <- new.env()
+  comm$id <- id
+  comm$sent <- list()
+  comm$on_close <- function(handler) comm$close_handler <- handler
+  comm$send <- function(data) comm$sent <- c(comm$sent, list(data))
+  comm
+}
+
+# The data of the error `expr` raises, captured by the kernel's error
+# handler as when the data is wanted.
+error_data_of <- function(expr) {
+  cell <- new.env()
+  cnd <- tryCatch(
+    withCallingHandlers(
+      expr,
+      error = function(cnd) error_data_capture(cnd, sys.nframe(), cell)
+    ),
+    error = identity
+  )
+  error_data(cnd, cell)
+}
+
+test_that("the data is published when an extension or the option asks", {
+  comms <- local_error_data_comms()
+
+  withr::local_options(xeusr.error_data = NULL)
+  expect_false(error_data_enabled())
+
+  comms[["abc"]] <- fake_comm("abc")
+  expect_true(error_data_enabled())
+
+  withr::local_options(xeusr.error_data = FALSE)
+  expect_false(error_data_enabled())
+
+  rm(list = "abc", envir = comms)
+  withr::local_options(xeusr.error_data = TRUE)
+  expect_true(error_data_enabled())
+})
+
+test_that("an extension's comm is answered and kept until it closes", {
+  comms <- local_error_data_comms()
+  withr::local_options(xeusr.error_data = NULL)
+
+  comm <- fake_comm("abc")
+  error_data_comm_open(comm, NULL)
+
+  expect_identical(ls(comms), "abc")
+  expect_true(error_data_enabled())
+
+  comm$close_handler(NULL)
+  expect_identical(ls(comms), character())
+  expect_false(error_data_enabled())
+})
+
+test_that("the reply names the versions of the format as an array", {
+  comms <- local_error_data_comms()
+  comm <- fake_comm("abc")
+  error_data_comm_open(comm, NULL)
+
+  expect_identical(
+    as.character(to_json(comm$sent[[1L]])),
+    '{"version":1,"formats":[1]}'
+  )
+})
+
+test_that("no bundle is made when the data is not wanted", {
+  local_error_data_comms()
+  withr::local_options(xeusr.error_data = NULL)
+
+  expect_null(error_data_bundle(simpleError("boom"), cell = new.env()))
+})
+
+test_that("the bundle is the data under its MIME type", {
+  withr::local_options(xeusr.error_data = TRUE)
+
+  bundle <- error_data_bundle(simpleError("boom"), cell = new.env())
+  data <- jsonlite::fromJSON(bundle$data, simplifyVector = FALSE)
+
+  expect_named(data, "application/vnd.r-jupyter.error+json")
+  data <- data[[1L]]
+  expect_identical(data$version, 1L)
+  expect_identical(data$ename, "simpleError")
+  expect_identical(data$evalue, "boom")
+  expect_identical(data$frames, list())
+  expect_identical(data$frames_omitted, 0L)
+
+  condition <- data$conditions[[1L]]
+  expect_identical(condition$class, list("simpleError", "error", "condition"))
+  expect_identical(condition$message, list(list(text = "boom")))
+  expect_identical(condition$bullets, list())
+  expect_identical(condition$footer, list())
+  expect_null(condition$call)
+  expect_null(condition$location)
+  expect_identical(as.character(bundle$metadata), "{}")
+})
+
+test_that("base errors keep their message, with the frames to stop()", {
+  f <- function(x) g(x)
+  g <- function(x) stop("boom\nsecond line")
+
+  data <- error_data_of(f(1))
+
+  condition <- data$conditions[[1L]]
+  expect_identical(condition$call, "g(x)")
+  expect_identical(condition$message, list(list(text = "boom\nsecond line")))
+  expect_identical(condition$bullets, list())
+
+  frames <- data$frames
+  n <- length(frames)
+  calls <- vapply(frames, `[[`, character(1L), "call")
+  expect_identical(
+    calls[(n - 2L):n],
+    c("f(1)", "g(x)", "stop(\"boom\\nsecond line\")")
+  )
+  expect_true(frames[[n]]$error)
+  expect_false(frames[[n - 1L]]$error)
+  expect_identical(frames[[n]]$parent, n - 1L)
+  expect_identical(frames[[n - 1L]]$parent, n - 2L)
+  expect_identical(frames[[n]]$namespace, "base")
+})
+
+test_that("cli_abort() errors keep their author's bullets and markup", {
+  h <- function(x) {
+    f <- "mean"
+    cli::cli_abort(
+      c(
+        "Can't use {.arg x} with {.fn {f}}.",
+        i = "{.var x} is {.cls {class(x)}}: {.val {x}}.",
+        "!" = "Plain."
+      ),
+      footer = c(i = "A {.emph footer}.")
+    )
+  }
+
+  condition <- error_data_of(h(c("a", "b")))$conditions[[1L]]
+
+  expect_identical(condition$call, "h(c(\"a\", \"b\"))")
+  expect_identical(
+    condition$message,
+    list(
+      list(text = "Can't use "),
+      list(text = "x", classes = I("arg")),
+      list(text = " with "),
+      list(text = "mean", classes = I("fn")),
+      list(text = ".")
+    )
+  )
+  expect_identical(
+    condition$bullets,
+    list(
+      list(
+        type = "info",
+        text = list(
+          list(text = "x", classes = I("var")),
+          list(text = " is "),
+          list(text = "character", classes = I("cls")),
+          list(text = ": "),
+          list(text = "a", classes = I("val")),
+          list(text = " and "),
+          list(text = "b", classes = I("val")),
+          list(text = ".")
+        )
+      ),
+      list(type = "warning", text = list(list(text = "Plain.")))
+    )
+  )
+  expect_identical(
+    condition$footer,
+    list(list(
+      type = "info",
+      text = list(
+        list(text = "A "),
+        list(text = "footer", classes = I("emph")),
+        list(text = ".")
+      )
+    ))
+  )
+})
+
+test_that("abort() errors keep their author's bullets", {
+  k <- function() rlang::abort(c("Header", i = "info", "unnamed"))
+  condition <- error_data_of(k())$conditions[[1L]]
+
+  expect_identical(condition$message, list(list(text = "Header")))
+  expect_identical(
+    condition$bullets,
+    list(
+      list(type = "info", text = list(list(text = "info"))),
+      list(type = "text", text = list(list(text = "unnamed")))
+    )
+  )
+
+  # rlang makes unnamed elements after the first bullets.
+  k <- function() rlang::abort(c("Header", "one", "two"))
+  bullets <- error_data_of(k())$conditions[[1L]]$bullets
+  expect_identical(
+    vapply(bullets, `[[`, character(1L), "type"),
+    c("bullet", "bullet")
+  )
+})
+
+test_that("messages built with side effects are not evaluated again", {
+  count <- 0L
+  next_message <- function() {
+    count <<- count + 1L
+    "built"
+  }
+  k <- function() rlang::abort(next_message())
+
+  condition <- error_data_of(k())$conditions[[1L]]
+
+  expect_identical(count, 1L)
+  expect_identical(condition$message, list(list(text = "built")))
+})
+
+test_that("a chain keeps what its parents hold", {
+  inner <- function() {
+    cli::cli_abort(c("Can't do it.", i = "Some {.arg x} info."))
+  }
+  outer <- function() {
+    rlang::try_fetch(inner(), error = function(e) {
+      rlang::abort("Outer failed.", parent = e)
+    })
+  }
+
+  data <- error_data_of(outer())
+
+  expect_identical(data$ename, "rlang_error")
+  expect_length(data$conditions, 2L)
+
+  first <- data$conditions[[1L]]
+  expect_identical(first$call, "outer()")
+  expect_identical(first$message, list(list(text = "Outer failed.")))
+
+  # The parent was signalled and caught before: its markup is text.
+  cause <- data$conditions[[2L]]
+  expect_identical(cause$call, "inner()")
+  expect_identical(cause$message, list(list(text = "Can't do it.")))
+  expect_identical(
+    cause$bullets,
+    list(list(type = "info", text = list(list(text = "Some `x` info."))))
+  )
+
+  calls <- vapply(data$frames, `[[`, character(1L), "call")
+  expect_true("outer()" %in% calls)
+  expect_identical(calls[[length(calls)]], "inner()")
+  expect_true(data$frames[[length(calls)]]$error)
+})
+
+test_that("only expressions without side effects are evaluated again", {
+  expect_true(error_data_is_pure(quote(c("a", i = "b"))))
+  expect_true(error_data_is_pure(quote(paste0("a", x))))
+  expect_true(error_data_is_pure(quote(msg)))
+  expect_true(error_data_is_pure(NULL))
+  expect_false(error_data_is_pure(quote(f())))
+  expect_false(error_data_is_pure(quote(c("a", f()))))
+  expect_false(error_data_is_pure(quote(pkg::f("a"))))
+})
+
+# cli styles the innermost part of nested markup.
+test_that("nested markup gives a span its innermost class", {
+  spans <- error_data_cli_spans("a {.emph {.code b}} c", environment())[[1L]]
+
+  expect_identical(
+    spans,
+    list(
+      list(text = "a "),
+      list(text = "b", classes = I("code")),
+      list(text = " c")
+    )
+  )
+})
+
+test_that("formatting markup leaves cli's own styles alone", {
+  error_data_cli_spans("{.arg x}", environment())
+  expect_identical(cli::format_inline("{.arg x}"), "`x`")
+})
+
+test_that("long traces keep their first frames and those near the error", {
+  expect_identical(error_data_keep(5L, 10L), 1:5)
+  expect_identical(error_data_keep(20L, 8L), c(1:2, 15:20))
+})
+
+test_that("frames left out give their children their nearest kept ancestor", {
+  # A chain 1 <- 2 <- ... <- 6, and 7 called from 2.
+  parent <- c(0L, 1L, 2L, 3L, 4L, 5L, 2L)
+  kept <- c(1L, 2L, 6L, 7L)
+
+  expect_identical(error_data_reparent(parent, kept), c(0L, 1L, 2L, 2L))
+})
+
+test_that("deep recursion is bounded", {
+  f <- function(n) if (n == 0L) stop("deep") else f(n - 1L)
+
+  data <- error_data_of(f(300L))
+
+  expect_length(data$frames, error_data_max_frames)
+  expect_gt(data$frames_omitted, 100L)
+  expect_identical(data$frames[[length(data$frames)]]$call, "stop(\"deep\")")
+  parents <- vapply(data$frames, `[[`, integer(1L), "parent")
+  expect_true(all(parents < seq_along(parents)))
+})
+
+test_that("locations name a cell by its execution count, or a file", {
+  cell <- srcfilecopy("cell-12.R", c("x <- 1", "  f(x)"))
+  srcref <- srcref(cell, c(2L, 3L, 2L, 6L, 3L, 6L, 2L, 2L))
+  expect_identical(
+    error_data_location(srcref),
+    list(cell = 12L, line = 2L, column = 3L)
+  )
+
+  file <- srcfilecopy("/tmp/script.R", "f(x)")
+  srcref <- srcref(file, c(1L, 1L, 1L, 4L, 1L, 4L, 1L, 1L))
+  expect_identical(
+    error_data_location(srcref),
+    list(file = "/tmp/script.R", line = 1L, column = 1L)
+  )
+
+  expect_null(error_data_location(NULL))
+})
+
+test_that("calls are whole, unless they are very long", {
+  call <- quote(f(x, function(e) {
+    g(e)
+  }))
+  expect_identical(
+    error_data_deparse(call),
+    paste(deparse(call, width.cutoff = 80L), collapse = "\n")
+  )
+
+  call <- as.call(c(quote(f), as.list(seq_len(1000L))))
+  text <- error_data_deparse(call, max = 100L)
+  expect_lte(nchar(text), 101L)
+  expect_match(text, "...)", fixed = TRUE)
+})
+
+test_that("dplyr's chained errors have their causes and frames", {
+  skip_if_not_installed("dplyr")
+
+  data <- error_data_of(
+    dplyr::mutate(data.frame(x = 1), y = stop("bad value"))
+  )
+
+  expect_gte(length(data$conditions), 2L)
+  expect_match(data$conditions[[1L]]$call, "mutate", fixed = TRUE)
+  cause <- data$conditions[[length(data$conditions)]]
+  expect_identical(cause$message, list(list(text = "bad value")))
+
+  calls <- vapply(data$frames, `[[`, character(1L), "call")
+  expect_gt(length(calls), 0L)
+  expect_true(any(grepl("mutate", calls, fixed = TRUE)))
+  error <- vapply(data$frames, `[[`, logical(1L), "error")
+  expect_match(calls[error], "mutate", fixed = TRUE, all = FALSE)
+})
+
+test_that("errors rethrown from a handler have frames", {
+  skip_if_not_installed("ggplot2")
+
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(mpg, wt)) +
+    ggplot2::geom_point(ggplot2::aes(colour = not_a_column))
+
+  data <- error_data_of(ggplot2::ggplot_build(p))
+
+  expect_gte(length(data$conditions), 2L)
+  expect_gt(length(data$frames), 0L)
+  expect_true(any(vapply(data$frames, `[[`, logical(1L), "error")))
+})

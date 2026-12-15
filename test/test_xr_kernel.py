@@ -3841,6 +3841,161 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result("1 + 1", "[1] 2")
 
+    ERROR_DATA_MIME_TYPE = "application/vnd.r-jupyter.error+json"
+
+    # Opens a comm to the r-jupyter.errors target, as a frontend extension
+    # does, and returns its id and the kernel's reply.
+    def open_error_data_comm(self):
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+
+        self.flush_channels()
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": "r-jupyter.errors",
+            "data": {"version": 1},
+        })
+
+        while True:
+            msg = self.kc.get_iopub_msg(timeout=30)
+
+            if (
+                msg["msg_type"] in ("comm_msg", "comm_close")
+                and msg["content"]["comm_id"] == comm_id
+            ):
+                return comm_id, msg
+
+    def close_error_data_comm(self, comm_id):
+        self.send_comm_message("comm_close", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+        self.execute_comm_helper(code="invisible(NULL)")
+
+    # The messages of an execution that ends with an error, from its first
+    # output to the error.
+    def error_outputs(self, code):
+        self.flush_channels()
+        reply, messages = self.execute_helper(code)
+        self.assertEqual(reply["content"]["status"], "error")
+
+        return [
+            msg for msg in messages
+            if msg["msg_type"] in ("display_data", "error")
+        ]
+
+    def test_error_data_after_an_extension_asks(self):
+        self.execute_comm_helper(code="""
+            xeusr_ed_h <- function(x) {
+                cli::cli_abort(c(
+                    "Can't use {.arg x}.",
+                    i = "It is {.cls {class(x)}}."
+                ))
+            }
+        """)
+
+        try:
+            # Without an extension, the error is alone.
+            outputs = self.error_outputs("xeusr_ed_h(1)")
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["error"],
+            )
+
+            comm_id, reply = self.open_error_data_comm()
+            self.assertEqual(reply["msg_type"], "comm_msg")
+            self.assertEqual(
+                reply["content"]["data"],
+                {"version": 1, "formats": [1]},
+            )
+
+            try:
+                # The data comes before the error.
+                outputs = self.error_outputs("xeusr_ed_h(1)")
+                self.assertEqual(
+                    [msg["msg_type"] for msg in outputs],
+                    ["display_data", "error"],
+                )
+
+                bundle = outputs[0]["content"]["data"]
+                self.assertEqual(list(bundle), [self.ERROR_DATA_MIME_TYPE])
+
+                data = bundle[self.ERROR_DATA_MIME_TYPE]
+                error = outputs[1]["content"]
+                self.assertEqual(data["version"], 1)
+                self.assertEqual(data["ename"], error["ename"])
+                self.assertEqual(data["evalue"], error["evalue"])
+
+                condition = data["conditions"][0]
+                self.assertEqual(condition["call"], "xeusr_ed_h(1)")
+                self.assertEqual(
+                    condition["message"],
+                    [
+                        {"text": "Can't use "},
+                        {"text": "x", "classes": ["arg"]},
+                        {"text": "."},
+                    ],
+                )
+                self.assertEqual(
+                    condition["bullets"],
+                    [{
+                        "type": "info",
+                        "text": [
+                            {"text": "It is "},
+                            {"text": "numeric", "classes": ["cls"]},
+                            {"text": "."},
+                        ],
+                    }],
+                )
+                frames = data["frames"]
+                self.assertEqual(frames[-1]["call"], "xeusr_ed_h(1)")
+                self.assertTrue(frames[-1]["error"])
+                self.assertEqual(frames[-1]["location"]["line"], 1)
+            finally:
+                self.close_error_data_comm(comm_id)
+
+            # Once the extension closed its comm, the error is alone again.
+            outputs = self.error_outputs("xeusr_ed_h(1)")
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["error"],
+            )
+        finally:
+            self.execute_comm_helper(code="rm(xeusr_ed_h)")
+
+    def test_error_data_option(self):
+        try:
+            # TRUE: always, without an extension.
+            self.execute_comm_helper(
+                code="options(xeusr.error_data = TRUE)"
+            )
+            outputs = self.error_outputs('stop("boom")')
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["display_data", "error"],
+            )
+            data = outputs[0]["content"]["data"][self.ERROR_DATA_MIME_TYPE]
+            self.assertEqual(data["conditions"][0]["message"], [{"text": "boom"}])
+
+            # FALSE: never, even when an extension asks.
+            self.execute_comm_helper(
+                code="options(xeusr.error_data = FALSE)"
+            )
+            comm_id, _ = self.open_error_data_comm()
+            try:
+                outputs = self.error_outputs('stop("boom")')
+                self.assertEqual(
+                    [msg["msg_type"] for msg in outputs],
+                    ["error"],
+                )
+            finally:
+                self.close_error_data_comm(comm_id)
+        finally:
+            self.execute_comm_helper(
+                code="options(xeusr.error_data = NULL)"
+            )
+
     def test_errors_show_as_in_a_console(self):
         self.execute_comm_helper(code="""
             xeusr_bt_f <- function() xeusr_bt_g()
