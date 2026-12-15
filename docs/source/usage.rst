@@ -35,20 +35,9 @@ Error handling
    :alt: error_handling
 
 An uncaught error is shown as R's console prints it, or as rlang does for
-rlang and cli errors. When it was raised by calls of your code, a folded
-**Backtrace** output follows it: open it to see the calls that led to the
-error, each with its location in the notebook's cells. The calls that were
-not on the way to the error, such as those of ``tryCatch()``, are folded
-under the ones that made them.
-
-The ``xeusr.backtrace`` option chooses how backtraces are shown:
-
-- ``"tree"``, the default: the folded output after the error;
-- ``"text"``: the calls, as text in the error output;
-- ``"none"``: no backtrace.
-
-For example, ``options(xeusr.backtrace = "text")``. ``traceback()`` and
-``rlang::last_trace()`` still show the full backtrace of the last error.
+rlang and cli errors, with what the ``rlang_backtrace_on_error`` option asks
+for: by default, a reminder to run ``rlang::last_trace()``.
+``traceback()`` lists the calls of the last error.
 
 Code completion
 ---------------

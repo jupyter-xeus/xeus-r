@@ -73,7 +73,6 @@ conditions_handle_error <- function(cnd) {
   }
 
   conditions_observe(cnd)
-  backtrace_capture(cnd, frame)
 
   # signalCondition() runs calling handlers and returns: R's default
   # error handling does not follow, so there is nothing to suppress.
@@ -232,9 +231,6 @@ conditions_reset <- function() {
 
   if (!is.null(cell)) {
     cell$condition <- NULL
-    cell$trace <- NULL
-    cell$trace_top <- 0L
-    cell$trace_captured <- FALSE
     cell$previous_traceback <- conditions_traceback()
   }
 
@@ -274,40 +270,18 @@ conditions_parse_diagnostics <- function(code, filename) {
   )
 }
 
-# The error's report, when the cell ends: the lines of its error output,
-# and the output that shows its backtrace, or NULL. Frontends show the
-# traceback lines instead of the error's name and message when there are
-# any, so they start with the error, as R's console or rlang print it. The
-# backtrace follows the xeusr.backtrace option (backtrace.R). `traceback`,
-# R's .Traceback for the error, is used when the kernel's handler did not
-# see the error, as for interrupts.
-conditions_report <- function(cnd, traceback = NULL, cell = the$cell) {
-  lines <- conditions_format_error(cnd)
-  mode <- backtrace_mode()
-
-  frames <- tryCatch(backtrace_frames(cnd, cell), error = function(e) NULL)
-
-  if (!is.null(frames)) {
-    if (mode == "tree") {
-      return(list(traceback = lines, display = backtrace_display(frames)))
-    }
-    if (mode == "text") {
-      lines <- c(lines, "", "Backtrace:", backtrace_text(frames))
-    }
-  } else if (
-    !isTRUE(cell$trace_captured) && length(traceback) && mode != "none"
-  ) {
-    lines <- c(lines, "", "Traceback:", conditions_format_traceback(traceback))
-  }
-
-  list(traceback = lines, display = NULL)
-}
-
-# The error as R's console prints it, or as rlang does for its errors, in
-# lines.
+# The lines of an uncaught error's output, as R's console prints the error.
+# Frontends show these lines instead of the error's name and message, so
+# they carry the message. The kernel shows no more than a console: a richer
+# display of errors is left to a frontend extension (#335).
+#
+# rlang prints its errors itself, with what the rlang_backtrace_on_error
+# option asks for after the message: by default, interactively, a reminder
+# to run rlang::last_trace(). It does so with functions it does not export,
+# used here when they exist.
 conditions_format_error <- function(cnd) {
   message <- if (inherits(cnd, "rlang_error")) {
-    rlang::cnd_message(cnd, prefix = TRUE)
+    conditions_format_rlang_error(cnd)
   } else if (inherits(cnd, "error")) {
     call <- conditionCall(cnd)
 
@@ -322,7 +296,32 @@ conditions_format_error <- function(cnd) {
     conditions_message(cnd)
   }
 
-  strsplit(message, "\n", fixed = FALSE)[[1L]]
+  strsplit(message, "\n", fixed = TRUE)[[1L]]
+}
+
+conditions_format_rlang_error <- function(cnd) {
+  rlang_ns <- asNamespace("rlang")
+  set_backtrace <- get0(
+    "cnd_set_backtrace_on_error",
+    rlang_ns,
+    mode = "function",
+    inherits = FALSE
+  )
+  peek_backtrace <- get0(
+    "peek_backtrace_on_error",
+    rlang_ns,
+    mode = "function",
+    inherits = FALSE
+  )
+
+  if (!is.null(set_backtrace) && !is.null(peek_backtrace)) {
+    cnd <- tryCatch(set_backtrace(cnd, peek_backtrace()), error = function(e) {
+      cnd
+    })
+    rlang::cnd_message(cnd, inherit = TRUE, prefix = TRUE)
+  } else {
+    rlang::cnd_message(cnd, prefix = TRUE)
+  }
 }
 
 conditions_format_name <- function(cnd) {

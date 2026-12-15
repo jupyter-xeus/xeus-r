@@ -171,31 +171,18 @@ namespace xeus_r::r
 
         if (has_condition)
         {
-            // The error's lines and its backtrace (conditions.R).
+            // The error as R's console prints it (conditions.R).
             try
             {
-                safe_execute([&]() {
-                    cpp11::list report(
-                        invoke_runtime_fn(
-                            "conditions_report",
-                            condition,
-                            has_traceback ? current : R_NilValue
-                        ).data()
+                error.traceback = safe_execute([&]() {
+                    auto formatted = invoke_runtime_fn(
+                        "conditions_format_error",
+                        condition
                     );
 
-                    error.traceback = cpp11::as_cpp<std::vector<std::string>>(
-                        report["traceback"]
+                    return cpp11::as_cpp<std::vector<std::string>>(
+                        formatted.data()
                     );
-
-                    SEXP display = report["display"];
-                    if (display != R_NilValue)
-                    {
-                        cpp11::list bundle(display);
-                        error.display = rendered_value{
-                            cpp11::as_cpp<std::string>(bundle["data"]),
-                            cpp11::as_cpp<std::string>(bundle["metadata"])
-                        };
-                    }
                 });
             }
             catch (...)
