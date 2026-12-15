@@ -1868,6 +1868,26 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         for key in ("ename", "evalue", "traceback"):
             self.assertEqual(errors[0][key], content[key])
 
+        # The error's backtrace, an output right after the error, if any.
+        types = [msg["msg_type"] for msg in messages]
+        after = types.index("error") + 1
+        backtraces = [
+            msg["content"]["data"]
+            for msg in messages[after:]
+            if msg["msg_type"] == "display_data"
+        ]
+        self.assertLessEqual(len(backtraces), 1, backtraces)
+
+        content = dict(content)
+        content["backtrace"] = None
+        content["backtrace_html"] = None
+        if backtraces:
+            self.assertEqual(
+                messages[after]["msg_type"], "display_data", types
+            )
+            content["backtrace"] = backtraces[0]["text/plain"]
+            content["backtrace_html"] = backtraces[0]["text/html"]
+
         return content
 
     def assert_text_result(self, code, expected):
@@ -2157,11 +2177,20 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Intentional rendering error",
         )
 
-        trace = "\n".join(content["traceback"])
+        self.assertEqual(
+            content["traceback"],
+            ["Error in print.xeusr_render_error(x) : Intentional rendering error"],
+        )
+        trace = content["backtrace"]
 
-        self.assertIn("print.xeusr_render_error", trace)
-        self.assertIn("stop(", trace)
-        self.assertIn("cell-", trace)
+        self.assertIn("print.xeusr_render_error(x)", trace)
+        self.assertIn('stop("Intentional rendering error") at cell-', trace)
+
+        # The kernel's frames, and hera's, are left out.
+        html = content["backtrace_html"]
+        for frame in ("render_value", "mime_bundle", "text_plain", "text_bundle"):
+            self.assertNotIn(frame, trace)
+            self.assertNotIn(frame, html)
 
         self.execute_comm_helper(code="""
             rm(print.xeusr_render_error, xeusr_render_object)
@@ -2192,7 +2221,10 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Custom rendering failure",
         )
 
-        self.assertTrue(content["traceback"])
+        self.assertEqual(
+            content["traceback"], ["Error: Custom rendering failure"]
+        )
+        self.assertIn("print.xeusr_custom_render(x)", content["backtrace"])
 
         _, messages = self.execute_comm_helper(code="""
             traceback()
@@ -2205,15 +2237,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             and msg["content"]["name"] == "stdout"
         )
 
-        # The traceback is the error, then traceback()'s frames.
-        self.assertEqual(
-            content["traceback"][:3],
-            ["Error: Custom rendering failure", "", "Traceback:"],
-        )
-        self.assertEqual(
-            output.strip(),
-            "\n".join(content["traceback"][3:]).strip(),
-        )
+        # R's traceback() still lists every frame.
+        self.assertIn("print.xeusr_custom_render", output)
 
         self.execute_comm_helper(code="""
             rm(print.xeusr_custom_render, xeusr_custom_object)
@@ -2704,9 +2729,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Formatted: Original message",
         )
 
-        trace = "\n".join(content["traceback"])
-
-        self.assertIn("xeusr_custom_message_fail()", trace)
+        self.assertEqual(content["traceback"], ["Error: Formatted: Original message"])
+        self.assertIn("xeusr_custom_message_fail()", content["backtrace"])
 
         self.execute_comm_helper(code="""
             rm(
@@ -2754,7 +2778,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Snapshot test",
         )
 
-        trace = "\n".join(content["traceback"])
+        trace = "\n".join(content["traceback"]) + content["backtrace"]
 
         self.assertIn("xeusr_snapshot_fail()", trace)
         self.assertNotIn("xeusr_replaced_traceback", trace)
@@ -2808,7 +2832,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Unable to format R error condition",
         )
 
-        trace = "\n".join(content["traceback"])
+        trace = "\n".join(content["traceback"]) + content["backtrace"]
 
         self.assertIn("xeusr_formatting_fail()", trace)
         self.assertIn("Original execution failure", trace)
@@ -3008,7 +3032,11 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 reply, messages, "simpleError", "Original error"
             )
 
-            trace = "\n".join(content["traceback"])
+            self.assertEqual(
+                content["traceback"],
+                ["Error in xeusr_error_g() : Original error"],
+            )
+            trace = content["backtrace"]
 
             self.assertIn("xeusr_error_f()", trace)
             self.assertIn("xeusr_error_g()", trace)
@@ -3149,7 +3177,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Original error",
             )
 
-            self.assertEqual(content["traceback"], [])
+            self.assertEqual(content["traceback"], ["Error: Original error"])
+            self.assertIsNone(content["backtrace"])
 
             self.execute_comm_helper(code="""
                 stopifnot(
@@ -3216,7 +3245,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Original error",
             )
 
-            self.assertEqual(content["traceback"], [])
+            self.assertEqual(content["traceback"], ["Error: Original error"])
+            self.assertIsNone(content["backtrace"])
 
             stderr = "".join(
                 msg["content"]["text"]
@@ -3235,7 +3265,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             print("\nRecursive error reply:", content)
 
             self.assertEqual(content["status"], "error")
-            self.assertEqual(content["traceback"], [])
+            self.assertEqual(content["traceback"], ["Error: Original error"])
 
             errors = [
                 msg["content"]
@@ -3429,7 +3459,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 content["evalue"],
             )
 
-            trace = "\n".join(content["traceback"])
+            trace = content["backtrace"]
 
             self.assertIn("xeusr_warning_fail()", trace)
             self.assertIn('warning("First warning")', trace)
@@ -3507,12 +3537,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             reply, messages, "simpleError", "ouch"
         )
 
-        trace = content["traceback"]
-        self.assertEqual(
-            trace[:3], ["Error in xeusr_failing() : ouch", "", "Traceback:"]
-        )
-        self.assertIn('stop("ouch")', trace[3])
-        self.assertIn("xeusr_failing()", trace[-1])
+        self.assertEqual(content["traceback"], ["Error in xeusr_failing() : ouch"])
+
+        trace = content["backtrace"].split("\n")
+        self.assertEqual(trace[0], "Backtrace:")
+        self.assertTrue(trace[1].startswith("1. xeusr_failing() at cell-"), trace)
+        self.assertTrue(trace[2].startswith('2. base::stop("ouch") at cell-'), trace)
 
         self.execute_helper(code="rm(xeusr_failing)")
 
@@ -3542,28 +3572,26 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Deep error",
             )
 
-            # The error, then the frames.
             self.assertEqual(
-                content["traceback"][:3],
-                ["Error in xeusr_deep_error(n - 1L) : Deep error", "", "Traceback:"],
+                content["traceback"],
+                ["Error in xeusr_deep_error(n - 1L) : Deep error"],
             )
-            trace = content["traceback"][3:]
+
+            # The 152 calls, from xeusr_deep_error(150L) to stop(), with
+            # 52 omitted from the middle.
+            trace = content["backtrace"].split("\n")
+            self.assertEqual(trace[0], "Backtrace:")
+            trace = trace[1:]
 
             self.assertEqual(len(trace), 101)
+            self.assertEqual(trace[50], "... 52 frames omitted ...")
 
-            self.assertEqual(
-                trace[50],
-                "... 52 traceback frames omitted ...",
-            )
-
-            self.assertTrue(trace[0].startswith("152: "))
-            self.assertIn('stop("Deep error")', trace[0])
-
-            self.assertTrue(trace[49].startswith("103: "))
-            self.assertTrue(trace[51].startswith("50: "))
-
-            self.assertTrue(trace[-1].startswith("1: "))
-            self.assertIn("xeusr_deep_error(150L)", trace[-1])
+            self.assertTrue(trace[0].lstrip().startswith("1. xeusr_deep_error(150L)"))
+            self.assertTrue(trace[49].lstrip().startswith("50. "))
+            self.assertTrue(trace[51].lstrip().startswith("103. "))
+            self.assertTrue(trace[-1].startswith("152. "))
+            self.assertIn('stop("Deep error")', trace[-1])
+            self.assertIn("... 52 frames omitted ...", content["backtrace_html"])
 
             self.execute_comm_helper(code="""
                 stopifnot(
@@ -3831,41 +3859,142 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         lines = ["Can't do that.", "Some information.", "Something went wrong."]
         evalue = re.sub(r"\x1b\[[0-9;]*m", "", content["evalue"])
-        traceback = "\n".join(content["traceback"])
-        header, marker, frames = traceback.partition("\nTraceback:\n")
-        self.assertTrue(marker and frames, traceback)
-        header = re.sub(r"\x1b\[[0-9;]*m", "", header)
+        # Raised from the cell: the message, without a backtrace.
+        header = re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(content["traceback"]))
+        self.assertEqual(header.split("\n")[0], "Error:")
         for line in lines:
             self.assertEqual(evalue.count(line), 1, evalue)
             self.assertEqual(header.count(line), 1, header)
 
         self.assert_text_result("1 + 1", "[1] 2")
 
+    def test_backtrace_follows_the_error(self):
+        self.execute_comm_helper(code="""
+            xeusr_bt_f <- function() xeusr_bt_g()
+            xeusr_bt_g <- function() stop("boom")
+        """)
+
+        try:
+            content = self.assert_native_error(
+                "xeusr_bt_f()", "simpleError", "boom"
+            )
+
+            self.assertEqual(content["traceback"], ["Error in xeusr_bt_g() : boom"])
+
+            lines = content["backtrace"].split("\n")
+            self.assertEqual(lines[0], "Backtrace:")
+            self.assertRegex(lines[1], r"^1\. xeusr_bt_f\(\) at cell-\d+\.R:1$")
+            self.assertRegex(lines[2], r"^2\. xeusr_bt_g\(\) at cell-\d+\.R:2$")
+            self.assertRegex(lines[3], r'^3\. base::stop\("boom"\) at cell-\d+\.R:3$')
+
+            # A folded tree, which frontends without HTML show as text.
+            html = content["backtrace_html"]
+            self.assertTrue(html.startswith('<details class="xeusr-backtrace"'), html)
+            self.assertIn("<summary>Backtrace (3 calls)</summary>", html)
+            self.assertIn("xeusr_bt_g()", html)
+        finally:
+            self.execute_comm_helper(code="rm(xeusr_bt_f, xeusr_bt_g)")
+
+    def test_backtrace_option(self):
+        self.execute_comm_helper(code="""
+            xeusr_bt_f <- function() stop("boom")
+        """)
+
+        try:
+            for mode, outputs in (("text", ["error"]), ("none", ["error"]), ("tree", ["error", "display_data"])):
+                with self.subTest(mode=mode):
+                    self.execute_comm_helper(code=f'options(xeusr.backtrace = "{mode}")')
+                    self.flush_channels()
+
+                    reply, messages = self.execute_helper("xeusr_bt_f()")
+                    content = self.assert_error_reply(reply, messages, "simpleError", "boom")
+
+                    self.assertEqual([m["msg_type"] for m in messages], outputs)
+
+                    if mode == "text":
+                        self.assertEqual(
+                            content["traceback"][:3],
+                            ["Error in xeusr_bt_f() : boom", "", "Backtrace:"],
+                        )
+                        self.assertIn("xeusr_bt_f()", content["traceback"][3])
+                    else:
+                        self.assertEqual(content["traceback"], ["Error in xeusr_bt_f() : boom"])
+        finally:
+            self.execute_comm_helper(code="""
+                options(xeusr.backtrace = NULL)
+                rm(xeusr_bt_f)
+            """)
+
+    def test_rlang_error_report(self):
+        self.execute_comm_helper(code="""
+            xeusr_bt_inner <- function() {
+                cli::cli_abort(c("Can't do {.emph it}.", i = "Some info."))
+            }
+            xeusr_bt_outer <- function() {
+                withCallingHandlers(
+                    xeusr_bt_inner(),
+                    error = function(e) rlang::abort("Outer failed.", parent = e)
+                )
+            }
+        """)
+
+        try:
+            self.flush_channels()
+            reply, messages = self.execute_helper("xeusr_bt_outer()")
+            content = reply["content"]
+            content = self.assert_error_reply(
+                reply, messages, "rlang_error", content["evalue"]
+            )
+
+            # evalue is plain text; the traceback keeps cli's styles.
+            self.assertNotIn("\x1b", content["evalue"])
+            self.assertIn("Caused by error in `xeusr_bt_inner()`:", content["evalue"])
+
+            header = [re.sub(r"\x1b\[[0-9;]*m", "", line) for line in content["traceback"]]
+            self.assertTrue(header[0].startswith("Error in `xeusr_bt_outer()`"), header)
+            self.assertIn("! Outer failed.", header)
+            self.assertIn("Caused by error in `xeusr_bt_inner()`:", header)
+            self.assertIn("! Can't do it.", header)
+
+            # The calls of the first error, without rlang's.
+            lines = content["backtrace"].split("\n")[1:]
+            self.assertIn("xeusr_bt_outer()", lines[0])
+            self.assertIn("xeusr_bt_inner()", lines[-1])
+            self.assertNotIn("abort", content["backtrace"])
+        finally:
+            self.execute_comm_helper(code="rm(xeusr_bt_inner, xeusr_bt_outer)")
+
     def test_native_error_presentation_single_error(self):
 
+        # The error, then its backtrace when calls led to it.
+        error = ["error"]
+        backtrace = ["error", "display_data"]
         cases = [
-            ('stop("ouch")', "simpleError", "ouch"),
+            ('stop("ouch")', "simpleError", "ouch", error),
             (
                 'sqrt("a")',
                 "simpleError",
                 "non-numeric argument to mathematical function",
+                error,
             ),
             (
                 'local({ old <- options(warn = 2); on.exit(options(old)); warning("ww") })',
                 "simpleError",
                 "(converted from warning) ww",
+                backtrace,
             ),
             # rlang prints uncaught errors itself unless
             # show.error.messages is FALSE.
-            ('rlang::abort("rlang error")', "rlang_error", "rlang error"),
+            ('rlang::abort("rlang error")', "rlang_error", "rlang error", error),
             (
                 'f <- function() rlang::abort("classed", class = "xeusr_error"); f()',
                 "xeusr_error",
                 "classed",
+                backtrace,
             ),
         ]
 
-        for code, ename, evalue in cases:
+        for code, ename, evalue, outputs in cases:
             with self.subTest(code=code):
                 self.flush_channels()
 
@@ -3875,7 +4004,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
                 self.assertEqual(
                     [m["msg_type"] for m in messages],
-                    ["error"],
+                    outputs,
                     messages,
                 )
 

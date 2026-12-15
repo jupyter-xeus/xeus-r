@@ -169,7 +169,41 @@ namespace xeus_r::r
             }
         }
 
-        if (has_traceback)
+        if (has_condition)
+        {
+            // The error's lines and its backtrace (conditions.R).
+            try
+            {
+                safe_execute([&]() {
+                    cpp11::list report(
+                        invoke_runtime_fn(
+                            "conditions_report",
+                            condition,
+                            has_traceback ? current : R_NilValue
+                        ).data()
+                    );
+
+                    error.traceback = cpp11::as_cpp<std::vector<std::string>>(
+                        report["traceback"]
+                    );
+
+                    SEXP display = report["display"];
+                    if (display != R_NilValue)
+                    {
+                        cpp11::list bundle(display);
+                        error.display = rendered_value{
+                            cpp11::as_cpp<std::string>(bundle["data"]),
+                            cpp11::as_cpp<std::string>(bundle["metadata"])
+                        };
+                    }
+                });
+            }
+            catch (...)
+            {
+                // Preserve the error's name and message.
+            }
+        }
+        else if (has_traceback)
         {
             try
             {
@@ -187,35 +221,6 @@ namespace xeus_r::r
             catch (...)
             {
                 // Preserve the available condition diagnostics.
-            }
-        }
-
-        // Frontends show a non-empty traceback instead of the error's
-        // name and message: put the message first.
-        if (has_condition && !error.traceback.empty())
-        {
-            try
-            {
-                auto header = safe_execute([&]() {
-                    auto formatted = invoke_runtime_fn(
-                        "conditions_format_traceback_header",
-                        condition
-                    );
-
-                    return cpp11::as_cpp<std::vector<std::string>>(
-                        formatted.data()
-                    );
-                });
-
-                error.traceback.insert(
-                    error.traceback.begin(),
-                    header.begin(),
-                    header.end()
-                );
-            }
-            catch (...)
-            {
-                // Preserve the traceback without its header.
             }
         }
 

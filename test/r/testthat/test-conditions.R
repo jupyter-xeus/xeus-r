@@ -147,33 +147,54 @@ test_that("invalid frame budgets are rejected", {
   }
 })
 
-test_that("tracebacks start with the error as R's console prints it", {
+test_that("errors are shown as R's console prints them", {
   f <- function() stop("ouch")
   cnd <- tryCatch(f(), error = identity)
-
-  expect_identical(
-    conditions_format_traceback_header(cnd),
-    c("Error in f() : ouch", "", "Traceback:")
-  )
+  expect_identical(conditions_format_error(cnd), "Error in f() : ouch")
 
   cnd <- simpleError("no call")
-  expect_identical(
-    conditions_format_traceback_header(cnd),
-    c("Error: no call", "", "Traceback:")
-  )
+  expect_identical(conditions_format_error(cnd), "Error: no call")
 
   cnd <- simpleError("two\nlines")
-  expect_identical(
-    conditions_format_traceback_header(cnd),
-    c("Error: two", "lines", "", "Traceback:")
-  )
+  expect_identical(conditions_format_error(cnd), c("Error: two", "lines"))
 })
 
-test_that("traceback headers of other conditions are their message", {
-  cnd <- structure(class = c("interrupt", "condition"), list())
+test_that("rlang errors are shown as rlang prints them", {
+  withr::local_options(cli.num_colors = 1L)
+  inner <- function() rlang::abort(c("Can't do it.", i = "Some info."))
+  outer <- function() {
+    withCallingHandlers(
+      inner(),
+      error = function(e) rlang::abort("Outer failed.", parent = e)
+    )
+  }
+  cnd <- tryCatch(outer(), error = identity)
+
+  lines <- cli::ansi_strip(conditions_format_error(cnd))
 
   expect_identical(
-    conditions_format_traceback_header(cnd),
-    c("Interrupted", "", "Traceback:")
+    lines[1:4],
+    c(
+      "Error in `outer()`:",
+      "! Outer failed.",
+      "Caused by error in `inner()`:",
+      "! Can't do it."
+    )
   )
+  # The bullet is a symbol, or a letter without UTF-8.
+  expect_match(lines[[5L]], "^. Some info\\.$")
+  expect_length(lines, 5L)
+})
+
+test_that("other conditions are shown as their message", {
+  cnd <- structure(class = c("interrupt", "condition"), list())
+  expect_identical(conditions_format_error(cnd), "Interrupted")
+})
+
+test_that("error messages are plain text", {
+  withr::local_options(cli.num_colors = 256L)
+  cnd <- tryCatch(cli::cli_abort("Can't do {.emph that}."), error = identity)
+
+  expect_match(conditionMessage(cnd), "\033[", fixed = TRUE)
+  expect_identical(conditions_format_message(cnd), "Can't do that.")
 })
