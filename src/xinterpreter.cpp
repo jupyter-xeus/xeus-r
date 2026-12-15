@@ -607,15 +607,6 @@ void interpreter::execute_request_impl(
                     error.message,
                     error.traceback
                 );
-
-                // The error's backtrace, under it.
-                if (error.display) {
-                    display_data(
-                        nl::json::parse(error.display->data),
-                        nl::json::parse(error.display->metadata),
-                        nl::json::object()
-                    );
-                }
             }
 
             reply(xeus::create_error_reply(

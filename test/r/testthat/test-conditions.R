@@ -160,7 +160,7 @@ test_that("errors are shown as R's console prints them", {
 })
 
 test_that("rlang errors are shown as rlang prints them", {
-  withr::local_options(cli.num_colors = 1L)
+  withr::local_options(cli.num_colors = 1L, rlang_backtrace_on_error = "none")
   inner <- function() rlang::abort(c("Can't do it.", i = "Some info."))
   outer <- function() {
     withCallingHandlers(
@@ -184,6 +184,31 @@ test_that("rlang errors are shown as rlang prints them", {
   # The bullet is a symbol, or a letter without UTF-8.
   expect_match(lines[[5L]], "^. Some info\\.$")
   expect_length(lines, 5L)
+})
+
+test_that("rlang errors end with what rlang_backtrace_on_error asks for", {
+  withr::local_options(cli.num_colors = 1L)
+  f <- function() rlang::abort("Can't.")
+  cnd <- tryCatch(f(), error = identity)
+
+  # rlang reminds of rlang::last_trace() in interactive sessions, as the
+  # kernel is.
+  withr::local_options(
+    rlang_backtrace_on_error = "reminder",
+    rlang_interactive = TRUE
+  )
+  lines <- cli::ansi_strip(conditions_format_error(cnd))
+  expect_identical(lines[1:2], c("Error in `f()`:", "! Can't."))
+  expect_identical(
+    lines[[length(lines)]],
+    "Run `rlang::last_trace()` to see where the error occurred."
+  )
+
+  withr::local_options(rlang_backtrace_on_error = "none")
+  expect_identical(
+    cli::ansi_strip(conditions_format_error(cnd)),
+    c("Error in `f()`:", "! Can't.")
+  )
 })
 
 test_that("other conditions are shown as their message", {
