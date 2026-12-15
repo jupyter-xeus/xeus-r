@@ -10,7 +10,7 @@ namespace xeus_r::r
 {
     void conditions_initialize();
 
-    // Signals hera's error for console input that the frontend does
+    // Signals the kernel's error for console input that the frontend does
     // not allow (allow_stdin is false). Must run in the native REPL
     // context, without C++ objects to destroy on the stack: it
     // performs an R non-local exit, except at a browser() prompt,

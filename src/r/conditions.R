@@ -2,12 +2,12 @@
 #
 # R owns execution semantics; the host owns presentation.
 #
-# hera observes error and interrupt conditions through global calling
+# The kernel observes error and interrupt conditions through global calling
 # handlers registered after any existing global handlers, so that other
 # handlers (including those able to invoke restarts) run first.
 #
 # When the host presents uncaught errors itself (for example as a
-# Jupyter error message), hera suppresses only R's console rendering of
+# Jupyter error message), the kernel suppresses only R's console rendering of
 # an error that is about to terminate the current cell, by turning off
 # `show.error.messages` until the host returns to its top-level prompt.
 # R's default error handler still runs unchanged: it updates
@@ -26,7 +26,7 @@ conditions_initialize <- function(present_errors = FALSE) {
   invisible(NULL)
 }
 
-# Removes previously registered hera handlers, then appends hera's
+# Removes previously registered kernel handlers, then appends the kernel's
 # handlers after all others, preserving their relative order.
 conditions_handlers_append <- function(handlers) {
   ours <- conditions_handlers()

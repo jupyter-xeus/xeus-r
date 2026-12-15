@@ -1,257 +1,45 @@
-.CommManager__register_target_callback <- function(comm, request) {
-  callback <- CommManager$target_callback(request$content$target_name)
-  callback(comm, request)
-}
-
-#' Comm Manager class
-#'
-#' @rdname CommManager
-CommManagerClass <- R6::R6Class(
-  "CommManagerClass",
-  public = list(
-    #' @param ... currently unused
-    #' @param error_call see [rlang::args_error_context()]
-    initialize = function(..., error_call = caller_env()) {
-      rlang::check_dots_empty(call = error_call)
-
-      private$env_targets <- new.env()
-    },
-
-    #' @param target_name name of the comm target, e.g. "jupyter.widgets"
-    #' @param callback callback function taking two arguments 'comm' and 'message'.
-    register_comm_target = function(
-      target_name,
-      callback = function(comm, message) {}
-    ) {
-      private$env_targets[[target_name]] <- callback
-      invisible(hera_dot_call("CommManager__register_target", target_name))
-    },
-
-    #' @param target_name name of the comm target
-    unregister_comm_target = function(target_name) {
-      rm(list = target_name, envir = private$env_targets)
-      invisible(hera_dot_call("CommManager__unregister_target", target_name))
-    },
-
-    #' @param target_name name of the target
-    #' @param description description of the comm
-    new_comm = function(target_name, description = "") {
-      if (is.null(private$env_targets[[target_name]])) {
-        self$register_comm_target(target_name)
-      }
-      hera_dot_call("CommManager__new_comm", target_name, description)
-    },
-
-    #' @param target_name name of the comm target
-    #'
-    #' @return the callback for that target name
-    target_callback = function(target_name) {
-      private$env_targets[[target_name]]
-    },
-
-    #' @param target_name name of the target to get info about all comm opens. If NULL, info for comms for all targets are returned.
-    get_comm_info = function(target_name = NULL) {
-      hera_dot_call("CommManager__get_comm_info", target_name)
-    }
-  ),
-
-  private = list(
-    env_targets = NULL
-  )
-)
-
-# set later in zzz.R
-
 #' Comm manager
 #'
-#' Instance of the [CommManagerClass] class.
+#' The kernel's comm manager, which opens comms and registers comm targets.
+#' `NULL` outside a xeus-r kernel.
 #'
-#' @export
-CommManager <- NULL
-
-#' Comm class
+#' The kernel creates the comm and message objects; hera documents their
+#' interface.
 #'
-#' @export
-Comm <- R6::R6Class(
-  "Comm",
-  public = list(
-    #' @param xp external pointer to an instance of the C++ class 'xeus::xcomm'
-    #' @param description description of this comm
-    initialize = function(xp, description = "") {
-      private$xp <- xp
-      private$description <- description
-    },
+#' @section Comm manager:
+#' - `$register_comm_target(target_name, callback)`: calls
+#'   `callback(comm, message)` when the frontend opens a comm for
+#'   `target_name`.
+#' - `$unregister_comm_target(target_name)`.
+#' - `$new_comm(target_name, description = "")`: a new comm, to open with
+#'   `$open()`.
+#' - `$get_comm_info(target_name = NULL)`: the open comms, for one target or
+#'   all of them.
+#'
+#' @section Comms:
+#' - `$id`, `$target_name`.
+#' - `$open(data = NULL, metadata = NULL, buffers = list())`,
+#'   `$send(data = NULL, metadata = NULL, buffers = list())`,
+#'   `$close(data = NULL, metadata = NULL, buffers = list())`: `data` and
+#'   `metadata` are sent as JSON, `buffers` is a list of raw vectors.
+#' - `$on_message(handler)`, `$on_close(handler)`: `handler(message)` is
+#'   called with each message received, and when the frontend closes the
+#'   comm.
+#'
+#' @section Messages:
+#' `$content`, `$header`, `$parent_header`, `$metadata`, `$buffers`.
+#'
+#' @usage CommManager
+#' @name CommManager
+#' @export CommManager
+NULL
 
-    #' @param data data
-    #' @param metadata metadata
-    #' @param buffers list of raw vectors to send as binary buffers
-    open = function(data = NULL, metadata = NULL, buffers = list()) {
-      stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- to_json(
-        metadata,
-        null = if (is.null(metadata)) "list" else "null"
-      )
-      js_data <- to_json(data, null = "null")
+comm_manager_binding <- function() {
+  comm_manager <- xr_api_fn("comm_manager")
 
-      invisible(hera_dot_call(
-        "Comm__open",
-        private$xp,
-        js_metadata,
-        js_data,
-        buffers
-      ))
-    },
+  if (is.null(comm_manager)) {
+    return(NULL)
+  }
 
-    #' @param data data
-    #' @param metadata metadata
-    #' @param buffers list of raw vectors to send as binary buffers
-    close = function(data = NULL, metadata = NULL, buffers = list()) {
-      stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- to_json(
-        metadata,
-        null = if (is.null(metadata)) "list" else "null"
-      )
-      js_data <- to_json(data, null = "null")
-
-      invisible(hera_dot_call(
-        "Comm__close",
-        private$xp,
-        js_metadata,
-        js_data,
-        buffers
-      ))
-    },
-
-    #' @param data data
-    #' @param metadata metadata
-    #' @param buffers list of raw vectors to send as binary buffers
-    send = function(data = NULL, metadata = NULL, buffers = list()) {
-      stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- to_json(
-        metadata,
-        null = if (is.null(metadata)) "list" else "null"
-      )
-      js_data <- to_json(data, null = "null")
-
-      invisible(hera_dot_call(
-        "Comm__send",
-        private$xp,
-        js_metadata,
-        js_data,
-        buffers
-      ))
-    },
-
-    #' @param handler function to call when the comm is closed
-    on_close = function(handler) {
-      private$close_handler <- handler
-      invisible(hera_dot_call(
-        "Comm__on_close",
-        private$xp,
-        private$close_handler
-      ))
-    },
-
-    #' @param handler function to call when receiving a message
-    on_message = function(handler) {
-      private$message_handler <- handler
-      invisible(hera_dot_call(
-        "Comm__on_message",
-        private$xp,
-        private$message_handler
-      ))
-    },
-
-    #' @return information about the comm
-    print = function() {
-      description <- if (identical(private$description, "")) {
-        ""
-      } else {
-        cli::format_inline(" description='{private$description}'")
-      }
-
-      writeLines(cli::format_inline(
-        "<Comm id={self$id} target_name='{self$target_name}'{description}>"
-      ))
-    }
-  ),
-
-  active = list(
-    #' @field id
-    #' id of the comm. read only.
-    id = function() {
-      hera_dot_call("Comm__id", private$xp)
-    },
-
-    #' @field target_name
-    #' name of the target for this comm
-    target_name = function() {
-      hera_dot_call("Comm__target_name", private$xp)
-    }
-  ),
-
-  private = list(
-    xp = NULL,
-    description = "",
-    close_handler = NULL,
-    message_handler = NULL,
-
-    finalize = function() {
-      private$xp <- NULL
-      private$close_handler <- NULL
-      private$message_handler <- NULL
-    }
-  )
-)
-
-Message <- R6::R6Class(
-  "Message",
-  public = list(
-    initialize = function(xp) {
-      private$xp <- xp
-    },
-
-    print = function() {
-      print(cli::rule("$content"))
-      utils::str(self$content)
-
-      print(cli::rule("$header"))
-      utils::str(self$header)
-
-      print(cli::rule("$parent_header"))
-      utils::str(self$parent_header)
-
-      print(cli::rule("$metadata"))
-      utils::str(self$metadata)
-    }
-  ),
-
-  active = list(
-    content = function() {
-      jsonlite::fromJSON(hera_dot_call("Message__get_content", private$xp))
-    },
-
-    header = function() {
-      jsonlite::fromJSON(hera_dot_call("Message__get_header", private$xp))
-    },
-
-    parent_header = function() {
-      jsonlite::fromJSON(hera_dot_call(
-        "Message__get_parent_header",
-        private$xp
-      ))
-    },
-
-    metadata = function() {
-      jsonlite::fromJSON(hera_dot_call("Message__get_metadata", private$xp))
-    },
-
-    buffers = function() {
-      hera_dot_call("Message__get_buffers", private$xp)
-    }
-  ),
-
-  private = list(
-    xp = NULL
-  )
-)
+  comm_manager()
+}

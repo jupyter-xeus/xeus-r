@@ -62,7 +62,8 @@ validate_native() {
     fi
 
     pixi run test-cpp || return $?
-    pixi run test-kernel
+    pixi run test-kernel || return $?
+    pixi run test-r
 }
 
 validate_wasm() {

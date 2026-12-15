@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 
-# Usage: dev/test.sh [--platform native|wasm] [--cpp|--kernel|--hera] [args]
-
-# Native runs the C++, kernel and hera tests, or one of them. Arguments
-# after --cpp go to CTest, after --kernel to pytest. WebAssembly has only
-# C++ tests, and its arguments go to CTest.
+# Usage: dev/test.sh [--platform native|wasm] [--cpp|--kernel|--r|--hera] [args]
+#
+# Native runs the C++, kernel, R runtime and hera tests, or one of them.
+# Arguments after --cpp go to CTest, after --kernel to pytest, after --r
+# to the R runtime tests, as a filter on their file names.
+# WebAssembly has only C++ tests, and its arguments go to CTest.
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -17,6 +18,7 @@ suite=all
 case "${1:-}" in
     --cpp) suite=cpp; shift ;;
     --kernel) suite=kernel; shift ;;
+    --r) suite=r; shift ;;
     --hera) suite=hera; shift ;;
 esac
 
@@ -48,6 +50,13 @@ kernel_tests() {
         "$@"
 }
 
+r_tests() {
+    (
+        unset R_HOME
+        Rscript --vanilla test/r/run.R "$@"
+    )
+}
+
 hera_tests() {
     (
         unset R_HOME
@@ -71,6 +80,9 @@ case "$suite" in
     kernel)
         step_stream "Running kernel tests" "Kernel tests passed" kernel_tests "$@"
         ;;
+    r)
+        step_stream "Running R runtime tests" "R runtime tests passed" r_tests "$@"
+        ;;
     hera)
         if [[ $# -gt 0 ]]; then
             echo "The hera tests take no arguments" >&2
@@ -80,11 +92,12 @@ case "$suite" in
         ;;
     all)
         if [[ $# -gt 0 ]]; then
-            echo "To pass arguments, run one kind of test: pixi run test-cpp, test-kernel or test-hera" >&2
+            echo "To pass arguments, run one kind of test: pixi run test-cpp, test-kernel, test-r or test-hera" >&2
             exit 2
         fi
         cpp_tests build
         step_stream "Running kernel tests" "Kernel tests passed" kernel_tests
+        step_stream "Running R runtime tests" "R runtime tests passed" r_tests
         step_stream "Running hera tests" "Hera tests passed" hera_tests
         ;;
 esac

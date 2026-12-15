@@ -213,7 +213,7 @@ namespace
 
         void restore_error_presentation() noexcept
         {
-            if (!conditions_initialized || !r::hera_loaded())
+            if (!conditions_initialized)
             {
                 return;
             }
@@ -244,23 +244,11 @@ namespace
                 driver_initialized = true;
             }
 
-            // Checked before anything below looks hera up, which would
-            // load a fresh copy of it.
-            if (!r::hera_loaded())
-            {
-                complete(
-                    r::execution_status::evaluation_error,
-                    r::hera_unloaded_error().what()
-                );
-
-                return;
-            }
-
-            // At every cell, not only the first: code can remove hera's
+            // At every cell, not only the first: code can remove the kernel's
             // global calling handlers, for example with
             // globalCallingHandlers(NULL), and uncaught errors would then
             // be reported without their condition. Initialization is
-            // idempotent, and puts hera's handlers after any others.
+            // idempotent, and puts the kernel's handlers after any others.
             conditions_initializing = true;
 
             r::conditions_initialize();
@@ -587,7 +575,7 @@ namespace
 
             // The frontend does not answer input requests: fail at
             // once rather than wait for a reply that never comes. At a
-            // browser() prompt, hera returns instead, and c continues
+            // browser() prompt, the kernel returns instead, and c continues
             // evaluation: browser() does not stop, as in non-interactive
             // R.
             if (state.pending && !state.pending->allow_stdin)

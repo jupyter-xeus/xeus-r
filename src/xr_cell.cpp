@@ -12,10 +12,8 @@ namespace xeus_r::r
 {
     void cell_begin(int execution_count, bool silent)
     {
-        require_hera();
-
         safe_execute([&]() {
-            invoke_hera_fn(
+            invoke_runtime_fn(
                 "cell_start_execution",
                 execution_count,
                 silent
@@ -25,19 +23,15 @@ namespace xeus_r::r
 
     void cell_capture()
     {
-        require_hera();
-
         safe_execute([]() {
-            invoke_hera_fn("graphics_capture");
+            invoke_runtime_fn("graphics_capture");
         });
     }
 
     std::optional<execution_error> cell_end()
     {
-        require_hera();
-
         auto error = safe_execute([]() {
-            return invoke_hera_fn("cell_finish_execution");
+            return invoke_runtime_fn("cell_finish_execution");
         });
 
         if (error.data() == R_NilValue)
@@ -65,10 +59,8 @@ namespace xeus_r::r
 
     void cell_abort()
     {
-        require_hera();
-
         safe_execute([]() {
-            invoke_hera_fn("cell_abort_execution");
+            invoke_runtime_fn("cell_abort_execution");
         });
     }
 }

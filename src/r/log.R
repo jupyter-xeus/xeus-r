@@ -3,7 +3,7 @@ logger <- function(level, name) {
     if (isTRUE(getOption('jupyter.log_level') >= level)) {
       # Interpolated in the caller's frame, as cli::format_inline() does.
       msg <- cli::format_inline(..., .envir = parent.frame())
-      hera_dot_call("xeusr_log", name, msg)
+      kernel_call("xeusr_log", name, msg)
     }
     invisible(NULL)
   }

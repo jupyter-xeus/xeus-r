@@ -16,7 +16,7 @@ Display data
 }
 \examples{
 \dontrun{
-  display_data(mtcars)
+  display_data(list("text/plain" = "hello"))
 }
 
 }

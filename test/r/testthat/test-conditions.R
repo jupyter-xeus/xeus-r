@@ -152,19 +152,19 @@ test_that("tracebacks start with the error as R's console prints it", {
   cnd <- tryCatch(f(), error = identity)
 
   expect_identical(
-    hera:::conditions_format_traceback_header(cnd),
+    conditions_format_traceback_header(cnd),
     c("Error in f() : ouch", "", "Traceback:")
   )
 
   cnd <- simpleError("no call")
   expect_identical(
-    hera:::conditions_format_traceback_header(cnd),
+    conditions_format_traceback_header(cnd),
     c("Error: no call", "", "Traceback:")
   )
 
   cnd <- simpleError("two\nlines")
   expect_identical(
-    hera:::conditions_format_traceback_header(cnd),
+    conditions_format_traceback_header(cnd),
     c("Error: two", "lines", "", "Traceback:")
   )
 })
@@ -173,7 +173,7 @@ test_that("traceback headers of other conditions are their message", {
   cnd <- structure(class = c("interrupt", "condition"), list())
 
   expect_identical(
-    hera:::conditions_format_traceback_header(cnd),
+    conditions_format_traceback_header(cnd),
     c("Interrupted", "", "Traceback:")
   )
 })

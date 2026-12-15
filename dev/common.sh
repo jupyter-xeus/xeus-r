@@ -102,7 +102,7 @@ document_hera() {
         ./dev/document.sh
 }
 
-format_hera() {
-    step "Formatting hera" "Hera formatting ready" \
+format_r() {
+    step "Formatting R code" "R code formatting ready" \
         ./dev/format.sh
 }
