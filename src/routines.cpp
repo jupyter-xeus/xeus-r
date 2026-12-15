@@ -15,7 +15,7 @@
 #include "xeus/xlogger.hpp"
 #include "xr_safe.hpp"
 
-#ifdef EMSCRIPTEN
+#ifdef __EMSCRIPTEN__
 #include "xeus-r/xinterpreter_wasm.hpp"
 #include <emscripten/val.h>
 #include <fstream>
@@ -32,7 +32,7 @@
 
 namespace xeus_r {
 namespace routines {
-#ifdef EMSCRIPTEN
+#ifdef __EMSCRIPTEN__
 
 using emval = emscripten::val;
 
@@ -1037,7 +1037,7 @@ void register_r_routines()
         XEUSR_CALL_METHOD(Message__get_buffers),
 
         // lite methods / polyfills
-        #ifdef EMSCRIPTEN
+        #ifdef __EMSCRIPTEN__
         XEUSR_CALL_METHOD(xeus_download_file),
         #endif
 
