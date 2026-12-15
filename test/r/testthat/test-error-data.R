@@ -330,10 +330,49 @@ test_that("locations name a cell by its execution count, or a file", {
   expect_null(error_data_location(NULL))
 })
 
-test_that("long calls are cut, keeping their parentheses", {
-  call <- as.call(c(quote(f), as.list(seq_len(100L))))
-  text <- error_data_deparse(call, width = 40L)
+test_that("calls are whole, unless they are very long", {
+  call <- quote(f(x, function(e) {
+    g(e)
+  }))
+  expect_identical(
+    error_data_deparse(call),
+    paste(deparse(call, width.cutoff = 80L), collapse = "\n")
+  )
 
-  expect_lte(nchar(text), 41L)
+  call <- as.call(c(quote(f), as.list(seq_len(1000L))))
+  text <- error_data_deparse(call, max = 100L)
+  expect_lte(nchar(text), 101L)
   expect_match(text, "...)", fixed = TRUE)
+})
+
+test_that("dplyr's chained errors have their causes and frames", {
+  skip_if_not_installed("dplyr")
+
+  data <- error_data_of(
+    dplyr::mutate(data.frame(x = 1), y = stop("bad value"))
+  )
+
+  expect_gte(length(data$conditions), 2L)
+  expect_match(data$conditions[[1L]]$call, "mutate", fixed = TRUE)
+  cause <- data$conditions[[length(data$conditions)]]
+  expect_identical(cause$message, list(list(text = "bad value")))
+
+  calls <- vapply(data$frames, `[[`, character(1L), "call")
+  expect_gt(length(calls), 0L)
+  expect_true(any(grepl("mutate", calls, fixed = TRUE)))
+  error <- vapply(data$frames, `[[`, logical(1L), "error")
+  expect_match(calls[error], "mutate", fixed = TRUE, all = FALSE)
+})
+
+test_that("errors rethrown from a handler have frames", {
+  skip_if_not_installed("ggplot2")
+
+  p <- ggplot2::ggplot(mtcars, ggplot2::aes(mpg, wt)) +
+    ggplot2::geom_point(ggplot2::aes(colour = not_a_column))
+
+  data <- error_data_of(ggplot2::ggplot_build(p))
+
+  expect_gte(length(data$conditions), 2L)
+  expect_gt(length(data$frames), 0L)
+  expect_true(any(vapply(data$frames, `[[`, logical(1L), "error")))
 })

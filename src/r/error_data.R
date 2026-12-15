@@ -156,28 +156,25 @@ error_data_is_signal_abort <- function(fn) {
   !is.null(signal_abort) && identical(fn, signal_abort)
 }
 
-# The last of the kernel's frames above the code that raised the error, or
-# 0. Only when the kernel shows a cell's value: its own frames, and hera's,
-# come before the code that shows the value, such as a print() method.
-# Frames of base R and utils between them are skipped.
+# The number of frames at the top of the stack that are the kernel's: 0,
+# or, when the kernel shows a cell's value, its own frames, and hera's, and
+# those of base R and utils with which they show it, such as
+# capture.output() and print(), down to the code that shows the value, such
+# as a print() method.
 error_data_top <- function(frame) {
-  if (frame < 2L || !identical(sys.function(1L), render_value)) {
-    return(0L)
-  }
-
-  top <- 0L
+  kernel <- FALSE
 
   for (i in seq_len(frame - 1L)) {
     fn <- sys.function(i)
 
     if (error_data_is_kernel(fn)) {
-      top <- i
+      kernel <- TRUE
     } else if (!error_data_is_base(fn)) {
-      break
+      return(if (kernel) i - 1L else 0L)
     }
   }
 
-  top
+  0L
 }
 
 # TRUE for the kernel's functions, those of closures they made, and hera's.
@@ -539,17 +536,25 @@ error_data_frames <- function(cnd, cell = the$cell) {
   top <- cell$error_trace_top %||% 0L
   trace <- unclass(trace)
 
-  # The calls end at the frame that raised the error, as rlang shows them:
-  # rlang's frames under it, such as cli::cli_abort() and rlang::abort(),
-  # are left out. An error raised from the cell itself has none.
-  error <- which(trace$error_frame %||% logical())
-  if (!length(error)) {
-    return(none)
+  # The whole trace, as rlang::last_trace(drop = FALSE) shows it, with
+  # rlang's marks on the frames that raised errors: the extension shows the
+  # branch to them, and all the frames on demand. The frames of rlang and
+  # cli that end it, those that signal the error, are left out. An error
+  # raised from the cell itself has none.
+  n <- length(trace$parent)
+  namespace <- trace$namespace %||% rep(NA_character_, n)
+  while (n > top && namespace[[n]] %in% c("rlang", "cli")) {
+    n <- n - 1L
   }
-  n <- error[[length(error)]]
 
   if (top >= n) {
     return(none)
+  }
+
+  # rlang marks no frame in the trace of an error rethrown from a handler
+  # with a parent: the last frame raised it.
+  if (is.null(trace$error_frame) || !any(trace$error_frame[seq_len(n)])) {
+    trace$error_frame <- seq_along(trace$parent) == n
   }
 
   rows <- seq.int(top + 1L, n)
@@ -617,12 +622,14 @@ error_data_reparent <- function(parent, kept) {
   )
 }
 
-error_data_deparse <- function(call, width = 120L) {
-  lines <- deparse(call, width.cutoff = 60L, nlines = 2L)
-  text <- trimws(lines[[1L]])
+# A call as R deparses it, whole, on several lines if R makes it so: the
+# extension decides how much of it to show. Calls that carry large data,
+# such as those of do.call(), are cut at `max` characters.
+error_data_deparse <- function(call, max = 2000L) {
+  text <- paste(deparse(call, width.cutoff = 80L), collapse = "\n")
 
-  if (length(lines) > 1L || nchar(text) > width) {
-    text <- paste0(substr(text, 1L, width - 4L), " ...")
+  if (nchar(text) > max) {
+    text <- paste0(substr(text, 1L, max - 4L), " ...")
     text <- error_data_close_parens(text)
   }
 
