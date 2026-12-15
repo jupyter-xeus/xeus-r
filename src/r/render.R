@@ -25,6 +25,8 @@ render_value <- function(obj) {
 }
 
 text_bundle <- function(obj) {
+  hera_hint(obj)
+
   # htmlwidgets are represented by the jupyter.htmlwidgets package, which
   # registers a mime_bundle() method for them. Without it, this explains
   # what is missing, rather than printing the widget's internals.

@@ -56,3 +56,27 @@ hera_has_mime_bundle <- function(x, ns = hera_namespace()) {
 
   FALSE
 }
+
+# Classes that hera, or a package built on it, shows richer than text.
+hera_rich_classes <- c("shiny.tag", "shiny.tag.list", "htmlwidget")
+
+# Without hera, values of these classes are shown as text. The first time
+# in a session, a one-line message says that hera shows them richer (cli
+# writes it to stdout in an interactive session). It is
+# not shown when hera is installed but not loaded, which is the user's
+# choice.
+hera_hint <- function(x) {
+  if (
+    isTRUE(the$hera_hinted) ||
+      !inherits(x, hera_rich_classes) ||
+      nzchar(system.file(package = "hera"))
+  ) {
+    return(invisible(FALSE))
+  }
+
+  the$hera_hinted <- TRUE
+  cli::cli_inform(c(
+    "\U0001f4a1 Install {.pkg hera} to show HTML: {.url https://github.com/tadascience/hera}."
+  ))
+  invisible(TRUE)
+}

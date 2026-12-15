@@ -706,17 +706,31 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     invisible(gc())
                 """)
 
-    def test_htmlwidget(self):
+    def test_html_tags_without_hera(self):
+        # Without hera, htmltools tags are shown as their HTML source, and
+        # a hint suggests hera, once.
         self.flush_channels()
-        reply, output_msgs = self.execute_helper(code="library('htmltools'); h1('hello')")
-        data = output_msgs[0]['content']['data']
-        self.assertEqual(len(data), 2, data.keys())
-        self.assertIn("<html>", data["text/html"])
-        self.assertEqual(
-            output_msgs[0]['content']['metadata']["text/html"],
-            {"isolated": True},
-        )
-        self.assertIn("<h1>hello</h1>", data["text/html"])
+        # The kernel is shared with other tests, which may have shown it.
+        self.execute_helper(code=".xr.runtime$the$hera_hinted <- FALSE")
+        code = 'if (!nzchar(system.file(package = "hera"))) htmltools::h1("hello")'
+
+        for hinted in (True, False):
+            reply, messages = self.execute_helper(code=code)
+            self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+            results = self.message_contents(messages, "execute_result")
+            if not results:
+                self.skipTest("hera is installed")
+            self.assertEqual(len(results), 1)
+            self.assertEqual(set(results[0]["data"]), {"text/plain"})
+            self.assertEqual(results[0]["data"]["text/plain"], "<h1>hello</h1>")
+
+            # cli writes the hint to stdout in an interactive session.
+            hints = [
+                m["text"] for m in self.message_contents(messages, "stream")
+                if "tadascience/hera" in m["text"]
+            ]
+            self.assertEqual(len(hints), 1 if hinted else 0, hints)
 
     @unittest.skipUnless(
         os.name == "nt",

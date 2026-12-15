@@ -57,7 +57,7 @@ test_that("htmlwidgets explain what is missing without a method", {
   local_runtime_bindings(hera_namespace = function() NULL)
 
   widget <- structure(list(), class = c("leaflet", "htmlwidget"))
-  result <- parse_result(render_value(widget))
+  result <- parse_result(suppressMessages(render_value(widget)))
 
   expect_match(result$data[["text/plain"]], "jupyter.htmlwidgets")
 })
@@ -112,4 +112,17 @@ test_that("hera is not attached when it is not installed", {
 
   expect_false(hera_attach())
   expect_false("package:hera" %in% search())
+})
+
+test_that("a hint suggests hera once, for values it shows richer", {
+  local_runtime_bindings(hera_namespace = function() NULL)
+  withr::defer(the$hera_hinted <- FALSE)
+  the$hera_hinted <- FALSE
+  skip_if(nzchar(system.file(package = "hera")), "hera is installed")
+
+  expect_no_message(render_value(letters))
+
+  tag <- structure(list(name = "h1"), class = "shiny.tag")
+  expect_message(render_value(tag), "hera")
+  expect_no_message(render_value(tag))
 })
