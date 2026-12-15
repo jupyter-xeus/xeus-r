@@ -9,7 +9,7 @@ CommManagerClass <- R6::R6Class(
     initialize = function(..., error_call = caller_env()) {
       rlang::check_dots_empty(call = error_call)
 
-      private$env_targets <- new.env()
+      private$env_targets <- new.env(parent = emptyenv())
     },
 
     register_comm_target = function(
@@ -20,8 +20,11 @@ CommManagerClass <- R6::R6Class(
       invisible(kernel_call("CommManager__register_target", target_name))
     },
 
+    # Unregistering a target that is not registered does nothing.
     unregister_comm_target = function(target_name) {
-      rm(list = target_name, envir = private$env_targets)
+      if (exists(target_name, envir = private$env_targets, inherits = FALSE)) {
+        rm(list = target_name, envir = private$env_targets)
+      }
       invisible(kernel_call("CommManager__unregister_target", target_name))
     },
 
@@ -57,54 +60,15 @@ Comm <- R6::R6Class(
     },
 
     open = function(data = NULL, metadata = NULL, buffers = list()) {
-      stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- to_json(
-        metadata,
-        null = if (is.null(metadata)) "list" else "null"
-      )
-      js_data <- to_json(data, null = "null")
-
-      invisible(kernel_call(
-        "Comm__open",
-        private$xp,
-        js_metadata,
-        js_data,
-        buffers
-      ))
+      private$publish("Comm__open", data, metadata, buffers)
     },
 
     close = function(data = NULL, metadata = NULL, buffers = list()) {
-      stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- to_json(
-        metadata,
-        null = if (is.null(metadata)) "list" else "null"
-      )
-      js_data <- to_json(data, null = "null")
-
-      invisible(kernel_call(
-        "Comm__close",
-        private$xp,
-        js_metadata,
-        js_data,
-        buffers
-      ))
+      private$publish("Comm__close", data, metadata, buffers)
     },
 
     send = function(data = NULL, metadata = NULL, buffers = list()) {
-      stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
-      js_metadata <- to_json(
-        metadata,
-        null = if (is.null(metadata)) "list" else "null"
-      )
-      js_data <- to_json(data, null = "null")
-
-      invisible(kernel_call(
-        "Comm__send",
-        private$xp,
-        js_metadata,
-        js_data,
-        buffers
-      ))
+      private$publish("Comm__send", data, metadata, buffers)
     },
 
     on_close = function(handler) {
@@ -153,6 +117,20 @@ Comm <- R6::R6Class(
     description = "",
     close_handler = NULL,
     message_handler = NULL,
+
+    # Sends a comm message: open, message or close. data and metadata are
+    # sent as JSON, metadata as {} when NULL, and buffers as binary
+    # buffers.
+    publish = function(routine, data, metadata, buffers) {
+      stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
+      js_metadata <- to_json(
+        metadata,
+        null = if (is.null(metadata)) "list" else "null"
+      )
+      js_data <- to_json(data, null = "null")
+
+      invisible(kernel_call(routine, private$xp, js_metadata, js_data, buffers))
+    },
 
     finalize = function() {
       private$xp <- NULL
