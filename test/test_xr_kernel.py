@@ -743,7 +743,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             # cli writes the hint to stdout in an interactive session.
             hints = [
                 m["text"] for m in self.message_contents(messages, "stream")
-                if "tadascience/hera" in m["text"]
+                if "r-jupyter/hera" in m["text"]
             ]
             self.assertEqual(len(hints), 1 if hinted else 0, hints)
 
