@@ -144,7 +144,7 @@ fake_frames <- function(n, labels = sprintf("f(%d)", seq_len(n))) {
     parent = seq_len(n) - 1L,
     error = seq_len(n) == n,
     label = labels,
-    location = c("cell-1.R:2", rep("", n - 1L)),
+    location = c("In [1], line 2", rep("", n - 1L)),
     user = TRUE,
     stringsAsFactors = FALSE
   )
@@ -155,7 +155,7 @@ test_that("the text backtrace is the branch, numbered", {
 
   expect_identical(
     backtrace_text(frames),
-    c("1. f(1) at cell-1.R:2", "2. f(2)", "3. f(3)")
+    c("1. f(1) \u00b7 In [1], line 2", "2. f(2)", "3. f(3)")
   )
 })
 
@@ -220,7 +220,17 @@ test_that("calls are labelled and located as rlang does", {
     ),
     "srcref"
   )[[1L]]
-  expect_identical(backtrace_location(call), "cell-7.R:2")
+  expect_identical(backtrace_location(call), "In [7], line 2")
+
+  attr(call, "srcref") <- attr(
+    parse(
+      text = "\nf(1)",
+      keep.source = TRUE,
+      srcfile = srcfilecopy("/tmp/script.R", "\nf(1)")
+    ),
+    "srcref"
+  )[[1L]]
+  expect_identical(backtrace_location(call), "script.R:2")
   expect_identical(backtrace_location(quote(f())), "")
 })
 

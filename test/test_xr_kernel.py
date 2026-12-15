@@ -2184,7 +2184,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         trace = content["backtrace"]
 
         self.assertIn("print.xeusr_render_error(x)", trace)
-        self.assertIn('stop("Intentional rendering error") at cell-', trace)
+        self.assertRegex(trace, r'stop\("Intentional rendering error"\) · In \[\d+\], line \d+$')
 
         # The kernel's frames, and hera's, are left out.
         html = content["backtrace_html"]
@@ -3541,8 +3541,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         trace = content["backtrace"].split("\n")
         self.assertEqual(trace[0], "Backtrace:")
-        self.assertTrue(trace[1].startswith("1. xeusr_failing() at cell-"), trace)
-        self.assertTrue(trace[2].startswith('2. base::stop("ouch") at cell-'), trace)
+        self.assertTrue(trace[1].startswith("1. xeusr_failing() · In ["), trace)
+        self.assertTrue(trace[2].startswith('2. base::stop("ouch") · In ['), trace)
 
         self.execute_helper(code="rm(xeusr_failing)")
 
@@ -3883,9 +3883,9 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
             lines = content["backtrace"].split("\n")
             self.assertEqual(lines[0], "Backtrace:")
-            self.assertRegex(lines[1], r"^1\. xeusr_bt_f\(\) at cell-\d+\.R:1$")
-            self.assertRegex(lines[2], r"^2\. xeusr_bt_g\(\) at cell-\d+\.R:2$")
-            self.assertRegex(lines[3], r'^3\. base::stop\("boom"\) at cell-\d+\.R:3$')
+            self.assertRegex(lines[1], r"^1\. xeusr_bt_f\(\) · In \[\d+\], line 1$")
+            self.assertRegex(lines[2], r"^2\. xeusr_bt_g\(\) · In \[\d+\], line 2$")
+            self.assertRegex(lines[3], r'^3\. base::stop\("boom"\) · In \[\d+\], line 3$')
 
             # A folded tree, which frontends without HTML show as text.
             html = content["backtrace_html"]

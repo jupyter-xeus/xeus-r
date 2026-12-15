@@ -326,7 +326,9 @@ backtrace_close_parens <- function(text) {
   text
 }
 
-# Where the call is in its source, as "cell-3.R:2", or "".
+# Where the call is in its source, or "". A cell's code is parsed as
+# cell-<execution count>.R: it is located as the cell's prompt shows it,
+# "In [2], line 8". Other files are "file.R:8".
 backtrace_location <- function(call) {
   srcref <- attr(call, "srcref")
   if (is.null(srcref)) {
@@ -338,7 +340,15 @@ backtrace_location <- function(call) {
     return("")
   }
 
-  paste0(basename(file), ":", srcref[[1L]])
+  file <- basename(file)
+  line <- srcref[[1L]]
+  count <- regmatches(file, regexec("^cell-([0-9]+)\\.R$", file))[[1L]]
+
+  if (length(count)) {
+    sprintf("In [%s], line %d", count[[2L]], line)
+  } else {
+    paste0(file, ":", line)
+  }
 }
 
 # The rows of the frames that led to the error: its ancestors and itself.
@@ -390,7 +400,7 @@ backtrace_text <- function(frames, max_frames = backtrace_max_frames) {
         formatC(i, width = width),
         ". ",
         frames$label[[i]],
-        if (nzchar(location)) paste0(" at ", location) else ""
+        if (nzchar(location)) paste0(" \u00b7 ", location) else ""
       )
     },
     character(1L)
@@ -497,7 +507,7 @@ backtrace_html_line <- function(frames, i) {
     },
     if (nzchar(location)) {
       paste0(
-        ' <span style="opacity: 0.6;">at ',
+        ' <span style="opacity: 0.6;">\u00b7 ',
         backtrace_html_escape(location),
         "</span>"
       )
