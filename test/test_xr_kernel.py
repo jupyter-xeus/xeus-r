@@ -145,7 +145,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     ]
     code_execute_result = [
         {"code": "6*7", "result": "[1] 42"},
-        {"code": "is_xeusr()", "result": "[1] TRUE"},
+        {"code": ".xr.api.version()$version", "result": "[1] 1"},
         {"code": "identical(View, utils::View)", "result": "[1] TRUE"},
     ]
 
@@ -154,12 +154,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
         {"code": "ggplot2::ggplot(iris, ggplot2::aes(Sepal.Length, Sepal.Width)) + ggplot2::geom_point()", "mime": "image/png"}, 
-        {"code": "display(head(iris))", "mime": "text/plain"},
-        {"code": "display(htmltools::h1('hi'))", "mime": "text/html"},
+        {"code": ".xr.api.display_data(list('text/plain' = 'hi'))", "mime": "text/plain"},
+        {"code": ".xr.api.display_data(list('text/html' = '<h1>hi</h1>'))", "mime": "text/html"},
     ]
     
     # code_page_something = "?cat"
-    code_clear_output = "clear_output()"
+    code_clear_output = ".xr.api.clear_output()"
     code_generate_error = "stop('ouch')"
     # Inspection finds nothing until it is redesigned (#289): see
     # test_inspect_finds_nothing.
@@ -242,50 +242,30 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result('isNamespaceLoaded("evaluate")', "[1] FALSE")
 
-    def test_display_without_irdisplay_or_repr(self):
-        # Data frames are shown as print() shows them: a requested type
-        # that a value cannot be represented as is left out.
+    def test_result_without_irdisplay_or_repr(self):
+        # Data frames are shown as print() shows them.
         reply, messages = self.execute_helper(code="""
             stopifnot(!isNamespaceLoaded("IRdisplay"), !isNamespaceLoaded("repr"))
-            display(head(iris), mimetypes = c("text/plain", "text/html"))
+            head(iris)
         """)
 
         self.assertEqual(reply["content"]["status"], "ok", reply["content"])
-        displays = self.message_contents(messages, "display_data")
-        self.assertEqual(len(displays), 1)
-        self.assertEqual(set(displays[0]["data"]), {"text/plain"})
-        self.assertIn("Sepal.Length", displays[0]["data"]["text/plain"])
-        self.assertEqual(self.message_contents(messages, "execute_result"), [])
-
-    def test_display_uses_mime_bundle_methods(self):
-        # display() and cell results use the same mime_bundle() methods,
-        # and display() adds its metadata.
-        reply, messages = self.execute_helper(code="""
-            local({
-                mime_types.xeusr_shown <- function(x) c("text/plain", "text/html")
-                mime_bundle.xeusr_shown <- function(x, mimetypes = mime_types(x), ...) {
-                    list(
-                        data = list("text/plain" = "shown", "text/html" = "<b>shown</b>"),
-                        metadata = list()
-                    )
-                }
-                registerS3method("mime_types", "xeusr_shown", mime_types.xeusr_shown, envir = asNamespace("hera"))
-                registerS3method("mime_bundle", "xeusr_shown", mime_bundle.xeusr_shown, envir = asNamespace("hera"))
-            })
-            x <- structure(1, class = "xeusr_shown")
-            display(x, note = "displayed")
-            x
-        """)
-
-        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
-        displays = self.message_contents(messages, "display_data")
         results = self.message_contents(messages, "execute_result")
-        self.assertEqual(len(displays), 1)
         self.assertEqual(len(results), 1)
-        expected = {"text/plain": "shown", "text/html": "<b>shown</b>"}
-        self.assertEqual(displays[0]["data"], expected)
-        self.assertEqual(displays[0]["metadata"], {"note": "displayed"})
-        self.assertEqual(results[0]["data"], expected)
+        self.assertEqual(set(results[0]["data"]), {"text/plain"})
+        self.assertIn("Sepal.Length", results[0]["data"]["text/plain"])
+
+    def test_htmlwidget_without_jupyter_htmlwidgets(self):
+        reply, messages = self.execute_helper(code="""
+            structure(list(), class = c("leaflet", "htmlwidget"))
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertIn(
+            "jupyter.htmlwidgets", results[0]["data"]["text/plain"]
+        )
 
     def test_inspect_finds_nothing(self):
         self.flush_channels()
@@ -319,7 +299,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             for (i in 1:20) {
                 cat("out", i, "\\n")
                 message("err ", i)
-                display_data(list("text/html" = paste0("<b>", i, "</b>")))
+                .xr.api.display_data(list("text/html" = paste0("<b>", i, "</b>")))
             }
         """)
 
@@ -726,17 +706,31 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     invisible(gc())
                 """)
 
-    def test_htmlwidget(self):
+    def test_html_tags_without_hera(self):
+        # Without hera, htmltools tags are shown as their HTML source, and
+        # a hint suggests hera, once.
         self.flush_channels()
-        reply, output_msgs = self.execute_helper(code="library('htmltools'); h1('hello')")
-        data = output_msgs[0]['content']['data']
-        self.assertEqual(len(data), 2, data.keys())
-        self.assertIn("<html>", data["text/html"])
-        self.assertEqual(
-            output_msgs[0]['content']['metadata']["text/html"],
-            {"isolated": True},
-        )
-        self.assertIn("<h1>hello</h1>", data["text/html"])
+        # The kernel is shared with other tests, which may have shown it.
+        self.execute_helper(code=".xr.runtime$the$hera_hinted <- FALSE")
+        code = 'if (!nzchar(system.file(package = "hera"))) htmltools::h1("hello")'
+
+        for hinted in (True, False):
+            reply, messages = self.execute_helper(code=code)
+            self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+            results = self.message_contents(messages, "execute_result")
+            if not results:
+                self.skipTest("hera is installed")
+            self.assertEqual(len(results), 1)
+            self.assertEqual(set(results[0]["data"]), {"text/plain"})
+            self.assertEqual(results[0]["data"]["text/plain"], "<h1>hello</h1>")
+
+            # cli writes the hint to stdout in an interactive session.
+            hints = [
+                m["text"] for m in self.message_contents(messages, "stream")
+                if "tadascience/hera" in m["text"]
+            ]
+            self.assertEqual(len(hints), 1 if hinted else 0, hints)
 
     @unittest.skipUnless(
         os.name == "nt",
@@ -1158,7 +1152,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         try:
             reply, messages = self.execute_interrupt_helper("""
-                hera::cell_options(
+                .xr.api.cell_options(
                     jupyter.rich_display = TRUE
                 )
 
@@ -1191,7 +1185,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.flush_channels()
 
         reply, _ = self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             comm <- cm$new_comm("xeusr_gc_test")
             comm_id <- comm$id
             comm$open()
@@ -1221,7 +1215,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.flush_channels()
 
         reply, _ = self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
 
             comm_ids <- vapply(seq_len(100), function(i) {
                 comm <- cm$new_comm("xeusr_gc_stress")
@@ -1252,7 +1246,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_gc_callback_test"
 
         self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             callback_called <- FALSE
 
             gc_message_handler <- function(msg) {
@@ -1305,7 +1299,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_comm_close_from_r(self):
         reply, messages = self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             comm <- cm$new_comm("xeusr_close_test")
             comm_id <- comm$id
 
@@ -1341,7 +1335,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_comm_message_numbers(self):
         reply, messages = self.execute_comm_helper(code="""
-            comm <- hera::CommManager$new_comm("xeusr_numbers_test")
+            comm <- .xr.api.comm_manager()$new_comm("xeusr_numbers_test")
             comm$open(data = list(x = pi, v = c(1, NA, NaN, Inf)))
             comm$close()
             rm(comm)
@@ -1367,7 +1361,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_frontend_close_test"
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             close_called <- FALSE
 
             close_handler <- function(msg) {{
@@ -1421,7 +1415,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_handler_replacement_test"
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             events <- character()
 
             cm$register_comm_target(
@@ -1493,7 +1487,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         comm_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
 
             cm$register_comm_target(
                 "{target_name}",
@@ -1544,7 +1538,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         rejected_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             callback_count <- 0L
 
             cm$register_comm_target(
@@ -1615,7 +1609,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         second_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             events <- character()
 
             cm$register_comm_target(
@@ -1688,7 +1682,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_target_reregister_from_r_test"
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
 
             first_comm <- cm$new_comm("{target_name}")
             first_id <- first_comm$id
@@ -1761,7 +1755,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         second_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             events <- character()
 
             cm$register_comm_target(
@@ -2097,7 +2091,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         try:
             reply, messages = self.execute_interrupt_helper("""
-                hera::cell_options(
+                .xr.api.cell_options(
                     jupyter.rich_display = FALSE
                 )
 
@@ -2141,7 +2135,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_render_object
             """,
             "simpleError",
@@ -2176,7 +2170,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_custom_object
             """,
             "xeusr_rendering_error",
@@ -2229,7 +2223,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_nonfatal_object
             """,
             "Successfully rendered",
@@ -2260,7 +2254,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             with self.subTest(iteration=i):
                 self.assert_native_error(
                     """
-                    hera::cell_options(jupyter.rich_display = TRUE)
+                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     xeusr_recovery_object
                     """,
                     "simpleError",
@@ -2274,7 +2268,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
                 self.assert_text_result(
                     """
-                    hera::cell_options(jupyter.rich_display = TRUE)
+                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     42L
                     """,
                     "[1] 42",
@@ -2301,7 +2295,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             with self.subTest(code=code):
                 self.assert_text_result(
                     f"""
-                    hera::cell_options(jupyter.rich_display = TRUE)
+                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     {code}
                     """,
                     expected,
@@ -2328,7 +2322,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
 
             {
                 signalCondition(simpleError(
@@ -2373,7 +2367,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # A plot is rendered at the size and resolution of the jupyter.plot_*
         # options, and its metadata gives its size at jupyter.plot_scale.
         reply, messages = self.execute_helper(code="""
-            hera::cell_options(
+            .xr.api.cell_options(
                 jupyter.plot_width = 4,
                 jupyter.plot_height = 3,
                 jupyter.plot_res = 50,
@@ -2406,7 +2400,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # repr's plot options, set by notebooks written for IRkernel, are
         # still used, with a deprecation warning.
         reply, messages = self.execute_helper(code="""
-            hera::cell_options(
+            .xr.api.cell_options(
                 repr.plot.width = 4,
                 repr.plot.height = 3,
                 repr.plot.res = 50,
@@ -2436,7 +2430,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # A plot that cannot be rendered as the cell ends fails the cell
         # with R's error and the plot options, and the kernel stays usable.
         reply, messages = self.execute_helper(code="""
-            hera::cell_options(
+            .xr.api.cell_options(
                 jupyter.plot_width = 2,
                 jupyter.plot_height = 1,
                 jupyter.plot_res = 100,
@@ -2549,7 +2543,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
         self.execute_comm_helper(code="""
-            hera::cell_options(xeusr.cell.test = "temporary")
+            .xr.api.cell_options(xeusr.cell.test = "temporary")
 
             stopifnot(
                 identical(
@@ -2578,7 +2572,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.flush_channels()
 
         reply, _ = self.execute_helper(code="""
-            hera::cell_options(xeusr.cell.test = "temporary")
+            .xr.api.cell_options(xeusr.cell.test = "temporary")
             stop("intentional cell error")
         """)
 
@@ -4356,7 +4350,7 @@ class KernelShutdownTests(unittest.TestCase):
 
             reply = kc.execute_interactive(
                 """
-                cm <- hera::CommManager
+                cm <- .xr.api.comm_manager()
 
                 live_comms <- lapply(seq_len(100), function(i) {
                     comm <- cm$new_comm("xeusr_shutdown_test")
@@ -4407,8 +4401,8 @@ class KernelShutdownTests(unittest.TestCase):
 
 
 class RuntimeTests(unittest.TestCase):
-    """The kernel's R runtime belongs to the kernel: unloading hera or
-    detaching tools:xeus-r leaves the kernel usable. Each test runs its own
+    """The kernel's R runtime belongs to the kernel: it works without
+    hera, and detaching tools:xeus-r leaves the kernel usable. Each test runs its own
     kernel."""
 
     def execute(self, kc, code):
@@ -4422,13 +4416,17 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(reply["content"]["status"], "ok", reply["content"])
         return outputs
 
-    def test_unload_hera(self):
+    def test_without_hera(self):
         km, kc = start_new_kernel(kernel_name="xr")
 
         try:
-            self.execute(kc, 'unloadNamespace("hera")')
+            # hera is optional: the kernel attaches it if it is installed.
+            self.execute(
+                kc,
+                'if (isNamespaceLoaded("hera")) unloadNamespace("hera")',
+            )
 
-            # Values are still rendered, with hera's generics.
+            # Values are still rendered.
             for _ in range(2):
                 self.assertEqual(self.execute(kc, "1 + 1"), ["[1] 2"])
 
@@ -4480,7 +4478,9 @@ class RuntimeTests(unittest.TestCase):
 
             self.assertEqual(
                 self.execute(
-                    kc, "c(hera::is_xeusr(), is.null(hera::CommManager))"
+                    kc,
+                    "c(is.function(.xr.api.version), "
+                    "is.null(.xr.api.comm_manager()))",
                 ),
                 ["[1]  TRUE FALSE"],
             )

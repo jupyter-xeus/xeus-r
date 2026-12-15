@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
-# Usage: dev/test.sh [--platform native|wasm] [--cpp|--kernel|--r|--hera] [args]
+# Usage: dev/test.sh [--platform native|wasm] [--cpp|--kernel|--r] [args]
 #
-# Native runs the C++, kernel, R runtime and hera tests, or one of them.
+# Native runs the C++, kernel and R runtime tests, or one of them.
 # Arguments after --cpp go to CTest, after --kernel to pytest, after --r
 # to the R runtime tests, as a filter on their file names.
 # WebAssembly has only C++ tests, and its arguments go to CTest.
@@ -19,7 +19,6 @@ case "${1:-}" in
     --cpp) suite=cpp; shift ;;
     --kernel) suite=kernel; shift ;;
     --r) suite=r; shift ;;
-    --hera) suite=hera; shift ;;
 esac
 
 ctest_compact() {
@@ -57,13 +56,6 @@ r_tests() {
     )
 }
 
-hera_tests() {
-    (
-        unset R_HOME
-        Rscript --vanilla -e 'testthat::test_local("hera", reporter = "summary", stop_on_failure = TRUE)'
-    )
-}
-
 if [[ "$platform" == "wasm" ]]; then
     if [[ "$suite" != all && "$suite" != cpp ]]; then
         echo "WebAssembly has only C++ tests" >&2
@@ -83,21 +75,13 @@ case "$suite" in
     r)
         step_stream "Running R runtime tests" "R runtime tests passed" r_tests "$@"
         ;;
-    hera)
-        if [[ $# -gt 0 ]]; then
-            echo "The hera tests take no arguments" >&2
-            exit 2
-        fi
-        step_stream "Running hera tests" "Hera tests passed" hera_tests
-        ;;
     all)
         if [[ $# -gt 0 ]]; then
-            echo "To pass arguments, run one kind of test: pixi run test-cpp, test-kernel, test-r or test-hera" >&2
+            echo "To pass arguments, run one kind of test: pixi run test-cpp, test-kernel or test-r" >&2
             exit 2
         fi
         cpp_tests build
         step_stream "Running kernel tests" "Kernel tests passed" kernel_tests
         step_stream "Running R runtime tests" "R runtime tests passed" r_tests
-        step_stream "Running hera tests" "Hera tests passed" hera_tests
         ;;
 esac

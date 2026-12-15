@@ -8,7 +8,7 @@ namespace xeus_r::r
     // The kernel's R runtime: the R code of src/r, embedded in the kernel,
     // sourced into an environment that the kernel keeps for its lifetime.
     // R code reaches it as .xr.runtime in tools:xeus-r, where the runtime
-    // attaches its API for the hera package (src/r/api.R).
+    // attaches its API for R code, such as the hera package (src/r/api.R).
 
     // Sources the runtime, then initializes the session (runtime_init() in
     // src/r/init.R). Call it once, on the R thread, in an R execution

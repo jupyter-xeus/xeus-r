@@ -17,6 +17,6 @@ reason = "build, and the WebAssembly integration"
 review = "deep"
 
 [[critical]]
-paths = ["hera/", "src/r/api*", "include/xeus-r/"]
+paths = ["src/r/api*", "src/r/hera*", "src/r/render*", "include/xeus-r/"]
 reason = "interfaces other projects use: hera, the widget packages, embedders"
 review = "ecosystem"

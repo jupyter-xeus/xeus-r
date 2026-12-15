@@ -30,31 +30,6 @@ configure_wasm() {
 
     unset R_HOME
 
-    # Prepare hera using the target R configuration.
-    (
-        makeconf="$BUILD_PREFIX/lib/R/etc/Makeconf"
-        backup=$(mktemp)
-
-        cp "$makeconf" "$backup"
-        trap 'cp "$backup" "$makeconf"; rm -f "$backup"' EXIT
-
-        {
-            echo "R_HOME=${PREFIX}/lib/R"
-            cat "$PREFIX/lib/R/etc/Makeconf"
-        } > "$makeconf"
-
-        step "Building hera for WASM" "Built hera for WASM" \
-            "$BUILD_PREFIX/bin/R" CMD INSTALL ./hera \
-            --no-byte-compile \
-            --no-test-load \
-            --library="$BUILD_PREFIX/lib/R/library/"
-
-        rm -rf "$PREFIX/lib/R/library/hera"
-
-        cp -r "$BUILD_PREFIX/lib/R/library/hera" \
-            "$PREFIX/lib/R/library/hera"
-    )
-
     emcmake cmake -B "$build_dir" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_PREFIX_PATH="$PREFIX" \
@@ -66,7 +41,6 @@ configure_wasm() {
 }
 
 format_r
-document_hera "$@"
 
 if [[ "$platform" == "wasm" ]]; then
     build_dir="${XEUS_R_WASM_BUILD_DIR:-build-wasm}"
