@@ -76,7 +76,7 @@ hera_hint <- function(x) {
 
   the$hera_hinted <- TRUE
   cli::cli_inform(c(
-    "\U0001f4a1 Install {.pkg hera} to show HTML: {.url https://github.com/tadascience/hera}."
+    "\U0001f4a1 Install {.pkg hera} to show HTML: {.url https://github.com/r-jupyter/hera}."
   ))
   invisible(TRUE)
 }
