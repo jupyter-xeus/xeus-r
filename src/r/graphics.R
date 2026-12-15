@@ -84,12 +84,12 @@ plot_option_repr_name <- function(name) {
 # Records the plot options in effect when a plot is captured, so that it is
 # rendered as they were when it was drawn.
 graphics_annotate <- function(plot) {
-  attr(plot, "hera_plot_options") <- plot_options()
+  attr(plot, "xeusr_plot_options") <- plot_options()
   plot
 }
 
 send_plot <- function(plot) {
-  opts <- attr(plot, "hera_plot_options")
+  opts <- attr(plot, "xeusr_plot_options")
   if (is.null(opts)) {
     opts <- plot_options()
   }
@@ -213,7 +213,7 @@ plot_render_error <- function(cnd, mime, opts) {
 
   stop(errorCondition(
     message,
-    class = "hera_plot_render_error",
+    class = "xeusr_plot_render_error",
     call = NULL,
     parent = cnd
   ))

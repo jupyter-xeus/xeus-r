@@ -103,7 +103,7 @@ test_that("plots keep the options in effect when they were captured", {
   plot <- graphics_annotate(record_plot(plot(1:3)))
   withr::local_options(jupyter.plot_width = 9)
 
-  expect_identical(attr(plot, "hera_plot_options")$width, 3)
+  expect_identical(attr(plot, "xeusr_plot_options")$width, 3)
 })
 
 test_that("repr.plot.* options are used, with a deprecation warning", {
@@ -158,7 +158,7 @@ test_that("a plot that cannot be rendered is an error naming the plot size", {
 
   cnd <- expect_error(
     send_plot(plot),
-    class = "hera_plot_render_error"
+    class = "xeusr_plot_render_error"
   )
 
   expect_match(conditionMessage(cnd), "Unable to render the plot as image/png")

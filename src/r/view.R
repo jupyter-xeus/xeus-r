@@ -62,7 +62,7 @@ view_unavailable <- function(cnd) {
       "In a notebook, use print() or head() to show the data ",
       "in the cell's output."
     ),
-    class = "hera_view_unavailable",
+    class = "xeusr_view_unavailable",
     call = NULL,
     parent = cnd
   )

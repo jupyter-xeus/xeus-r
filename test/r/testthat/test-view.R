@@ -10,7 +10,7 @@ test_that("View() explains why the data viewer cannot open", {
   df <- data.frame(x = 1)
   cnd <- expect_error(
     xeus_view(df),
-    class = "hera_view_unavailable"
+    class = "xeusr_view_unavailable"
   )
 
   expect_match(conditionMessage(cnd), "X11 is not available", fixed = TRUE)
@@ -33,7 +33,7 @@ test_that("errors in View()'s data are not about the viewer", {
   local_utils_view(function(x, title) stop("X11 is not available"))
 
   cnd <- expect_error(xeus_view(stop("boom")), "boom")
-  expect_false(inherits(cnd, "hera_view_unavailable"))
+  expect_false(inherits(cnd, "xeusr_view_unavailable"))
 })
 
 test_that("printing a vignette dispatches to the kernel's method", {

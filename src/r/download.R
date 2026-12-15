@@ -167,6 +167,6 @@ connection_keep_file <- function(con, path) {
     onexit = TRUE
   )
 
-  attr(con, "hera_temporary_file") <- keeper
+  attr(con, "xeusr_temporary_file") <- keeper
   con
 }
