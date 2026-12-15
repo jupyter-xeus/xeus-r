@@ -8,12 +8,14 @@
 # The API version is bumped only by breaking changes. Capabilities name
 # what a kernel provides: hera checks the one a function needs before
 # using it.
+#
+# Updating a display needs display ids, which neither display function
+# takes yet: the API has no update_display capability until they do.
 
 api_version <- 1L
 
 api_capabilities <- c(
   "display",
-  "update_display",
   "clear_output",
   "text_plain",
   "comm",
@@ -27,10 +29,6 @@ api <- list(
 
   display_data = function(data = NULL, metadata = NULL) {
     display_data(data, metadata)
-  },
-
-  update_display_data = function(data = NULL, metadata = NULL) {
-    update_display_data(data, metadata)
   },
 
   clear_output = function(wait = FALSE) {

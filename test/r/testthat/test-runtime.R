@@ -42,3 +42,13 @@ test_that("tools:xeus-r is attached again when it was detached", {
   expect_true("tools:xeus-r" %in% search())
   expect_false(api_attach())
 })
+
+test_that("the API lists only capabilities it provides", {
+  info <- .xr.api.version()
+
+  expect_setequal(
+    info$capabilities,
+    c("display", "clear_output", "text_plain", "comm", "cell_options")
+  )
+  expect_false(exists(".xr.api.update_display_data"))
+})
