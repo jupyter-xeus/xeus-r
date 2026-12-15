@@ -402,7 +402,7 @@ conditions_input_unavailable <- function() {
       "Console input is not available:",
       "the frontend does not answer input requests (allow_stdin is false)."
     ),
-    class = "hera_input_unavailable",
+    class = "xeusr_input_unavailable",
     call = NULL
   )
 

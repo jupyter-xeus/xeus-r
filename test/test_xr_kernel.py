@@ -2441,7 +2441,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = reply["content"]
         self.assertEqual(content["status"], "error", content)
-        self.assertEqual(content["ename"], "hera_plot_render_error")
+        self.assertEqual(content["ename"], "xeusr_plot_render_error")
         self.assertIn("Unable to render the plot as image/png", content["evalue"])
         self.assertIn("2 x 1 in at 100 ppi", content["evalue"])
         self.assertIn("jupyter.plot_width", content["evalue"])
@@ -2462,7 +2462,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 content = reply["content"]
 
                 if content["status"] == "error":
-                    self.assertEqual(content["ename"], "hera_view_unavailable")
+                    self.assertEqual(content["ename"], "xeusr_view_unavailable")
                     self.assertIn("print() or head()", content["evalue"])
 
                 reply, _ = self.execute_helper(code="1 + 1")
@@ -3699,7 +3699,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = reply["content"]
         self.assertEqual(content["status"], "error", content)
-        self.assertEqual(content["ename"], "hera_input_unavailable")
+        self.assertEqual(content["ename"], "xeusr_input_unavailable")
         self.assertIn("allow_stdin is false", content["evalue"])
         self.assertEqual(
             len(self.message_contents(messages, "error")), 1
@@ -3735,7 +3735,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         reply, messages = self.execute_without_stdin("""
             tryCatch(
                 readline("> "),
-                hera_input_unavailable = function(e) "no input"
+                xeusr_input_unavailable = function(e) "no input"
             )
         """)
 
