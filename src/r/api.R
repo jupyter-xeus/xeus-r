@@ -5,13 +5,22 @@
 # contract between the kernel and hera: native routines and the rest of
 # the runtime are private to the kernel, and can change freely.
 #
-# The API version is bumped only by breaking changes. Capabilities name
-# what a kernel provides: hera checks the one a function needs before
-# using it.
+# Capabilities are the contract, so that the kernel and hera are updated
+# independently. A capability is one or more .xr.api.* functions with a
+# fixed contract: their arguments and behaviour. hera checks the capability
+# a function needs when it is called, and falls back or names the xeus-r
+# release that provides it.
+#
+# A capability never changes once released. A new contract is a new
+# capability, with new functions, and the old one stays for older versions
+# of hera, until a release removes it and says so. Adding a capability is
+# not a breaking change.
 #
 # Updating a display needs display ids, which neither display function
 # takes yet: the API has no update_display capability until they do.
 
+# The version of the description that .xr.api.version() returns, not of the
+# capabilities: it changes only if that description's shape does.
 api_version <- 1L
 
 api_capabilities <- c(
