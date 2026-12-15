@@ -145,7 +145,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     ]
     code_execute_result = [
         {"code": "6*7", "result": "[1] 42"},
-        {"code": ".xr.api.version()$version", "result": "[1] 1"},
+        {"code": '"comm" %in% .xr.api.info()$capabilities', "result": "[1] TRUE"},
         {"code": "identical(View, utils::View)", "result": "[1] TRUE"},
     ]
 
@@ -254,6 +254,21 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertEqual(len(results), 1)
         self.assertEqual(set(results[0]["data"]), {"text/plain"})
         self.assertIn("Sepal.Length", results[0]["data"]["text/plain"])
+
+    def test_api_info_names_the_kernel_version(self):
+        self.flush_channels()
+        msg_id = self.kc.kernel_info()
+        reply = self.kc.get_shell_msg(timeout=30)
+        self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
+        version = reply["content"]["implementation_version"]
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=".xr.api.info()$xeusr")
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(
+            results[0]["data"]["text/plain"], f'[1] "{version}"'
+        )
 
     def test_htmlwidget_without_jupyter_htmlwidgets(self):
         reply, messages = self.execute_helper(code="""
@@ -4479,7 +4494,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(
                 self.execute(
                     kc,
-                    "c(is.function(.xr.api.version), "
+                    "c(is.function(.xr.api.info), "
                     "is.null(.xr.api.comm_manager()))",
                 ),
                 ["[1]  TRUE FALSE"],
