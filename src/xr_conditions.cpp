@@ -189,6 +189,30 @@ namespace xeus_r::r
             {
                 // Preserve the error's name and message.
             }
+
+            // Its structure, when a frontend extension wants it.
+            try
+            {
+                safe_execute([&]() {
+                    auto bundle = invoke_runtime_fn(
+                        "error_data_bundle",
+                        condition
+                    );
+
+                    if (bundle.data() != R_NilValue)
+                    {
+                        cpp11::list fields(bundle.data());
+                        error.data = rendered_value{
+                            cpp11::as_cpp<std::string>(fields["data"]),
+                            cpp11::as_cpp<std::string>(fields["metadata"])
+                        };
+                    }
+                });
+            }
+            catch (...)
+            {
+                // The error shows as text.
+            }
         }
         else if (has_traceback)
         {

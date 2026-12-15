@@ -74,6 +74,12 @@ conditions_handle_error <- function(cnd) {
 
   conditions_observe(cnd)
 
+  # The calls that led to the error, while a frontend extension wants
+  # them (error_data.R).
+  if (error_data_enabled()) {
+    error_data_capture(cnd, frame)
+  }
+
   # signalCondition() runs calling handlers and returns: R's default
   # error handling does not follow, so there is nothing to suppress.
   # rlang's abort() is the exception: after signalling, it prints the
@@ -231,6 +237,10 @@ conditions_reset <- function() {
 
   if (!is.null(cell)) {
     cell$condition <- NULL
+    cell$error_trace <- NULL
+    cell$error_trace_top <- 0L
+    cell$error_cnd <- NULL
+    cell$error_text <- NULL
     cell$previous_traceback <- conditions_traceback()
   }
 

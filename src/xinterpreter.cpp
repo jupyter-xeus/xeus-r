@@ -602,6 +602,16 @@ void interpreter::execute_request_impl(
             const auto& error = *outcome.error;
 
             if (!config.silent) {
+                // The error's structure, for frontend extensions, before
+                // the error (src/r/error_data.R).
+                if (error.data) {
+                    display_data(
+                        nl::json::parse(error.data->data),
+                        nl::json::parse(error.data->metadata),
+                        nl::json::object()
+                    );
+                }
+
                 publish_execution_error(
                     error.name,
                     error.message,
