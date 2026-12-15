@@ -87,21 +87,6 @@ while char := sys.stdin.read(1):
     fi
 }
 
-document_hera() {
-    local arg
-
-    for arg in "$@"; do
-        if [[ "$arg" == "--fresh" ]]; then
-            step "Generating hera documentation" "Hera documentation ready" \
-                ./dev/document.sh --fresh
-            return $?
-        fi
-    done
-
-    step "Checking hera documentation" "Hera documentation ready" \
-        ./dev/document.sh
-}
-
 format_r() {
     step "Formatting R code" "R code formatting ready" \
         ./dev/format.sh

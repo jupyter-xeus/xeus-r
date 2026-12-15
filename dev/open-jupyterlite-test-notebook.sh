@@ -36,7 +36,6 @@ step "Building JupyterLite" "Built JupyterLite" \
     --lite-dir "$lite_dir" \
     --output-dir "$lite_dir/dist" \
     --XeusAddon.prefix="$host_prefix" \
-    --XeusAddon.mounts="$host_prefix/lib/R/library/hera:/lib/R/library/hera" \
     --XeusAddon.mounts="$repo_dir/wasm_patches/Rprofile.site:/lib/R/etc" \
     --XeusAddon.mounts="$repo_dir/wasm_patches/.Rprofile:/home/web_user" \
     --XeusAddon.default_channels=https://repo.prefix.dev/emscripten-forge-4x \

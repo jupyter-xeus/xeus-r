@@ -112,45 +112,6 @@ find_package(cpp11 REQUIRED QUIET)
 message(STATUS "Found cpp11: ${cpp11_VERSION}")
 message(VERBOSE "cpp11 headers: ${cpp11_INCLUDE_DIR}")
 
-# Install R package hera
-# ======================
-
-# When cross-compiling, hera should be installed before building the project
-if(XEUS_R_CROSS_COMPILING)
-    if(NOT EXISTS "${R_HOME}/library/hera")
-        message(FATAL_ERROR "R 📦 hera is not installed")
-    endif()
-else()
-
-    execute_process(
-        COMMAND "${R_COMMAND}" CMD INSTALL
-            --preclean
-            --no-staged-install
-            --build
-            "--library=${R_LIBRARY_DIR}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/hera"
-        RESULT_VARIABLE hera_result
-        OUTPUT_VARIABLE hera_output
-        ERROR_VARIABLE hera_output
-    )
-    if(NOT hera_result STREQUAL "0")
-        message(FATAL_ERROR "Hera installation failed with return code ${hera_result}:\n${hera_output}")
-    endif()
-
-    message(VERBOSE "${hera_output}")
-
-    file(STRINGS
-        "${R_LIBRARY_DIR}/hera/DESCRIPTION"
-        hera_version
-        REGEX "^Version:"
-    )
-
-    string(REGEX REPLACE "^Version:[ \t]*" "" hera_version "${hera_version}")
-    string(STRIP "${hera_version}" hera_version)
-
-    message(STATUS "Installed 📦 hera version ${hera_version}")
-endif()
-
 # Configuration
 # =============
 
