@@ -11,7 +11,7 @@ The project supports two execution targets:
 
 The kernel's R code, its runtime, is in `src/r/`: it is embedded in the kernel at build time and sourced at startup into an environment that the kernel owns (`src/xr_runtime.cpp`). It attaches its API for R code to the search path as `tools:xeus-r`.
 
-[hera](https://github.com/tadascience/hera), the R package of the kernel's extension points, such as `mime_bundle()` and `display()`, is developed in its own repository. It calls the kernel only through the `.xr.api.*` functions of `tools:xeus-r` (`src/r/api.R`). The kernel works without hera: it attaches hera at startup when it is installed, and represents a value with hera's `mime_bundle()` only when hera has a method for its class (`src/r/hera.R`, `src/r/render.R`).
+[hera](https://github.com/r-jupyter/hera), the R package of the kernel's extension points, such as `mime_bundle()` and `display()`, is developed in its own repository. It calls the kernel only through the `.xr.api.*` functions of `tools:xeus-r` (`src/r/api.R`). The kernel works without hera: it attaches hera at startup when it is installed, and represents a value with hera's `mime_bundle()` only when hera has a method for its class (`src/r/hera.R`, `src/r/render.R`).
 
 Changes should preserve compatibility with both execution targets unless explicitly scoped otherwise.
 
