@@ -204,6 +204,25 @@ find_package_handle_standard_args(R
     VERSION_VAR R_VERSION
 )
 
+# libR as a shared library target, R::R, where R provides one. A shared
+# library that links it privately, such as libxeus-r, then tells the linker
+# where to find it when an executable links that library (-rpath-link on
+# Linux). Without it, linking relies on flags that the compiler packages
+# may or may not set. R_LINK_LIBRARY is what to link: R::R, or the library
+# file otherwise, as on Windows and WebAssembly.
+set(R_LINK_LIBRARY "${R_LIBRARY_BASE}")
+
+if(R_FOUND AND UNIX AND NOT EMSCRIPTEN
+        AND R_LIBRARY_BASE MATCHES "${CMAKE_SHARED_LIBRARY_SUFFIX}$")
+    if(NOT TARGET R::R)
+        add_library(R::R SHARED IMPORTED)
+        set_target_properties(R::R PROPERTIES
+            IMPORTED_LOCATION "${R_LIBRARY_BASE}"
+        )
+    endif()
+    set(R_LINK_LIBRARY R::R)
+endif()
+
 message(VERBOSE "R headers: ${R_INCLUDE_DIR}")
 message(VERBOSE "R library: ${R_LIBRARY_BASE}")
 message(VERBOSE "R BLAS: ${R_LIBRARY_BLAS}")

@@ -67,7 +67,7 @@ fi
 
 case "$suite" in
     cpp)
-        cpp_tests build "$@"
+        cpp_tests "${XEUS_R_BUILD_DIR:-build}" "$@"
         ;;
     kernel)
         step_stream "Running kernel tests" "Kernel tests passed" kernel_tests "$@"
@@ -80,7 +80,7 @@ case "$suite" in
             echo "To pass arguments, run one kind of test: pixi run test-cpp, test-kernel or test-r" >&2
             exit 2
         fi
-        cpp_tests build
+        cpp_tests "${XEUS_R_BUILD_DIR:-build}"
         step_stream "Running kernel tests" "Kernel tests passed" kernel_tests
         step_stream "Running R runtime tests" "R runtime tests passed" r_tests
         ;;

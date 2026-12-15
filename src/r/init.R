@@ -55,6 +55,7 @@ runtime_init <- function() {
   get("lockBinding", envir = baseenv())("print.vignette", ns_utils)
 
   the$comm_manager <- CommManagerClass$new()
+  error_data_init()
 
   init_options()
   view_install()

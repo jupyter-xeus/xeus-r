@@ -46,7 +46,7 @@ if [[ "$platform" == "wasm" ]]; then
     build_dir="${XEUS_R_WASM_BUILD_DIR:-build-wasm}"
     configure_wasm "$@"
 else
-    build_dir=build
+    build_dir="${XEUS_R_BUILD_DIR:-build}"
     cmake -B "$build_dir" "$@"
 fi
 
