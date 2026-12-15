@@ -661,24 +661,12 @@ void interpreter::execute_request_impl(
 
 void interpreter::configure_impl()
 {
-    using namespace cpp11::literals;
-
     invoke_r([]() {
         r::runtime_load();
 
-        // hera provides the R functions of notebooks, such as display(),
-        // and the generics that values are rendered with.
-        auto require = cpp11::package("base")["require"];
-
-        cpp11::logicals out(
-            require("hera", "quietly"_nm = true)
-        );
-
-        if (!cpp11::as_cpp<bool>(out)) {
-            throw std::runtime_error(
-                "Unable to load the hera package"
-            );
-        }
+        // hera, the package of the kernel's extension points, is optional:
+        // it is attached if installed (src/r/hera.R).
+        r::invoke_runtime_fn("hera_attach");
     });
 }
 
