@@ -145,7 +145,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     ]
     code_execute_result = [
         {"code": "6*7", "result": "[1] 42"},
-        {"code": "is_xeusr()", "result": "[1] TRUE"},
+        {"code": '"comm" %in% .xr.api.info()$capabilities', "result": "[1] TRUE"},
         {"code": "identical(View, utils::View)", "result": "[1] TRUE"},
     ]
 
@@ -154,12 +154,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
         {"code": "ggplot2::ggplot(iris, ggplot2::aes(Sepal.Length, Sepal.Width)) + ggplot2::geom_point()", "mime": "image/png"}, 
-        {"code": "display(head(iris))", "mime": "text/plain"},
-        {"code": "display(htmltools::h1('hi'))", "mime": "text/html"},
+        {"code": ".xr.api.display_data(list('text/plain' = 'hi'))", "mime": "text/plain"},
+        {"code": ".xr.api.display_data(list('text/html' = '<h1>hi</h1>'))", "mime": "text/html"},
     ]
     
     # code_page_something = "?cat"
-    code_clear_output = "clear_output()"
+    code_clear_output = ".xr.api.clear_output()"
     code_generate_error = "stop('ouch')"
     # Inspection finds nothing until it is redesigned (#289): see
     # test_inspect_finds_nothing.
@@ -242,50 +242,45 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result('isNamespaceLoaded("evaluate")', "[1] FALSE")
 
-    def test_display_without_irdisplay_or_repr(self):
-        # Data frames are shown as print() shows them: a requested type
-        # that a value cannot be represented as is left out.
+    def test_result_without_irdisplay_or_repr(self):
+        # Data frames are shown as print() shows them.
         reply, messages = self.execute_helper(code="""
             stopifnot(!isNamespaceLoaded("IRdisplay"), !isNamespaceLoaded("repr"))
-            display(head(iris), mimetypes = c("text/plain", "text/html"))
+            head(iris)
         """)
 
         self.assertEqual(reply["content"]["status"], "ok", reply["content"])
-        displays = self.message_contents(messages, "display_data")
-        self.assertEqual(len(displays), 1)
-        self.assertEqual(set(displays[0]["data"]), {"text/plain"})
-        self.assertIn("Sepal.Length", displays[0]["data"]["text/plain"])
-        self.assertEqual(self.message_contents(messages, "execute_result"), [])
-
-    def test_display_uses_mime_bundle_methods(self):
-        # display() and cell results use the same mime_bundle() methods,
-        # and display() adds its metadata.
-        reply, messages = self.execute_helper(code="""
-            local({
-                mime_types.xeusr_shown <- function(x) c("text/plain", "text/html")
-                mime_bundle.xeusr_shown <- function(x, mimetypes = mime_types(x), ...) {
-                    list(
-                        data = list("text/plain" = "shown", "text/html" = "<b>shown</b>"),
-                        metadata = list()
-                    )
-                }
-                registerS3method("mime_types", "xeusr_shown", mime_types.xeusr_shown, envir = asNamespace("hera"))
-                registerS3method("mime_bundle", "xeusr_shown", mime_bundle.xeusr_shown, envir = asNamespace("hera"))
-            })
-            x <- structure(1, class = "xeusr_shown")
-            display(x, note = "displayed")
-            x
-        """)
-
-        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
-        displays = self.message_contents(messages, "display_data")
         results = self.message_contents(messages, "execute_result")
-        self.assertEqual(len(displays), 1)
         self.assertEqual(len(results), 1)
-        expected = {"text/plain": "shown", "text/html": "<b>shown</b>"}
-        self.assertEqual(displays[0]["data"], expected)
-        self.assertEqual(displays[0]["metadata"], {"note": "displayed"})
-        self.assertEqual(results[0]["data"], expected)
+        self.assertEqual(set(results[0]["data"]), {"text/plain"})
+        self.assertIn("Sepal.Length", results[0]["data"]["text/plain"])
+
+    def test_api_info_names_the_kernel_version(self):
+        self.flush_channels()
+        msg_id = self.kc.kernel_info()
+        reply = self.kc.get_shell_msg(timeout=30)
+        self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
+        version = reply["content"]["implementation_version"]
+        self.flush_channels()
+
+        reply, messages = self.execute_helper(code=".xr.api.info()$xeusr")
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(
+            results[0]["data"]["text/plain"], f'[1] "{version}"'
+        )
+
+    def test_htmlwidget_without_jupyter_htmlwidgets(self):
+        reply, messages = self.execute_helper(code="""
+            structure(list(), class = c("leaflet", "htmlwidget"))
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertIn(
+            "jupyter.htmlwidgets", results[0]["data"]["text/plain"]
+        )
 
     def test_inspect_finds_nothing(self):
         self.flush_channels()
@@ -319,7 +314,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             for (i in 1:20) {
                 cat("out", i, "\\n")
                 message("err ", i)
-                display_data(list("text/html" = paste0("<b>", i, "</b>")))
+                .xr.api.display_data(list("text/html" = paste0("<b>", i, "</b>")))
             }
         """)
 
@@ -522,16 +517,15 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         )
 
     def test_protocol_reply_after_internal_failure(self):
-        # A failure outside R evaluation, here hera's render_value()
+        # A failure outside R evaluation, here the runtime's render_value()
         # returning invalid JSON, must still end the request with
         # exactly one error reply and its idle status, in both REPLs,
         # and leave the kernel usable.
         self.execute_comm_helper(code="""
             local({
-                ns <- asNamespace("hera")
+                ns <- .xr.runtime
                 original <- get("render_value", envir = ns)
                 assign("xeusr_render_value", original, envir = globalenv())
-                unlockBinding("render_value", ns)
                 assign(
                     "render_value",
                     function(obj) {
@@ -542,7 +536,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     },
                     envir = ns
                 )
-                lockBinding("render_value", ns)
             })
             invisible(NULL)
         """)
@@ -551,12 +544,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             reply, messages = self.execute_request_helper("42L")
         finally:
             self.execute_comm_helper(code="""
-                local({
-                    ns <- asNamespace("hera")
-                    unlockBinding("render_value", ns)
-                    assign("render_value", xeusr_render_value, envir = ns)
-                    lockBinding("render_value", ns)
-                })
+                assign("render_value", xeusr_render_value, envir = .xr.runtime)
                 rm(xeusr_render_value)
                 invisible(NULL)
             """)
@@ -659,13 +647,13 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             silent_execution_runs <- get0("silent_execution_runs", ifnotfound = 0L) + 1L
             cat("silent stdout")
             message("silent stderr")
-            hera:::hera_dot_call(
+            .xr.runtime$kernel_call(
                 "xeusr_display_data", '{"text/plain":"silent display"}', "{}"
             )
-            hera:::hera_dot_call(
+            .xr.runtime$kernel_call(
                 "xeusr_update_display_data", '{"text/plain":"silent update"}', "{}"
             )
-            hera:::hera_dot_call("xeusr_clear_output", FALSE)
+            .xr.runtime$kernel_call("xeusr_clear_output", FALSE)
             42L
         """
 
@@ -733,17 +721,31 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     invisible(gc())
                 """)
 
-    def test_htmlwidget(self):
+    def test_html_tags_without_hera(self):
+        # Without hera, htmltools tags are shown as their HTML source, and
+        # a hint suggests hera, once.
         self.flush_channels()
-        reply, output_msgs = self.execute_helper(code="library('htmltools'); h1('hello')")
-        data = output_msgs[0]['content']['data']
-        self.assertEqual(len(data), 2, data.keys())
-        self.assertIn("<html>", data["text/html"])
-        self.assertEqual(
-            output_msgs[0]['content']['metadata']["text/html"],
-            {"isolated": True},
-        )
-        self.assertIn("<h1>hello</h1>", data["text/html"])
+        # The kernel is shared with other tests, which may have shown it.
+        self.execute_helper(code=".xr.runtime$the$hera_hinted <- FALSE")
+        code = 'if (!nzchar(system.file(package = "hera"))) htmltools::h1("hello")'
+
+        for hinted in (True, False):
+            reply, messages = self.execute_helper(code=code)
+            self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+            results = self.message_contents(messages, "execute_result")
+            if not results:
+                self.skipTest("hera is installed")
+            self.assertEqual(len(results), 1)
+            self.assertEqual(set(results[0]["data"]), {"text/plain"})
+            self.assertEqual(results[0]["data"]["text/plain"], "<h1>hello</h1>")
+
+            # cli writes the hint to stdout in an interactive session.
+            hints = [
+                m["text"] for m in self.message_contents(messages, "stream")
+                if "tadascience/hera" in m["text"]
+            ]
+            self.assertEqual(len(hints), 1 if hinted else 0, hints)
 
     @unittest.skipUnless(
         os.name == "nt",
@@ -829,7 +831,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
                 data <- paste0('{"text/plain":"', text, '"}')
 
-                hera:::hera_dot_call(
+                .xr.runtime$kernel_call(
                     "xeusr_display_data", data, "{}"
                 )
             })
@@ -862,7 +864,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     any(charToRaw(data) == as.raw(233))
                 )
 
-                hera:::hera_dot_call(
+                .xr.runtime$kernel_call(
                     "xeusr_display_data", data, "{}"
                 )
             })
@@ -1152,7 +1154,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.execute_comm_helper(code="""
             print.xeusr_interrupt_render <- function(x, ...) {
-                hera:::hera_dot_call(
+                .xr.runtime$kernel_call(
                     "xeusr_display_data",
                     '{"text/plain":"XEUSR_INTERRUPT_READY"}',
                     "{}"
@@ -1165,7 +1167,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         try:
             reply, messages = self.execute_interrupt_helper("""
-                hera::cell_options(
+                .xr.api.cell_options(
                     jupyter.rich_display = TRUE
                 )
 
@@ -1182,7 +1184,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Interrupted",
             )
 
-            trace = "\n".join(content["traceback"])
+            self.assertEqual(content["traceback"], ["Interrupted"])
+            trace = self.r_traceback()
 
             self.assertIn("Sys.sleep(10)", trace)
             self.assertIn("print.xeusr_interrupt_render", trace)
@@ -1198,7 +1201,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.flush_channels()
 
         reply, _ = self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             comm <- cm$new_comm("xeusr_gc_test")
             comm_id <- comm$id
             comm$open()
@@ -1228,7 +1231,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.flush_channels()
 
         reply, _ = self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
 
             comm_ids <- vapply(seq_len(100), function(i) {
                 comm <- cm$new_comm("xeusr_gc_stress")
@@ -1259,7 +1262,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_gc_callback_test"
 
         self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             callback_called <- FALSE
 
             gc_message_handler <- function(msg) {
@@ -1312,7 +1315,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_comm_close_from_r(self):
         reply, messages = self.execute_comm_helper(code="""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             comm <- cm$new_comm("xeusr_close_test")
             comm_id <- comm$id
 
@@ -1348,7 +1351,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_comm_message_numbers(self):
         reply, messages = self.execute_comm_helper(code="""
-            comm <- hera::CommManager$new_comm("xeusr_numbers_test")
+            comm <- .xr.api.comm_manager()$new_comm("xeusr_numbers_test")
             comm$open(data = list(x = pi, v = c(1, NA, NaN, Inf)))
             comm$close()
             rm(comm)
@@ -1374,7 +1377,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_frontend_close_test"
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             close_called <- FALSE
 
             close_handler <- function(msg) {{
@@ -1428,7 +1431,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_handler_replacement_test"
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             events <- character()
 
             cm$register_comm_target(
@@ -1500,7 +1503,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         comm_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
 
             cm$register_comm_target(
                 "{target_name}",
@@ -1551,7 +1554,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         rejected_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             callback_count <- 0L
 
             cm$register_comm_target(
@@ -1622,7 +1625,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         second_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             events <- character()
 
             cm$register_comm_target(
@@ -1695,7 +1698,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         target_name = "xeusr_target_reregister_from_r_test"
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
 
             first_comm <- cm$new_comm("{target_name}")
             first_id <- first_comm$id
@@ -1743,7 +1746,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     def test_native_exception_boundary(self):
         self.execute_comm_helper(code="""
             err <- tryCatch(
-                hera:::hera_dot_call(
+                .xr.runtime$kernel_call(
                     "xeusr_display_data",
                     "invalid JSON",
                     "{}"
@@ -1768,7 +1771,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         second_id = uuid4().hex
 
         self.execute_comm_helper(code=f"""
-            cm <- hera::CommManager
+            cm <- .xr.api.comm_manager()
             events <- character()
 
             cm$register_comm_target(
@@ -1866,7 +1869,22 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         for key in ("ename", "evalue", "traceback"):
             self.assertEqual(errors[0][key], content[key])
 
+        # The error is the cell's last output: no backtrace follows it.
+        types = [msg["msg_type"] for msg in messages]
+        self.assertNotIn("display_data", types[types.index("error") + 1:], types)
+
         return content
+
+    def r_traceback(self):
+        # What R's traceback() prints for the last error.
+        _, messages = self.execute_comm_helper(code="traceback()")
+
+        return "".join(
+            msg["content"]["text"]
+            for msg in messages
+            if msg["msg_type"] == "stream"
+            and msg["content"]["name"] == "stdout"
+        )
 
     def assert_text_result(self, code, expected):
         self.flush_channels()
@@ -1953,7 +1971,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Interrupted",
         )
 
-        trace = "\n".join(content["traceback"])
+        self.assertEqual(content["traceback"], ["Interrupted"])
+        trace = self.r_traceback()
 
         self.assertIn("Sys.sleep(10)", trace)
         self.assertIn("xeusr_interrupt_wait()", trace)
@@ -2104,7 +2123,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         try:
             reply, messages = self.execute_interrupt_helper("""
-                hera::cell_options(
+                .xr.api.cell_options(
                     jupyter.rich_display = FALSE
                 )
 
@@ -2121,7 +2140,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Interrupted",
             )
 
-            trace = "\n".join(content["traceback"])
+            self.assertEqual(content["traceback"], ["Interrupted"])
+            trace = self.r_traceback()
 
             self.assertIn("Sys.sleep(10)", trace)
             self.assertIn("print.xeusr_interrupt_print", trace)
@@ -2148,18 +2168,21 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_render_object
             """,
             "simpleError",
             "Intentional rendering error",
         )
 
-        trace = "\n".join(content["traceback"])
+        self.assertEqual(
+            content["traceback"],
+            ["Error in print.xeusr_render_error(x) : Intentional rendering error"],
+        )
+        trace = self.r_traceback()
 
-        self.assertIn("print.xeusr_render_error", trace)
-        self.assertIn("stop(", trace)
-        self.assertIn("cell-", trace)
+        self.assertIn("print.xeusr_render_error(x)", trace)
+        self.assertIn('stop("Intentional rendering error")', trace)
 
         self.execute_comm_helper(code="""
             rm(print.xeusr_render_error, xeusr_render_object)
@@ -2183,14 +2206,16 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_custom_object
             """,
             "xeusr_rendering_error",
             "Custom rendering failure",
         )
 
-        self.assertTrue(content["traceback"])
+        self.assertEqual(
+            content["traceback"], ["Error: Custom rendering failure"]
+        )
 
         _, messages = self.execute_comm_helper(code="""
             traceback()
@@ -2203,15 +2228,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             and msg["content"]["name"] == "stdout"
         )
 
-        # The traceback is the error, then traceback()'s frames.
-        self.assertEqual(
-            content["traceback"][:3],
-            ["Error: Custom rendering failure", "", "Traceback:"],
-        )
-        self.assertEqual(
-            output.strip(),
-            "\n".join(content["traceback"][3:]).strip(),
-        )
+        # R's traceback() still lists every frame.
+        self.assertIn("print.xeusr_custom_render", output)
 
         self.execute_comm_helper(code="""
             rm(print.xeusr_custom_render, xeusr_custom_object)
@@ -2236,7 +2254,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_nonfatal_object
             """,
             "Successfully rendered",
@@ -2267,7 +2285,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             with self.subTest(iteration=i):
                 self.assert_native_error(
                     """
-                    hera::cell_options(jupyter.rich_display = TRUE)
+                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     xeusr_recovery_object
                     """,
                     "simpleError",
@@ -2281,7 +2299,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
                 self.assert_text_result(
                     """
-                    hera::cell_options(jupyter.rich_display = TRUE)
+                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     42L
                     """,
                     "[1] 42",
@@ -2308,7 +2326,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             with self.subTest(code=code):
                 self.assert_text_result(
                     f"""
-                    hera::cell_options(jupyter.rich_display = TRUE)
+                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     {code}
                     """,
                     expected,
@@ -2335,7 +2353,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            hera::cell_options(jupyter.rich_display = TRUE)
+            .xr.api.cell_options(jupyter.rich_display = TRUE)
 
             {
                 signalCondition(simpleError(
@@ -2380,7 +2398,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # A plot is rendered at the size and resolution of the jupyter.plot_*
         # options, and its metadata gives its size at jupyter.plot_scale.
         reply, messages = self.execute_helper(code="""
-            hera::cell_options(
+            .xr.api.cell_options(
                 jupyter.plot_width = 4,
                 jupyter.plot_height = 3,
                 jupyter.plot_res = 50,
@@ -2413,7 +2431,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # repr's plot options, set by notebooks written for IRkernel, are
         # still used, with a deprecation warning.
         reply, messages = self.execute_helper(code="""
-            hera::cell_options(
+            .xr.api.cell_options(
                 repr.plot.width = 4,
                 repr.plot.height = 3,
                 repr.plot.res = 50,
@@ -2443,7 +2461,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # A plot that cannot be rendered as the cell ends fails the cell
         # with R's error and the plot options, and the kernel stays usable.
         reply, messages = self.execute_helper(code="""
-            hera::cell_options(
+            .xr.api.cell_options(
                 jupyter.plot_width = 2,
                 jupyter.plot_height = 1,
                 jupyter.plot_res = 100,
@@ -2454,7 +2472,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = reply["content"]
         self.assertEqual(content["status"], "error", content)
-        self.assertEqual(content["ename"], "hera_plot_render_error")
+        self.assertEqual(content["ename"], "xeusr_plot_render_error")
         self.assertIn("Unable to render the plot as image/png", content["evalue"])
         self.assertIn("2 x 1 in at 100 ppi", content["evalue"])
         self.assertIn("jupyter.plot_width", content["evalue"])
@@ -2475,7 +2493,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 content = reply["content"]
 
                 if content["status"] == "error":
-                    self.assertEqual(content["ename"], "hera_view_unavailable")
+                    self.assertEqual(content["ename"], "xeusr_view_unavailable")
                     self.assertIn("print() or head()", content["evalue"])
 
                 reply, _ = self.execute_helper(code="1 + 1")
@@ -2556,7 +2574,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         """)
 
         self.execute_comm_helper(code="""
-            hera::cell_options(xeusr.cell.test = "temporary")
+            .xr.api.cell_options(xeusr.cell.test = "temporary")
 
             stopifnot(
                 identical(
@@ -2585,7 +2603,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.flush_channels()
 
         reply, _ = self.execute_helper(code="""
-            hera::cell_options(xeusr.cell.test = "temporary")
+            .xr.api.cell_options(xeusr.cell.test = "temporary")
             stop("intentional cell error")
         """)
 
@@ -2702,9 +2720,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Formatted: Original message",
         )
 
-        trace = "\n".join(content["traceback"])
-
-        self.assertIn("xeusr_custom_message_fail()", trace)
+        self.assertEqual(content["traceback"], ["Error: Formatted: Original message"])
+        self.assertIn("xeusr_custom_message_fail()", self.r_traceback())
 
         self.execute_comm_helper(code="""
             rm(
@@ -2752,10 +2769,9 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "Snapshot test",
         )
 
-        trace = "\n".join(content["traceback"])
-
-        self.assertIn("xeusr_snapshot_fail()", trace)
-        self.assertNotIn("xeusr_replaced_traceback", trace)
+        # The error as the console prints it: R's .Traceback, which the
+        # condition's message replaced, is not used.
+        self.assertEqual(content["traceback"], ["Error: Snapshot test"])
 
         self.execute_comm_helper(code="""
             stopifnot(
@@ -2808,7 +2824,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         trace = "\n".join(content["traceback"])
 
-        self.assertIn("xeusr_formatting_fail()", trace)
         self.assertIn("Original execution failure", trace)
         self.assertNotIn("Secondary formatting failure", trace)
 
@@ -2893,9 +2908,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             )
             self.assertTrue(content["evalue"])
             self.assertTrue(content["traceback"])
-
-            trace = "\n".join(content["traceback"])
-            self.assertIn("xeusr_recurse()", trace)
+            self.assertIn("xeusr_recurse()", self.r_traceback())
 
             errors = [
                 msg["content"]
@@ -2917,7 +2930,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             """)
 
     def test_native_traceback_without_condition(self):
-        # hera restores its global calling handlers at each cell, so the
+        # The kernel restores its global calling handlers at each cell, so the
         # cell that fails removes them itself: the error then reaches R's
         # default handler unobserved.
         self.execute_comm_helper(code="""
@@ -3006,7 +3019,11 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 reply, messages, "simpleError", "Original error"
             )
 
-            trace = "\n".join(content["traceback"])
+            self.assertEqual(
+                content["traceback"],
+                ["Error in xeusr_error_g() : Original error"],
+            )
+            trace = self.r_traceback()
 
             self.assertIn("xeusr_error_f()", trace)
             self.assertIn("xeusr_error_g()", trace)
@@ -3147,7 +3164,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Original error",
             )
 
-            self.assertEqual(content["traceback"], [])
+            self.assertEqual(content["traceback"], ["Error: Original error"])
 
             self.execute_comm_helper(code="""
                 stopifnot(
@@ -3214,7 +3231,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Original error",
             )
 
-            self.assertEqual(content["traceback"], [])
+            self.assertEqual(content["traceback"], ["Error: Original error"])
 
             stderr = "".join(
                 msg["content"]["text"]
@@ -3233,7 +3250,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             print("\nRecursive error reply:", content)
 
             self.assertEqual(content["status"], "error")
-            self.assertEqual(content["traceback"], [])
+            self.assertEqual(content["traceback"], ["Error: Original error"])
 
             errors = [
                 msg["content"]
@@ -3427,7 +3444,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 content["evalue"],
             )
 
-            trace = "\n".join(content["traceback"])
+            trace = self.r_traceback()
 
             self.assertIn("xeusr_warning_fail()", trace)
             self.assertIn('warning("First warning")', trace)
@@ -3505,12 +3522,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             reply, messages, "simpleError", "ouch"
         )
 
-        trace = content["traceback"]
-        self.assertEqual(
-            trace[:3], ["Error in xeusr_failing() : ouch", "", "Traceback:"]
-        )
-        self.assertIn('stop("ouch")', trace[3])
-        self.assertIn("xeusr_failing()", trace[-1])
+        self.assertEqual(content["traceback"], ["Error in xeusr_failing() : ouch"])
+
+        # As in a console, the error alone: traceback() lists the frames.
+        trace = self.r_traceback()
+        self.assertIn('stop("ouch")', trace)
+        self.assertIn("xeusr_failing()", trace)
 
         self.execute_helper(code="rm(xeusr_failing)")
 
@@ -3540,28 +3557,10 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 "Deep error",
             )
 
-            # The error, then the frames.
             self.assertEqual(
-                content["traceback"][:3],
-                ["Error in xeusr_deep_error(n - 1L) : Deep error", "", "Traceback:"],
+                content["traceback"],
+                ["Error in xeusr_deep_error(n - 1L) : Deep error"],
             )
-            trace = content["traceback"][3:]
-
-            self.assertEqual(len(trace), 101)
-
-            self.assertEqual(
-                trace[50],
-                "... 52 traceback frames omitted ...",
-            )
-
-            self.assertTrue(trace[0].startswith("152: "))
-            self.assertIn('stop("Deep error")', trace[0])
-
-            self.assertTrue(trace[49].startswith("103: "))
-            self.assertTrue(trace[51].startswith("50: "))
-
-            self.assertTrue(trace[-1].startswith("1: "))
-            self.assertIn("xeusr_deep_error(150L)", trace[-1])
 
             self.execute_comm_helper(code="""
                 stopifnot(
@@ -3712,7 +3711,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = reply["content"]
         self.assertEqual(content["status"], "error", content)
-        self.assertEqual(content["ename"], "hera_input_unavailable")
+        self.assertEqual(content["ename"], "xeusr_input_unavailable")
         self.assertIn("allow_stdin is false", content["evalue"])
         self.assertEqual(
             len(self.message_contents(messages, "error")), 1
@@ -3748,7 +3747,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         reply, messages = self.execute_without_stdin("""
             tryCatch(
                 readline("> "),
-                hera_input_unavailable = function(e) "no input"
+                xeusr_input_unavailable = function(e) "no input"
             )
         """)
 
@@ -3829,15 +3828,121 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         lines = ["Can't do that.", "Some information.", "Something went wrong."]
         evalue = re.sub(r"\x1b\[[0-9;]*m", "", content["evalue"])
-        traceback = "\n".join(content["traceback"])
-        header, marker, frames = traceback.partition("\nTraceback:\n")
-        self.assertTrue(marker and frames, traceback)
-        header = re.sub(r"\x1b\[[0-9;]*m", "", header)
+        # As rlang prints it in a console.
+        header = re.sub(r"\x1b\[[0-9;]*m", "", "\n".join(content["traceback"]))
+        self.assertEqual(header.split("\n")[0], "Error:")
+        self.assertEqual(
+            header.split("\n")[-1],
+            "Run `rlang::last_trace()` to see where the error occurred.",
+        )
         for line in lines:
             self.assertEqual(evalue.count(line), 1, evalue)
             self.assertEqual(header.count(line), 1, header)
 
         self.assert_text_result("1 + 1", "[1] 2")
+
+    def test_errors_show_as_in_a_console(self):
+        self.execute_comm_helper(code="""
+            xeusr_bt_f <- function() xeusr_bt_g()
+            xeusr_bt_g <- function() stop("boom")
+        """)
+
+        try:
+            self.flush_channels()
+            reply, messages = self.execute_helper("xeusr_bt_f()")
+            content = self.assert_error_reply(reply, messages, "simpleError", "boom")
+
+            self.assertEqual(content["traceback"], ["Error in xeusr_bt_g() : boom"])
+            self.assertEqual([m["msg_type"] for m in messages], ["error"])
+
+            trace = self.r_traceback()
+            self.assertIn("xeusr_bt_f()", trace)
+            self.assertIn("xeusr_bt_g()", trace)
+        finally:
+            self.execute_comm_helper(code="rm(xeusr_bt_f, xeusr_bt_g)")
+
+    def test_cli_writes_no_hyperlinks(self):
+        # cli writes hyperlinks when it detects a terminal that supports
+        # them, as when Jupyter is started from one, or when asked to.
+        self.execute_comm_helper(code="""
+            xeusr_old_env <- Sys.getenv("R_CLI_HYPERLINKS", unset = NA)
+            Sys.setenv(R_CLI_HYPERLINKS = "true")
+            xeusr_bt_f <- function() rlang::abort("boom")
+        """)
+
+        try:
+            self.assert_text_result("cli::ansi_has_hyperlink_support()", "[1] FALSE")
+
+            self.flush_channels()
+            reply, messages = self.execute_helper("xeusr_bt_f()")
+            content = self.assert_error_reply(reply, messages, "rlang_error", "boom")
+
+            # rlang's header names the cell, without an OSC 8 hyperlink.
+            self.assertNotIn("\x1b]8;", "\n".join(content["traceback"]))
+        finally:
+            self.execute_comm_helper(code="""
+                if (is.na(xeusr_old_env)) {
+                    Sys.unsetenv("R_CLI_HYPERLINKS")
+                } else {
+                    Sys.setenv(R_CLI_HYPERLINKS = xeusr_old_env)
+                }
+                rm(xeusr_old_env, xeusr_bt_f)
+            """)
+
+    def test_rlang_error_report(self):
+        self.execute_comm_helper(code="""
+            xeusr_bt_inner <- function() {
+                cli::cli_abort(c("Can't do {.emph it}.", i = "Some info."))
+            }
+            xeusr_bt_outer <- function() {
+                withCallingHandlers(
+                    xeusr_bt_inner(),
+                    error = function(e) rlang::abort("Outer failed.", parent = e)
+                )
+            }
+        """)
+
+        try:
+            self.flush_channels()
+            reply, messages = self.execute_helper("xeusr_bt_outer()")
+            content = reply["content"]
+            content = self.assert_error_reply(
+                reply, messages, "rlang_error", content["evalue"]
+            )
+
+            # evalue is plain text; the traceback keeps cli's styles.
+            self.assertNotIn("\x1b", content["evalue"])
+            self.assertIn("Caused by error in `xeusr_bt_inner()`:", content["evalue"])
+
+            header = [re.sub(r"\x1b\[[0-9;]*m", "", line) for line in content["traceback"]]
+            self.assertTrue(header[0].startswith("Error in `xeusr_bt_outer()`"), header)
+            self.assertIn("! Outer failed.", header)
+            self.assertIn("Caused by error in `xeusr_bt_inner()`:", header)
+            self.assertIn("! Can't do it.", header)
+
+            self.assertEqual(
+                header[-1],
+                "Run `rlang::last_trace()` to see where the error occurred.",
+            )
+
+            # rlang_backtrace_on_error asks for more, as in a console.
+            self.execute_comm_helper(
+                code='xeusr_old <- options(rlang_backtrace_on_error = "branch")'
+            )
+            self.flush_channels()
+            reply, messages = self.execute_helper("xeusr_bt_outer()")
+            self.execute_comm_helper(code="options(xeusr_old); rm(xeusr_old)")
+            header = [
+                re.sub(r"\x1b\[[0-9;]*m", "", line)
+                for line in reply["content"]["traceback"]
+            ]
+            self.assertIn("Backtrace:", header)
+            self.assertTrue(
+                any("xeusr_bt_inner()" in line for line in header[header.index("Backtrace:"):]),
+                header,
+            )
+        finally:
+            self.execute_comm_helper(code="rm(xeusr_bt_inner, xeusr_bt_outer)")
 
     def test_native_error_presentation_single_error(self):
 
@@ -4138,7 +4243,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
     def test_native_error_presentation_handler_order(self):
 
-        # Ensure hera's handlers are registered.
+        # Ensure the kernel's handlers are registered.
         self.assert_text_result("1L", "[1] 1")
 
         try:
@@ -4148,13 +4253,13 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 )
             """)
 
-            # hera's error handler remains the last error handler.
+            # The kernel's error handler remains the last error handler.
             self.assert_text_result(
                 """
                 local({
                     h <- globalCallingHandlers()
                     h <- h[names(h) == "error"]
-                    identical(h[[length(h)]], hera:::conditions_handle_error)
+                    identical(h[[length(h)]], .xr.runtime$conditions_handle_error)
                 })
                 """,
                 "[1] TRUE",
@@ -4363,7 +4468,7 @@ class KernelShutdownTests(unittest.TestCase):
 
             reply = kc.execute_interactive(
                 """
-                cm <- hera::CommManager
+                cm <- .xr.api.comm_manager()
 
                 live_comms <- lapply(seq_len(100), function(i) {
                     comm <- cm$new_comm("xeusr_shutdown_test")
@@ -4413,45 +4518,90 @@ class KernelShutdownTests(unittest.TestCase):
 
 
 
-class HeraUnloadedTests(unittest.TestCase):
-    """Unloading hera leaves the kernel unusable: every later cell must
-    say so, rather than fail with an unrelated error. The test runs its own
-    kernel, which it cannot use afterwards."""
+class RuntimeTests(unittest.TestCase):
+    """The kernel's R runtime belongs to the kernel: it works without
+    hera, and detaching tools:xeus-r leaves the kernel usable. Each test runs its own
+    kernel."""
 
     def execute(self, kc, code):
-        return kc.execute_interactive(
-            code, timeout=30, output_hook=lambda msg: None
-        )
+        outputs = []
 
-    def assert_hera_unloaded(self, reply):
-        content = reply["content"]
-        self.assertEqual(content["status"], "error", content)
-        self.assertIn("hera package was unloaded", content["evalue"])
-        self.assertIn("Restart the kernel", content["evalue"])
+        def hook(msg):
+            if msg["msg_type"] == "execute_result":
+                outputs.append(msg["content"]["data"]["text/plain"])
 
-    def test_unload_hera(self):
+        reply = kc.execute_interactive(code, timeout=30, output_hook=hook)
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        return outputs
+
+    def test_without_hera(self):
         km, kc = start_new_kernel(kernel_name="xr")
 
         try:
-            self.assert_hera_unloaded(
-                self.execute(kc, 'unloadNamespace("hera")')
+            # hera is optional: the kernel attaches it if it is installed.
+            self.execute(
+                kc,
+                'if (isNamespaceLoaded("hera")) unloadNamespace("hera")',
             )
 
-            # Every later cell, and hera is not loaded again.
+            # Values are still rendered.
             for _ in range(2):
-                self.assert_hera_unloaded(self.execute(kc, "1 + 1"))
+                self.assertEqual(self.execute(kc, "1 + 1"), ["[1] 2"])
 
-            # Other requests that need hera get a reply too.
             for request in (kc.complete, kc.inspect):
                 msg_id = request("rno", cursor_pos=3)
                 reply = kc.get_shell_msg(timeout=30)
                 self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
-                self.assert_hera_unloaded(reply)
+                self.assertEqual(reply["content"]["status"], "ok")
 
-            msg_id = kc.is_complete("1 + 1")
-            reply = kc.get_shell_msg(timeout=30)
-            self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
-            self.assertEqual(reply["content"]["status"], "complete")
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
+
+    def test_detach_api(self):
+        km, kc = start_new_kernel(kernel_name="xr")
+
+        try:
+            # The value of the cell's last expression is delivered through
+            # tools:xeus-r, which is attached again first.
+            self.assertEqual(
+                self.execute(
+                    kc, 'detach("tools:xeus-r", character.only = TRUE)\n42L'
+                ),
+                ["[1] 42"],
+            )
+            self.assertEqual(
+                self.execute(kc, '"tools:xeus-r" %in% search()'),
+                ["[1] TRUE"],
+            )
+
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
+
+    def test_detach_api_then_error(self):
+        km, kc = start_new_kernel(kernel_name="xr")
+
+        try:
+            # One expression that detaches the API and fails delivers no
+            # value, so the API must be attached again when the cell ends:
+            # the next cell's first expression needs it.
+            reply = kc.execute_interactive(
+                '{ detach("tools:xeus-r", character.only = TRUE);'
+                ' stop("failed") }',
+                timeout=30,
+                output_hook=lambda msg: None,
+            )
+            self.assertEqual(reply["content"]["status"], "error")
+
+            self.assertEqual(
+                self.execute(
+                    kc,
+                    "c(is.function(.xr.api.info), "
+                    "is.null(.xr.api.comm_manager()))",
+                ),
+                ["[1]  TRUE FALSE"],
+            )
 
         finally:
             kc.stop_channels()

@@ -112,45 +112,6 @@ find_package(cpp11 REQUIRED QUIET)
 message(STATUS "Found cpp11: ${cpp11_VERSION}")
 message(VERBOSE "cpp11 headers: ${cpp11_INCLUDE_DIR}")
 
-# Install R package hera
-# ======================
-
-# When cross-compiling, hera should be installed before building the project
-if(XEUS_R_CROSS_COMPILING)
-    if(NOT EXISTS "${R_HOME}/library/hera")
-        message(FATAL_ERROR "R 📦 hera is not installed")
-    endif()
-else()
-
-    execute_process(
-        COMMAND "${R_COMMAND}" CMD INSTALL
-            --preclean
-            --no-staged-install
-            --build
-            "--library=${R_LIBRARY_DIR}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/hera"
-        RESULT_VARIABLE hera_result
-        OUTPUT_VARIABLE hera_output
-        ERROR_VARIABLE hera_output
-    )
-    if(NOT hera_result STREQUAL "0")
-        message(FATAL_ERROR "Hera installation failed with return code ${hera_result}:\n${hera_output}")
-    endif()
-
-    message(VERBOSE "${hera_output}")
-
-    file(STRINGS
-        "${R_LIBRARY_DIR}/hera/DESCRIPTION"
-        hera_version
-        REGEX "^Version:"
-    )
-
-    string(REGEX REPLACE "^Version:[ \t]*" "" hera_version "${hera_version}")
-    string(STRIP "${hera_version}" hera_version)
-
-    message(STATUS "Installed 📦 hera version ${hera_version}")
-endif()
-
 # Configuration
 # =============
 
@@ -203,6 +164,37 @@ set(XEUS_R_SRC
 if(EMSCRIPTEN)
     list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)
 endif()
+
+# The kernel's R runtime: src/r/*.R, embedded in the kernel, which sources
+# them at startup (src/xr_runtime.cpp).
+file(GLOB XEUS_R_R_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/r/*.R"
+)
+set(XEUS_R_R_SOURCES_CPP "${CMAKE_CURRENT_BINARY_DIR}/xr_r_sources.cpp")
+
+add_custom_command(
+    OUTPUT "${XEUS_R_R_SOURCES_CPP}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DOUTPUT=${XEUS_R_R_SOURCES_CPP}"
+        "-DHEADER=${CMAKE_CURRENT_SOURCE_DIR}/src/xr_r_sources.hpp"
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/r"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedRSources.cmake"
+    DEPENDS
+        ${XEUS_R_R_SOURCES}
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedRSources.cmake"
+    COMMENT "Embedding the kernel's R runtime"
+    VERBATIM
+)
+
+# The shared and static libraries both compile the generated file: they
+# depend on one target that generates it, so that it is not generated
+# twice in parallel.
+add_custom_target(xeus-r-r-sources DEPENDS "${XEUS_R_R_SOURCES_CPP}")
+
+list(APPEND XEUS_R_SRC
+    src/xr_runtime.cpp
+    "${XEUS_R_R_SOURCES_CPP}"
+)
 
 if(WIN32)
     list(APPEND XEUS_R_SRC src/xr_windows.cpp)
@@ -310,6 +302,7 @@ macro(xeus_r_create_target target_name linkage output_name)
     endif ()
 
     add_library(${target_name} ${linkage_upper} ${XEUS_R_SRC} ${XEUS_R_HEADERS})
+    add_dependencies(${target_name} xeus-r-r-sources)
     xeus_r_set_common_options(${target_name})
 
     set_target_properties(${target_name} PROPERTIES

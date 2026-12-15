@@ -4,7 +4,6 @@
 [![Documentation Status](http://readthedocs.org/projects/xeus-r/badge/?version=latest)](https://xeus-r.readthedocs.io/en/latest/?badge=latest)
 [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/jupyter-xeus/xeus-r/main?urlpath=/lab/tree/notebooks/xeus-r.ipynb)
 [![lite-badge](https://jupyterlite.rtfd.io/en/latest/_static/badge.svg)](https://jupyter-xeus.github.io/xeus-r/)
-[![R-CMD-check](https://github.com/jupyter-xeus/xeus-r/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/jupyter-xeus/xeus-r/actions/workflows/R-CMD-check.yaml)
 [![Zulip](https://img.shields.io/badge/social_chat-zulip-blue.svg)](https://jupyter.zulipchat.com/#narrow/channel/539737-Jupyter-Kernels)
 
 `xeus-r` is a Jupyter kernel for the R programming language.
@@ -50,18 +49,17 @@ macOS. Pixi installs the environments each command needs from
 | Command | What it does |
 | --- | --- |
 | `pixi run build` | Build the kernel and install it in the Pixi environment. |
-| `pixi run test` | Run all the native tests: C++, kernel and hera. |
+| `pixi run test` | Run all the native tests: C++, kernel and R runtime. |
 | `pixi run lab` | Open the [manual-testing notebook](notebooks/manual-testing.ipynb) in JupyterLab with the kernel you built. |
-| `pixi run validate` | Test hera, then build and test the native and WebAssembly kernels. Add `--native`, `--wasm` or `--hera` to check one of them. |
-| `pixi run format` | Format hera's R code with Air. |
-| `pixi run document` | Regenerate hera's `NAMESPACE` and help pages. |
+| `pixi run validate` | Build and test the native and WebAssembly kernels. Add `--native` or `--wasm` to check one of them. |
+| `pixi run format` | Format the kernel's R code with Air. |
 
-`pixi run build` formats hera and regenerates its documentation before
-building. Commit the files it changes: CI fails when they are out of date.
+`pixi run build` formats the R code before building. Commit the files it
+changes: CI fails when they are out of date.
 
 `pixi run build` reuses the existing CMake configuration in `build/`. Add
-`--fresh`, as in `pixi run build --fresh`, to configure from scratch and
-regenerate all of hera's documentation, for example after changing
+`--fresh`, as in `pixi run build --fresh`, to configure from scratch, for
+example after changing
 dependencies or when `build/` was configured outside Pixi.
 `pixi run validate --fresh` does the same for every kernel.
 
@@ -74,13 +72,14 @@ There are three kinds of tests. Each has its own command, and
 | --- | --- | --- |
 | C++ tests, in `test/cpp/` | `pixi run test-cpp` | `pixi run test-wasm` |
 | Kernel tests, in Python, in `test/` | `pixi run test-kernel` | Not available yet ([#303](https://github.com/jupyter-xeus/xeus-r/issues/303)) |
-| hera tests, in `hera/tests/` | `pixi run test-hera` | Not available yet |
+| Tests of the kernel's R code, in `test/r/` | `pixi run test-r` | Not available yet |
 
 The kernel tests start the installed kernel and talk to it as Jupyter
 does, so run `pixi run build` first. To run some of the tests, add `-k`
 and part of a test name to `test-kernel`, as in
 `pixi run test-kernel -k comm`, or `-R` and part of a test name to
-`test-cpp` and `test-wasm`. On WebAssembly, the C++ tests run under
+`test-cpp` and `test-wasm`, or part of a file name to `test-r`, as in
+`pixi run test-r graphics`. On WebAssembly, the C++ tests run under
 Node.js, and some of them run R code there.
 
 ### WebAssembly

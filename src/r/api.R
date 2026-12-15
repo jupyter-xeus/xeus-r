@@ -1,0 +1,93 @@
+# The kernel's API for R code, used by the hera package.
+#
+# The functions are attached to the search path as tools:xeus-r, as
+# RStudio's tools:rstudio, and named .xr.api.<name>(). They are the only
+# contract between the kernel and hera: native routines and the rest of
+# the runtime are private to the kernel, and can change freely.
+#
+# Capabilities are the contract, so that the kernel and hera are updated
+# independently. A capability is one or more .xr.api.* functions with a
+# fixed contract: their arguments and behaviour. hera checks the capability
+# a function needs when it is called, and falls back or names the xeus-r
+# release that provides it.
+#
+# A capability never changes once released. A new contract is a new
+# capability, with new functions, and the old one stays for older versions
+# of hera, until a release removes it and says so. Adding a capability is
+# not a breaking change.
+#
+# Updating a display needs display ids, which neither display function
+# takes yet: the API has no update_display capability until they do.
+
+# .xr.api.info() describes the kernel: its xeus-r version, and the
+# capabilities it provides. It is a named list whose elements are only ever
+# added, never removed or changed, so that any version of hera can read it.
+
+api_capabilities <- c(
+  "display",
+  "clear_output",
+  "text_plain",
+  "comm",
+  "cell_options"
+)
+
+api <- list(
+  info = function() {
+    list(xeusr = xeusr_version(), capabilities = api_capabilities)
+  },
+
+  display_data = function(data = NULL, metadata = NULL) {
+    display_data(data, metadata)
+  },
+
+  clear_output = function(wait = FALSE) {
+    clear_output(wait)
+  },
+
+  # The text the kernel shows for a value: what print() writes.
+  text_plain = function(x) {
+    text_plain(x)
+  },
+
+  comm_manager = function() {
+    the$comm_manager
+  },
+
+  cell_options = function(...) {
+    cell_options(...)
+  }
+)
+
+# The kernel's xeus-r version, from its kernel info, or NA outside a
+# kernel. It is read once: it does not change during a session.
+xeusr_version <- function() {
+  if (is.null(the$xeusr_version)) {
+    the$xeusr_version <- if (is_xeusr()) {
+      fromJSON(kernel_info_request())$implementation_version
+    } else {
+      NA_character_
+    }
+  }
+  the$xeusr_version
+}
+
+api_env_name <- "tools:xeus-r"
+
+# Attaches tools:xeus-r, unless it already is. It also holds the runtime
+# environment as .xr.runtime, which the native REPL reads the values to
+# print from (repl.R), and which tests and debugging can look into.
+api_attach <- function() {
+  if (api_env_name %in% search()) {
+    return(invisible(FALSE))
+  }
+
+  runtime <- environment(api_attach)
+  env <- attach(NULL, pos = length(search()), name = api_env_name)
+
+  for (name in names(api)) {
+    assign(paste0(".xr.api.", name), api[[name]], envir = env)
+  }
+  assign(".xr.runtime", runtime, envir = env)
+
+  invisible(TRUE)
+}

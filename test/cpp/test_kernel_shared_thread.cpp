@@ -187,9 +187,9 @@ void test_result(kernel& k)
 
 void test_native_repl(kernel& k)
 {
-    // The native REPL attaches its delivery state to hera; the legacy
-    // backend does not.
-    check_ok(k.execute("is.environment(hera:::the$repl)"));
+    // The native REPL attaches its delivery state to the runtime; the
+    // legacy backend does not.
+    check_ok(k.execute("is.environment(.xr.runtime$the$repl)"));
     check(contains(k.result_text(), "TRUE"), "Native REPL not in use");
 }
 

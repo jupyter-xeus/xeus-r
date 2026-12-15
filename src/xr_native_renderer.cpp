@@ -2,6 +2,7 @@
 #include "xr_native_eval.hpp"
 #include "xr_internals.hpp"
 #include "xr_safe.hpp"
+#include "xr_runtime.hpp"
 
 #include <cpp11.hpp>
 
@@ -26,17 +27,7 @@ namespace xeus_r::r
                 );
             }
 
-            cpp11::sexp package =
-                cpp11::as_sexp("hera");
-
-            cpp11::sexp ns =
-                cpp11::safe[R_FindNamespace](package);
-
-            cpp11::sexp render_fn =
-                cpp11::safe[Rf_eval](
-                    Rf_install("render_value"),
-                    ns
-                );
+            cpp11::sexp render_fn = runtime_fn("render_value");
 
             cpp11::sexp quote_fn =
                 cpp11::safe[Rf_findFun](

@@ -9,7 +9,9 @@ The project supports two execution targets:
 - Native kernels using xeus-zmq.
 - WebAssembly kernels using xeus-lite and Emscripten.
 
-The repository also contains `hera`, the companion R package implementing the R-side functionality of the kernel.
+The kernel's R code, its runtime, is in `src/r/`: it is embedded in the kernel at build time and sourced at startup into an environment that the kernel owns (`src/xr_runtime.cpp`). It attaches its API for R code to the search path as `tools:xeus-r`.
+
+[hera](https://github.com/tadascience/hera), the R package of the kernel's extension points, such as `mime_bundle()` and `display()`, is developed in its own repository. It calls the kernel only through the `.xr.api.*` functions of `tools:xeus-r` (`src/r/api.R`). The kernel works without hera: it attaches hera at startup when it is installed, and represents a value with hera's `mime_bundle()` only when hera has a method for its class (`src/r/hera.R`, `src/r/render.R`).
 
 Changes should preserve compatibility with both execution targets unless explicitly scoped otherwise.
 
@@ -25,9 +27,11 @@ Changes should preserve compatibility with both execution targets unless explici
 | `src/routines.cpp` | Native routines exposed to R |
 | `src/xr_safe.hpp` | R execution and exception boundaries |
 | `src/rtools.hpp` | Internal R interoperability helpers |
-| `hera/` | Companion R package |
+| `src/xr_runtime.cpp` | Loading the kernel's R runtime |
+| `src/r/` | The kernel's R runtime |
 | `test/` | Python kernel integration tests |
 | `test/cpp/` | C++ unit tests |
+| `test/r/` | Tests of the kernel's R runtime |
 | `dev/` | Local development and validation scripts |
 | `cmake/` | CMake dependency discovery and build support |
 | `wasm_patches/` | WebAssembly JavaScript integration |
@@ -49,14 +53,12 @@ Run development commands as Pixi tasks with `pixi run <task>`. Pixi selects the 
 
 Do not introduce machine-specific paths, assume a particular operating system, or modify dependency versions merely to work around local configuration problems.
 
-The native CMake configuration installs `hera` into the development environment. The WebAssembly build script prepares `hera` for the target environment.
-
 ## Build and validation
 
 Prefer the Pixi tasks over manually reproducing build commands. Run them from the repository root.
 
 ```bash
-# Incremental hera, native and WebAssembly validation
+# Incremental native and WebAssembly validation
 pixi run validate
 
 # Fresh CMake configuration and validation
@@ -73,15 +75,15 @@ For targeted development:
 
 ```bash
 pixi run build
-pixi run test         # all native tests: C++, kernel and hera
+pixi run test         # all native tests: C++, kernel and R runtime
 pixi run test-cpp     # native C++ tests
 pixi run test-kernel  # Python kernel tests
-pixi run test-hera    # hera's testthat tests
+pixi run test-r       # tests of the kernel's R runtime (test/r/)
 pixi run build-wasm
 pixi run test-wasm    # WebAssembly C++ tests under Node.js
 ```
 
-Additional arguments to `build` and `build-wasm` are passed to CMake, to `test-cpp` and `test-wasm` to CTest, and to `test-kernel` to pytest. `test` takes no arguments. `test-wasm` builds the WebAssembly kernel first. WebAssembly has no kernel or hera tests yet.
+Additional arguments to `build` and `build-wasm` are passed to CMake, to `test-cpp` and `test-wasm` to CTest, to `test-kernel` to pytest, and to `test-r` as a filter on test file names. `test` takes no arguments. `test-wasm` builds the WebAssembly kernel first. WebAssembly has no kernel or R runtime tests yet.
 
 For example:
 
@@ -96,7 +98,7 @@ browser. The stepping driver has dedicated C++ tests.
 
 Validation builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
 
-CI fails when building changes the working tree, for example when Air reformats hera or roxygen2 regenerates its documentation. Build before committing and include the resulting changes.
+CI fails when building changes the working tree, for example when Air reformats the R sources. Build before committing and include the resulting changes.
 
 Use fresh configuration when changing CMake configuration, dependencies or toolchains.
 
@@ -110,42 +112,22 @@ The options after `--` must be supported by every commit validated. Files that v
 
 Report the validation actually performed, including failures, skipped tests and unavailable environments. Do not claim that a target has been validated when its tests have not been run.
 
-### Hera documentation
-
-Hera uses roxygen2 to generate its NAMESPACE and manual pages.
-
-The build tasks automatically regenerate documentation
-when package sources, documentation outputs or the roxygen2 version
-change. Fresh builds force documentation regeneration.
-
-To regenerate documentation independently:
-
-    pixi run document --fresh
-
-Do not edit generated NAMESPACE or Rd files manually. Update the
-corresponding roxygen comments in the R sources instead.
-
-Include generated documentation changes in the same contribution as
-the corresponding R API changes.
-
-Roxygen2 is a development dependency, not a runtime dependency.
-
 ### R package dependencies
 
 - Prefer packages from the tidyverse and r-lib ecosystems.
-- Packages may be added to hera's `Imports` or `Suggests` when they are available on conda-forge.
-- Keep `pixi.toml` in step with `hera/DESCRIPTION`:
-  - runtime dependencies (`Imports`) in the `native`, `wasm-build` and `wasm-host` features;
-  - test and development dependencies (`Suggests`, tooling) in the `native` feature.
+- Packages may be used by the kernel's R runtime when they are available on conda-forge, and on emscripten-forge for the WebAssembly kernel.
+- The runtime binds the functions it uses from other packages in `src/r/imports.R`, or calls them with `::`: its environment does not see the search path. A test in `test/r/` checks it.
+- Keep `pixi.toml` in step with the packages the runtime uses:
+  - packages the runtime uses in the `native` and `wasm-host` features;
+  - test and development dependencies in the `native` feature.
 - Run `pixi lock` after changing `pixi.toml` and commit `pixi.lock` with it. Update locked versions deliberately, not as a side effect of unrelated changes.
 
 ### R source formatting
 
-R sources in `hera/R/` are formatted using Air, with the
+R sources in `src/r/` and `test/r/` are formatted using Air, with the
 repository-level configuration in `air.toml`.
 
-The build tasks automatically format R sources
-before regenerating documentation.
+The build tasks automatically format R sources.
 
 To format R sources independently:
 
@@ -225,7 +207,9 @@ Preserve the single-threaded WebAssembly execution model. Native threading assum
 
 ## R and C++ interoperability
 
-The boundary between `hera` and the C++ kernel should remain explicit.
+The boundary between the C++ kernel and its R runtime should remain explicit, and hera should use only the runtime's `.xr.api.*` functions.
+
+The `.xr.api.*` functions are a contract with hera, in terms of capabilities (`src/r/api.R`), so that the kernel and hera are updated independently. Never change a released capability's arguments or behaviour: add a new capability, and keep the old one until a release removes it and says so.
 
 When modifying native routines:
 
@@ -264,7 +248,7 @@ Choose the appropriate test layer:
 
 - C++ tests for ownership, dispatch, exception handling and low-level R interoperability.
 - Python kernel tests for Jupyter protocol behaviour and end-to-end native kernel functionality.
-- R package tests for R-side functionality.
+- Tests of the R runtime, in `test/r/`, for R-side functionality.
 
 C++ tests are registered through CTest in `test/cpp/CMakeLists.txt`.
 
@@ -312,9 +296,8 @@ On pushes and pull requests, markers in the message of the latest commit restric
 | --- | --- |
 | `[ci windows]` | Run only the Windows job of the CI workflow |
 | `[ci unix]` | Run only the Linux and macOS jobs of the CI workflow |
-| `[ci skip-r]` | Skip the R package checks |
 
-Use them to iterate quickly on a platform-specific change, for example `[ci windows] [ci skip-r]` while developing for Windows.
+Use them to iterate quickly on a platform-specific change, for example `[ci windows]` while developing for Windows.
 
 Before a pull request that changes code, build or CI configuration is merged, CI must have run in full and passed on its latest commit. Either the latest commit carries no marker, or a full run of the workflows is started manually.
 

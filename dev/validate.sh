@@ -13,7 +13,6 @@ Build modes:
   --fresh         Reconfigure from scratch
 
 Targets:
-  --hera          Validate Hera R package only
   --native        Validate the native kernel only
   --wasm          Validate WebAssembly build only
   --all           Validate all targets (default)
@@ -32,7 +31,6 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --fresh)       fresh=true ;;
         --incremental) fresh=false ;;
-        --hera)        target=hera ;;
         --native)      target=native ;;
         --wasm)        target=wasm ;;
         --all)         target=all ;;
@@ -50,10 +48,6 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-validate_hera() {
-    pixi run test-hera
-}
-
 validate_native() {
     if "$fresh"; then
         pixi run build --fresh || return $?
@@ -62,7 +56,8 @@ validate_native() {
     fi
 
     pixi run test-cpp || return $?
-    pixi run test-kernel
+    pixi run test-kernel || return $?
+    pixi run test-r
 }
 
 validate_wasm() {
@@ -103,10 +98,6 @@ validate() {
     fi
 
     printf 'xeus-r validation (%s)\n' "$mode"
-
-    if [[ "$target" == all || "$target" == hera ]]; then
-        section "Hera validation" validate_hera || return $?
-    fi
 
     if [[ "$target" == all || "$target" == native ]]; then
         section "Native validation" validate_native || return $?

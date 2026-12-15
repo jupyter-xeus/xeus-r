@@ -34,6 +34,11 @@ Error handling
 .. image:: error.gif
    :alt: error_handling
 
+An uncaught error is shown as R's console prints it, or as rlang does for
+rlang and cli errors, with what the ``rlang_backtrace_on_error`` option asks
+for: by default, a reminder to run ``rlang::last_trace()``.
+``traceback()`` lists the calls of the last error.
+
 Code completion
 ---------------
 

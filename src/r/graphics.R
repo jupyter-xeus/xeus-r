@@ -1,0 +1,505 @@
+# Graphics capture and publication, first inherited from IRkernel.
+
+# Plots are sized and styled by the jupyter.plot_* options, next to
+# jupyter.plot_mimetypes and jupyter.plot_scale. Width and height are in
+# inches, res in pixels per inch, quality applies to JPEG. The kernel sets these
+# defaults at startup when they are unset.
+plot_option_defaults <- list(
+  jupyter.plot_width = 7,
+  jupyter.plot_height = 7,
+  jupyter.plot_pointsize = 12,
+  jupyter.plot_bg = "white",
+  jupyter.plot_antialias = "gray",
+  jupyter.plot_res = 120,
+  jupyter.plot_quality = 90,
+  jupyter.plot_family = "sans"
+)
+
+# The plot options in effect now, without their jupyter.plot_ prefix.
+plot_options <- function() {
+  opts <- lapply(names(plot_option_defaults), plot_option)
+  names(opts) <- sub("^jupyter[.]plot_", "", names(plot_option_defaults))
+  opts
+}
+
+# The value of plot option `name`, for example jupyter.plot_width.
+#
+# Notebooks written for IRkernel, and for earlier versions of xeus-r, set
+# repr's repr.plot.* options instead. Their value is used, with a
+# deprecation warning, as long as the jupyter.plot_* option keeps its
+# default value.
+plot_option <- function(name) {
+  default <- plot_option_defaults[[name]]
+  value <- getOption(name, default)
+
+  repr_name <- plot_option_repr_name(name)
+  repr_value <- getOption(repr_name)
+
+  if (is.null(repr_value) || !identical(value, default)) {
+    return(value)
+  }
+
+  # Plots are often rendered as the cell ends, after R has printed its
+  # deferred warnings: print this one at once, in the cell's output.
+  rlang::local_options(warn = 1)
+
+  deprecate_option(repr_name, name)
+
+  repr_value
+}
+
+# Warns that option `old` is deprecated in favour of `new`, as
+# lifecycle::deprecate_warn() does, following the lifecycle_verbosity
+# option: lifecycle attributes deprecations to an R package, and the
+# runtime is none.
+deprecate_option <- function(old, new) {
+  message <- c(
+    sprintf("The `%s` option was deprecated in xeus-r 0.12.0.", old),
+    i = sprintf("Please use `%s` instead.", new),
+    i = "Set it with `options()` or `hera::cell_options()`."
+  )
+  class <- c("lifecycle_warning_deprecated", "deprecatedWarning")
+
+  switch(
+    getOption("lifecycle_verbosity", "default"),
+    quiet = NULL,
+    warning = rlang::warn(message, class = class),
+    error = rlang::abort(message, class = "defunctError"),
+    rlang::warn(
+      message,
+      class = class,
+      .frequency = "regularly",
+      .frequency_id = paste0("xeusr_", old)
+    )
+  )
+
+  invisible(NULL)
+}
+
+# repr's name for plot option `name`: repr.plot.width for jupyter.plot_width.
+plot_option_repr_name <- function(name) {
+  sub("^jupyter[.]plot_", "repr.plot.", name)
+}
+
+# Records the plot options in effect when a plot is captured, so that it is
+# rendered as they were when it was drawn.
+graphics_annotate <- function(plot) {
+  attr(plot, "xeusr_plot_options") <- plot_options()
+  plot
+}
+
+send_plot <- function(plot) {
+  opts <- attr(plot, "xeusr_plot_options")
+  if (is.null(opts)) {
+    opts <- plot_options()
+  }
+  ppi <- opts$res / getOption("jupyter.plot_scale", 2)
+
+  data <- namedlist()
+  metadata <- namedlist()
+
+  for (mime in getOption("jupyter.plot_mimetypes")) {
+    rendered <- tryCatch(
+      plot_render(plot, mime, opts),
+      error = function(cnd) plot_render_error(cnd, mime, opts)
+    )
+
+    # A format this R cannot produce, for lack of a graphics device, is
+    # left out.
+    if (is.null(rendered)) {
+      next
+    }
+
+    data[[mime]] <- rendered
+
+    if (!identical(mime, "text/plain")) {
+      metadata[[mime]] <- list(
+        width = opts$width * ppi,
+        height = opts$height * ppi
+      )
+    }
+
+    # Isolating SVGs (putting them in an iframe) avoids strange
+    # interactions with CSS on the page.
+    if (identical(mime, "image/svg+xml")) {
+      metadata[[mime]]$isolated <- TRUE
+    }
+  }
+  display_data(data, metadata)
+}
+
+# Renders a recorded plot as `mime`: a string for text formats, a raw vector
+# for binary ones, which display_data() encodes in base64. NULL when no
+# graphics device of this R can produce the format.
+plot_render <- function(plot, mime, opts = plot_options()) {
+  switch(
+    mime,
+    "text/plain" = plot_text(plot),
+    "image/png" = if (plot_device_available("png")) {
+      plot_replay(plot, ".png", binary = TRUE, function(file) {
+        grDevices::png(
+          file,
+          width = opts$width,
+          height = opts$height,
+          units = "in",
+          pointsize = opts$pointsize,
+          bg = opts$bg,
+          res = opts$res,
+          antialias = opts$antialias
+        )
+      })
+    },
+    "image/jpeg" = if (plot_device_available("jpeg")) {
+      plot_replay(plot, ".jpg", binary = TRUE, function(file) {
+        grDevices::jpeg(
+          file,
+          width = opts$width,
+          height = opts$height,
+          units = "in",
+          pointsize = opts$pointsize,
+          quality = opts$quality,
+          bg = opts$bg,
+          res = opts$res,
+          antialias = opts$antialias
+        )
+      })
+    },
+    "image/svg+xml" = if (capabilities("cairo")) {
+      plot_replay(plot, ".svg", binary = FALSE, function(file) {
+        grDevices::svg(
+          file,
+          width = opts$width,
+          height = opts$height,
+          pointsize = opts$pointsize,
+          family = opts$family,
+          bg = opts$bg,
+          antialias = opts$antialias
+        )
+      })
+    },
+    "application/pdf" = plot_replay(
+      plot,
+      ".pdf",
+      binary = TRUE,
+      function(file) plot_pdf_device(file, opts, plot_title(plot))
+    ),
+    cli::cli_abort("Unsupported plot MIME type: {.val {mime}}.")
+  )
+}
+
+# Signals that the plot could not be rendered as `mime`, with R's error
+# and the plot options in effect. Too small a plot for its margins is the
+# usual cause: R then reports "figure margins too large" or "invalid
+# graphics state".
+plot_render_error <- function(cnd, mime, opts) {
+  message <- paste0(
+    "Unable to render the plot as ",
+    mime,
+    ": ",
+    conditionMessage(cnd),
+    "\n",
+    "The plot is ",
+    opts$width,
+    " x ",
+    opts$height,
+    " in at ",
+    opts$res,
+    " ppi, with font size ",
+    opts$pointsize,
+    ". A plot too small for its margins cannot be drawn: ",
+    "see the jupyter.plot_width, jupyter.plot_height, jupyter.plot_res ",
+    "and jupyter.plot_pointsize options."
+  )
+
+  stop(errorCondition(
+    message,
+    class = "xeusr_plot_render_error",
+    call = NULL,
+    parent = cnd
+  ))
+}
+
+plot_pdf_device <- function(file, opts, title) {
+  if (is.null(title)) {
+    title <- "Untitled plot"
+  }
+
+  if (capabilities("aqua")) {
+    grDevices::quartz(
+      title = title,
+      width = opts$width,
+      height = opts$height,
+      pointsize = opts$pointsize,
+      family = opts$family,
+      # quartz() takes TRUE or FALSE, the other devices a method name.
+      antialias = !identical(opts$antialias, "none"),
+      type = "pdf",
+      file = file,
+      bg = opts$bg
+    )
+  } else if (capabilities("cairo")) {
+    grDevices::cairo_pdf(
+      file,
+      width = opts$width,
+      height = opts$height,
+      pointsize = opts$pointsize,
+      family = opts$family,
+      bg = opts$bg,
+      antialias = opts$antialias
+    )
+  } else {
+    grDevices::pdf(
+      file,
+      width = opts$width,
+      height = opts$height,
+      family = opts$family,
+      title = title,
+      bg = opts$bg,
+      pointsize = opts$pointsize
+    )
+  }
+}
+
+# capabilities() reports a bitmap device as available when any backend
+# provides it. Asking about X11 itself warns on macOS without XQuartz.
+plot_device_available <- function(device) {
+  isTRUE(capabilities(device))
+}
+
+# Replays `plot` on the device that `open_device` opens on a temporary file,
+# and returns the file's content, or NULL when the device does not open. The
+# device that was current before is current again afterwards, so that
+# rendering does not move graphics capture off the cell's device.
+plot_replay <- function(plot, ext, binary, open_device) {
+  file <- tempfile(fileext = ext)
+  on.exit(unlink(file), add = TRUE)
+
+  previous <- grDevices::dev.cur()
+  devices <- grDevices::dev.list()
+
+  # A device can fail to open with only a warning, for example svg() when
+  # R reports cairo but cannot load it: the format is then unavailable.
+  # Warnings from a device that opens are kept.
+  warnings <- list()
+  withCallingHandlers(
+    open_device(file),
+    warning = function(w) {
+      warnings[[length(warnings) + 1L]] <<- w
+      invokeRestart("muffleWarning")
+    }
+  )
+  device <- grDevices::dev.cur()
+
+  if (device == 1L || device %in% devices) {
+    return(NULL)
+  }
+
+  for (w in warnings) {
+    warning(w)
+  }
+  on.exit(
+    {
+      if (device %in% grDevices::dev.list()) {
+        grDevices::dev.off(device)
+      }
+      if (previous %in% grDevices::dev.list()) {
+        grDevices::dev.set(previous)
+      }
+    },
+    add = TRUE,
+    after = FALSE
+  )
+
+  grDevices::replayPlot(plot)
+  grDevices::dev.off(device)
+
+  size <- file.info(file)$size
+  if (binary) {
+    readBin(file, raw(), size)
+  } else {
+    readChar(file, size, useBytes = TRUE)
+  }
+}
+
+plot_text <- function(plot) {
+  title <- plot_title(plot)
+
+  if (is.null(title)) {
+    "plot without title"
+  } else {
+    sprintf("Plot with title %s", dQuote(title))
+  }
+}
+
+# The main title of a base graphics plot, from the last title() call in its
+# display list.
+plot_title <- function(plot) {
+  for (entry in rev(plot[[1L]])) {
+    args <- entry[[2L]]
+
+    if (isTRUE(args[[1L]]$name == "C_title") && !is.null(args[[2L]])) {
+      return(args[[2L]])
+    }
+  }
+
+  NULL
+}
+
+graphics_begin <- function() {
+  grDevices::pdf(file = NULL)
+  device <- grDevices::dev.cur()
+
+  the$cell$graphics_device <- device
+  the$cell$graphics_snapshot <- NULL
+  the$cell$graphics_pending <- NULL
+
+  cell_defer(function() {
+    if (device %in% grDevices::dev.list()) {
+      grDevices::dev.off(device)
+    }
+  })
+
+  grDevices::dev.control(displaylist = "enable")
+
+  graphics_register_hooks()
+  invisible(device)
+}
+
+graphics_capture <- function() {
+  cell <- the$cell
+
+  if (is.null(cell) || is.null(cell$graphics_device)) {
+    return(invisible(NULL))
+  }
+
+  if (grDevices::dev.cur() != cell$graphics_device) {
+    return(invisible(NULL))
+  }
+
+  plot <- grDevices::recordPlot()
+  snapshot <- plot[[1L]]
+
+  if (!graphics_snapshot_changed(cell$graphics_snapshot, snapshot)) {
+    return(invisible(NULL))
+  }
+
+  cell$graphics_snapshot <- snapshot
+  graphics_hold(cell, graphics_annotate(plot))
+
+  invisible(NULL)
+}
+
+# Holds the cell's latest plot until it is complete: a later capture
+# that extends it (more drawing on the same page) replaces it, any
+# other capture publishes it first.
+graphics_hold <- function(cell, plot) {
+  pending <- cell$graphics_pending
+
+  if (
+    !is.null(pending) &&
+      !graphics_snapshot_extends(pending[[1L]], plot[[1L]])
+  ) {
+    send_plot(pending)
+  }
+
+  cell$graphics_pending <- plot
+
+  invisible(NULL)
+}
+
+graphics_end <- function() {
+  cell <- the$cell
+
+  graphics_capture()
+
+  pending <- cell$graphics_pending
+
+  if (!is.null(pending)) {
+    cell$graphics_pending <- NULL
+    send_plot(pending)
+  }
+
+  invisible(NULL)
+}
+
+graphics_register_hooks <- function() {
+  hook <- function(...) {
+    graphics_capture()
+  }
+
+  for (event in c("before.plot.new", "before.grid.newpage", "persp")) {
+    local({
+      event <- event
+
+      setHook(event, hook, action = "append")
+
+      cell_defer(function() {
+        hooks <- getHook(event)
+        keep <- !vapply(hooks, identical, logical(1), hook)
+
+        setHook(event, NULL, action = "replace")
+
+        for (existing in hooks[keep]) {
+          setHook(event, existing, action = "append")
+        }
+      })
+    })
+  }
+
+  invisible(NULL)
+}
+
+# Graphics operations that do not themselves produce visible output.
+graphics_non_visual_calls <- c(
+  "C_clip",
+  "C_layout",
+  "C_par",
+  "C_plot_window",
+  "C_strHeight",
+  "C_strWidth",
+  "palette",
+  "palette2"
+)
+
+graphics_has_visual_change <- function(snapshot) {
+  any(vapply(
+    snapshot,
+    function(entry) {
+      operation <- entry[[2L]][[1L]]
+
+      if (!is.null(names(operation)) && "name" %in% names(operation)) {
+        return(!operation$name %in% graphics_non_visual_calls)
+      }
+
+      is.call(operation) &&
+        !identical(operation[[1L]], quote(requireNamespace))
+    },
+    logical(1)
+  ))
+}
+
+graphics_snapshot_changed <- function(previous, current) {
+  previous <- as.list(previous)
+  current <- as.list(current)
+
+  if (identical(previous, current)) {
+    return(FALSE)
+  }
+
+  n <- length(previous)
+
+  if (n > 0L && graphics_snapshot_extends(previous, current)) {
+    current <- current[-seq_len(n)]
+  }
+
+  graphics_has_visual_change(current)
+}
+
+# TRUE if display list `current` starts with display list `previous`.
+graphics_snapshot_extends <- function(previous, current) {
+  previous <- as.list(previous)
+  current <- as.list(current)
+  n <- length(previous)
+
+  length(current) >= n && identical(current[seq_len(n)], previous)
+}
