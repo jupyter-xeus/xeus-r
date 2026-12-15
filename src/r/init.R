@@ -127,6 +127,15 @@ init_options <- function() {
   )
   options(plot_option_defaults[unset])
 
+  # cli writes hyperlinks when it detects a terminal that supports them,
+  # from environment variables that the kernel inherits from the terminal
+  # that started Jupyter. Notebooks show their escape sequences as text, in
+  # rlang's error headers for example. A value set before the kernel starts
+  # is kept.
+  if (is.null(getOption("cli.hyperlink"))) {
+    options(cli.hyperlink = FALSE)
+  }
+
   init_pager()
 
   repos <- getOption('repos')

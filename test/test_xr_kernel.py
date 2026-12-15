@@ -3895,6 +3895,34 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         finally:
             self.execute_comm_helper(code="rm(xeusr_bt_f, xeusr_bt_g)")
 
+    def test_cli_writes_no_hyperlinks(self):
+        # cli writes hyperlinks when it detects a terminal that supports
+        # them, as when Jupyter is started from one, or when asked to.
+        self.execute_comm_helper(code="""
+            xeusr_old_env <- Sys.getenv("R_CLI_HYPERLINKS", unset = NA)
+            Sys.setenv(R_CLI_HYPERLINKS = "true")
+            xeusr_bt_f <- function() rlang::abort("boom")
+        """)
+
+        try:
+            self.assert_text_result("cli::ansi_has_hyperlink_support()", "[1] FALSE")
+
+            self.flush_channels()
+            reply, messages = self.execute_helper("xeusr_bt_f()")
+            content = self.assert_error_reply(reply, messages, "rlang_error", "boom")
+
+            # rlang's header names the cell, without an OSC 8 hyperlink.
+            self.assertNotIn("\x1b]8;", "\n".join(content["traceback"]))
+        finally:
+            self.execute_comm_helper(code="""
+                if (is.na(xeusr_old_env)) {
+                    Sys.unsetenv("R_CLI_HYPERLINKS")
+                } else {
+                    Sys.setenv(R_CLI_HYPERLINKS = xeusr_old_env)
+                }
+                rm(xeusr_old_env, xeusr_bt_f)
+            """)
+
     def test_backtrace_option(self):
         self.execute_comm_helper(code="""
             xeusr_bt_f <- function() stop("boom")
