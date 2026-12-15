@@ -39,6 +39,14 @@ rlang and cli errors, with what the ``rlang_backtrace_on_error`` option asks
 for: by default, a reminder to run ``rlang::last_trace()``.
 ``traceback()`` lists the calls of the last error.
 
+A frontend extension, such as `jupyterlab-r-errors
+<https://github.com/r-jupyter/jupyterlab-r-errors>`_, can show errors better
+from their structure: their message and bullets as their author wrote them,
+and the calls that led to them. The kernel publishes it, as an output of type
+``application/vnd.r-jupyter.error+json`` before the error, while an extension
+asks for it. ``options(xeusr.error_data = TRUE)`` publishes it always, for
+notebooks run without a frontend, and ``FALSE`` never.
+
 Code completion
 ---------------
 

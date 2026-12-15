@@ -353,7 +353,7 @@ macro(xeus_r_create_target target_name linkage output_name)
             ${EXTRA_LIBS})
 
     else ()
-        target_link_libraries(${target_name} PUBLIC ${XEUS_R_XEUS_TARGET} PRIVATE ${R_LIBRARY_BASE})
+        target_link_libraries(${target_name} PUBLIC ${XEUS_R_XEUS_TARGET} PRIVATE ${R_LINK_LIBRARY})
     endif ()
 
     if (WIN32 OR CYGWIN)

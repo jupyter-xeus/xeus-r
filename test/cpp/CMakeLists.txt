@@ -12,7 +12,7 @@ function(add_r_test name)
         ${cpp11_INCLUDE_DIR}
     )
     target_link_libraries(${target_name} PRIVATE
-        ${R_LIBRARY_BASE}
+        ${R_LINK_LIBRARY}
     )
 
     target_compile_features(${target_name} PRIVATE cxx_std_17)
