@@ -77,8 +77,20 @@ r-ggplot2 = "*"
 r-munsell = "*"
 r-colorspace = "*"
 
+# The oldest R that xeus-r supports, tested in CI. conda-forge has no
+# build of R 4.5.0.
+[feature.oldest-r]
+platforms = ["linux-64", "osx-arm64"]
+
+[feature.oldest-r.dependencies]
+r-base = "=4.5.1"
+
+[feature.oldest-r.activation.env]
+XEUS_R_BUILD_DIR = "build-oldest-r"
+
 [environments]
 default = ["native"]
+oldest-r = ["native", "oldest-r"]
 wasm-build = ["wasm-build"]
 wasm-host = ["wasm-host"]
 
