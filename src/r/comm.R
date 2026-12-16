@@ -60,15 +60,24 @@ Comm <- R6::R6Class(
     },
 
     open = function(data = NULL, metadata = NULL, buffers = list()) {
-      private$publish("Comm__open", data, metadata, buffers)
+      if (!private$publish("Comm__open", data, metadata, buffers)) {
+        private$abort_closed("open")
+      }
+      invisible()
     },
 
+    # A comm closed by either side is closed for good: closing it again
+    # does nothing.
     close = function(data = NULL, metadata = NULL, buffers = list()) {
       private$publish("Comm__close", data, metadata, buffers)
+      invisible()
     },
 
     send = function(data = NULL, metadata = NULL, buffers = list()) {
-      private$publish("Comm__send", data, metadata, buffers)
+      if (!private$publish("Comm__send", data, metadata, buffers)) {
+        private$abort_closed("send a message on")
+      }
+      invisible()
     },
 
     on_close = function(handler) {
@@ -120,7 +129,7 @@ Comm <- R6::R6Class(
 
     # Sends a comm message: open, message or close. data and metadata are
     # sent as JSON, metadata as {} when NULL, and buffers as binary
-    # buffers.
+    # buffers. Returns FALSE, sending nothing, when the comm is closed.
     publish = function(routine, data, metadata, buffers) {
       stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
       js_metadata <- to_json(
@@ -129,7 +138,15 @@ Comm <- R6::R6Class(
       )
       js_data <- to_json(data, null = "null")
 
-      invisible(kernel_call(routine, private$xp, js_metadata, js_data, buffers))
+      kernel_call(routine, private$xp, js_metadata, js_data, buffers)
+    },
+
+    abort_closed = function(action, call = caller_env()) {
+      cli::cli_abort(
+        "Can't {action} comm {.val {self$id}}: it is closed.",
+        class = "xeusr_comm_closed",
+        call = call
+      )
     },
 
     finalize = function() {

@@ -282,6 +282,20 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "jupyter.htmlwidgets", results[0]["data"]["text/plain"]
         )
 
+    def test_htmlwidget_text_plain_capability(self):
+        # hera's display() gets a widget's text through the text_plain
+        # capability: the same text as the widget's value.
+        reply, messages = self.execute_helper(code="""
+            .xr.api.text_plain(structure(list(), class = c("leaflet", "htmlwidget")))
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertIn(
+            "jupyter.htmlwidgets", results[0]["data"]["text/plain"]
+        )
+
     def test_inspect_finds_nothing(self):
         self.flush_channels()
 
@@ -1471,6 +1485,99 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             xeusr_stop()
             rm(xeusr_announced, xeusr_stop)
         """)
+
+    def comm_messages(self, messages):
+        return [
+            msg for msg in messages
+            if msg["msg_type"] in ("comm_open", "comm_msg", "comm_close")
+        ]
+
+    def kernel_comm_info(self, target_name):
+        msg_id = self.kc.comm_info(target_name)
+
+        while True:
+            reply = self.kc.get_shell_msg(timeout=30)
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                return reply["content"]["comms"]
+
+    def test_comm_closed_by_r_stays_closed(self):
+        target_name = "xeusr_closed_by_r_test"
+
+        reply, messages = self.execute_comm_helper(code=f"""
+            cm <- .xr.api.comm_manager()
+            comm <- cm$new_comm("{target_name}")
+
+            comm$open()
+            comm$close()
+
+            stopifnot(!comm$id %in% names(cm$get_comm_info()))
+
+            send_failed <- tryCatch(
+                {{ comm$send(list(a = 1)); FALSE }},
+                xeusr_comm_closed = function(e) TRUE
+            )
+            stopifnot(send_failed)
+
+            comm$close()
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        comm_messages = self.comm_messages(messages)
+
+        self.assertEqual(
+            [msg["msg_type"] for msg in comm_messages],
+            ["comm_open", "comm_close"],
+        )
+
+        comm_id = comm_messages[0]["content"]["comm_id"]
+
+        self.assertNotIn(comm_id, self.kernel_comm_info(target_name))
+
+        self.execute_comm_helper(code="""
+            rm(comm)
+            invisible(gc())
+        """)
+
+    def test_comm_closed_by_frontend_stays_closed(self):
+        target_name = "xeusr_closed_by_frontend_test"
+
+        reply, messages = self.execute_comm_helper(code=f"""
+            cm <- .xr.api.comm_manager()
+            comm <- cm$new_comm("{target_name}")
+            comm$open()
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        comm_id = self.comm_messages(messages)[0]["content"]["comm_id"]
+
+        self.assertIn(comm_id, self.kernel_comm_info(target_name))
+
+        self.send_comm_message("comm_close", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        reply, messages = self.execute_comm_helper(code="""
+            stopifnot(!comm$id %in% names(cm$get_comm_info()))
+
+            send_failed <- tryCatch(
+                { comm$send(list(a = 1)); FALSE },
+                xeusr_comm_closed = function(e) TRUE
+            )
+            stopifnot(send_failed)
+
+            comm$close()
+
+            rm(comm)
+            invisible(gc())
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertEqual(self.comm_messages(messages), [])
+        self.assertNotIn(comm_id, self.kernel_comm_info(target_name))
 
     def test_comm_handler_replacement(self):
         from uuid import uuid4
