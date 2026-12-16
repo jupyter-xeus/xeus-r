@@ -48,7 +48,14 @@ test_that("the API lists only capabilities it provides", {
 
   expect_setequal(
     info$capabilities,
-    c("display", "clear_output", "text_plain", "comm", "cell_options")
+    c(
+      "display",
+      "clear_output",
+      "text_plain",
+      "comm",
+      "cell_options",
+      "frontend_capabilities"
+    )
   )
   expect_false(exists(".xr.api.update_display_data"))
 })

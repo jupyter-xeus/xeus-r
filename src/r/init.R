@@ -56,6 +56,7 @@ runtime_init <- function() {
 
   the$comm_manager <- CommManagerClass$new()
   error_data_init()
+  frontend_init()
 
   init_options()
   view_install()

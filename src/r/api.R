@@ -28,7 +28,8 @@ api_capabilities <- c(
   "clear_output",
   "text_plain",
   "comm",
-  "cell_options"
+  "cell_options",
+  "frontend_capabilities"
 )
 
 api <- list(
@@ -55,6 +56,20 @@ api <- list(
 
   cell_options = function(...) {
     cell_options(...)
+  },
+
+  # What the frontends connected to the kernel announced, by connection
+  # (frontend.R): a named list of named lists. Empty when none did.
+  frontend_capabilities = function() {
+    frontend_capabilities()
+  },
+
+  # Calls handler(capabilities, connection) between cells, each time a
+  # frontend connection announces its capabilities or changes them, with
+  # what it announced and the connection's id. Returns, invisibly, a
+  # function without arguments that stops it.
+  frontend_on_announce = function(handler) {
+    frontend_on_announce(handler)
   }
 )
 

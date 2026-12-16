@@ -1438,6 +1438,54 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             cm$unregister_comm_target("{target_name}")
         """)
 
+    def test_frontend_capabilities(self):
+        # A frontend announces what it supports over a comm to a target the
+        # kernel registers at startup, before any package is loaded.
+        from uuid import uuid4
+
+        comm_id = uuid4().hex
+
+        self.execute_comm_helper(code="""
+            xeusr_announced <- character()
+            xeusr_stop <- .xr.api.frontend_on_announce(
+                function(capabilities, connection) {
+                    xeusr_announced <<- c(xeusr_announced, names(capabilities))
+                }
+            )
+        """)
+
+        self.send_comm_message("comm_open", {
+            "comm_id": comm_id,
+            "target_name": "r-jupyter.frontend-capabilities",
+            "data": {
+                "version": 1,
+                "capabilities": {"r-jupyter.statusbar": {"protocols": [1]}},
+            },
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                identical(xeusr_announced, "r-jupyter.statusbar"),
+                identical(
+                    .xr.api.frontend_capabilities()[["{comm_id}"]],
+                    list(`r-jupyter.statusbar` = list(protocols = 1L))
+                )
+            )
+        """)
+
+        self.send_comm_message("comm_close", {
+            "comm_id": comm_id,
+            "data": {},
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                !"{comm_id}" %in% names(.xr.api.frontend_capabilities())
+            )
+            xeusr_stop()
+            rm(xeusr_announced, xeusr_stop)
+        """)
+
     def comm_messages(self, messages):
         return [
             msg for msg in messages
