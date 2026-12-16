@@ -96,9 +96,12 @@ namespace xeus_r::r
             throw std::logic_error("The R runtime is not loaded");
         }
 
-        SEXP fn = cpp11::safe[Rf_findVarInFrame](
+        // Not Rf_findVarInFrame(), which R 4.6 no longer declares.
+        SEXP fn = cpp11::safe[R_getVarEx](
+            cpp11::safe[Rf_install](name),
             runtime,
-            cpp11::safe[Rf_install](name)
+            FALSE,
+            R_NilValue
         );
 
         if (TYPEOF(fn) != CLOSXP)

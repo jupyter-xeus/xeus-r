@@ -82,9 +82,13 @@ namespace xeus_r::r
         {
             return iteration_status::idle;
         }
-        SEXP completed = Rf_findVarInFrame(
+        // Not Rf_findVarInFrame(), which R 4.6 no longer declares. Unbound,
+        // it is NULL.
+        SEXP completed = R_getVarEx(
+            m_completed_symbol,
             m_state->data(),
-            m_completed_symbol
+            FALSE,
+            R_NilValue
         );
 
         const bool success =
