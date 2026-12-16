@@ -29,7 +29,8 @@ api_capabilities <- c(
   "text_plain",
   "comm",
   "cell_options",
-  "frontend_capabilities"
+  "frontend_capabilities",
+  "uncaught_error"
 )
 
 api <- list(
@@ -70,6 +71,15 @@ api <- list(
   # function without arguments that stops it.
   frontend_on_announce = function(handler) {
     frontend_on_announce(handler)
+  },
+
+  # Calls handler(condition) for each error that terminates a cell, with
+  # the stack of the error in place, before the error is reported: what it
+  # displays shows before the error. It only observes: R's error handling
+  # goes on after it. Returns, invisibly, a function without arguments that
+  # stops it.
+  on_uncaught_error = function(handler) {
+    on_uncaught_error(handler)
   }
 )
 
