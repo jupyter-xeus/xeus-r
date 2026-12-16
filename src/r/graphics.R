@@ -54,7 +54,7 @@ plot_option <- function(name) {
 # runtime is none.
 deprecate_option <- function(old, new) {
   message <- c(
-    sprintf("The `%s` option was deprecated in xeus-r 0.12.0.", old),
+    sprintf("The `%s` option was deprecated in xeus-r 1.0.0.", old),
     i = sprintf("Please use `%s` instead.", new),
     i = "Set it with `options()` or `hera::cell_options()`."
   )
