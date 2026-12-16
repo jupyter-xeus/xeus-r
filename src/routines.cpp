@@ -369,8 +369,19 @@ public:
         m_handlers = nullptr;
     }
 
+    // Whether either side closed the comm. Accessed only on the kernel
+    // thread.
+    bool closed() const noexcept {
+        return m_closed;
+    }
+
+    void mark_closed() noexcept {
+        m_closed = true;
+    }
+
 private:
     SEXP m_handlers = nullptr;
+    bool m_closed = false;
 };
 
 class comm_handle {
@@ -378,11 +389,12 @@ public:
     comm_handle(
         xeus_r::session& session,
         std::unique_ptr<xeus::xcomm> comm,
+        std::shared_ptr<comm_callback_state> callbacks,
         SEXP handlers
     )
         : m_session(session),
           m_comm(std::move(comm)),
-          m_callbacks(std::make_shared<comm_callback_state>())
+          m_callbacks(std::move(callbacks))
     {
         m_callbacks->set_handlers(handlers);
     }
@@ -453,8 +465,72 @@ make_message_external_ptr(xeus::xmessage&& message) {
     return cpp11::sexp(static_cast<SEXP>(xp));
 }
 
+class Comm_Message_handler {
+public:
+    Comm_Message_handler(
+        std::shared_ptr<comm_callback_state> callbacks,
+        comm_handler_index index
+    )
+        : m_callbacks(std::move(callbacks)),
+          m_index(index)
+    {
+    }
+
+    // Called on the kernel thread.
+    void operator()(xeus::xmessage message)
+    {
+        if (m_index == CLOSE_HANDLER) {
+            // The comm manager unregisters the comm after this handler.
+            m_callbacks->mark_closed();
+        }
+
+        auto* interpreter = get_interpreter();
+
+        interpreter->get_session().invoke(
+            [
+                callbacks = m_callbacks,
+                index = m_index,
+                message = std::move(message)
+            ]() mutable {
+                r::safe_execute([&]() {
+                    SEXP handler = callbacks->get_handler(index);
+
+                    if (handler == R_NilValue) {
+                        return;
+                    }
+
+                    cpp11::function callback(handler);
+
+                    auto xptr_message = make_message_external_ptr(
+                        std::move(message)
+                    );
+
+                    auto msg = r::new_runtime_r6(
+                        "Message", xptr_message
+                    );
+
+                    callback(msg);
+                });
+            }
+        );
+    }
+
+private:
+    std::shared_ptr<comm_callback_state> m_callbacks;
+    comm_handler_index m_index;
+};
+
+// The state of a new comm, created on the kernel thread with it, so that a
+// comm_close from the frontend marks it closed, whether R handles it or not.
+std::shared_ptr<comm_callback_state> track_comm(xeus::xcomm& comm) {
+    auto callbacks = std::make_shared<comm_callback_state>();
+    comm.on_close(Comm_Message_handler(callbacks, CLOSE_HANDLER));
+    return callbacks;
+}
+
 cpp11::sexp make_comm_external_ptr(
-    std::unique_ptr<xeus::xcomm> comm
+    std::unique_ptr<xeus::xcomm> comm,
+    std::shared_ptr<comm_callback_state> callbacks
 ) {
     cpp11::writable::list handlers(HANDLER_COUNT);
 
@@ -477,6 +553,7 @@ cpp11::sexp make_comm_external_ptr(
         new comm_handle(
             get_interpreter()->get_session(),
             std::move(comm),
+            std::move(callbacks),
             handlers
         )
     );
@@ -520,15 +597,20 @@ SEXP CommManager__register_target(SEXP name_) {
             );
             return;
         }
+        auto owned_comm = std::make_unique<xeus::xcomm>(std::move(comm));
+        auto callbacks = track_comm(*owned_comm);
+
         interpreter->get_session().invoke(
             [
-                comm = std::make_unique<xeus::xcomm>(
-                    std::move(comm)
-                ),
+                comm = std::move(owned_comm),
+                callbacks = std::move(callbacks),
                 request = std::move(request)
             ]() mutable {
                 r::safe_execute([&]() {
-                    auto xp_comm = make_comm_external_ptr(std::move(comm));
+                    auto xp_comm = make_comm_external_ptr(
+                        std::move(comm),
+                        std::move(callbacks)
+                    );
                     auto r6_comm = r::new_runtime_r6("Comm", xp_comm);
 
                     // request
@@ -599,14 +681,19 @@ SEXP CommManager__new_comm(
 
     auto* interpreter = get_interpreter();
 
+    using new_comm_t = std::pair<
+        std::unique_ptr<xeus::xcomm>,
+        std::shared_ptr<comm_callback_state>
+    >;
+
     auto comm = interpreter->get_session().invoke_kernel(
         [
             interpreter,
             target_name = std::move(target_name)
-        ]() -> std::unique_ptr<xeus::xcomm> {
+        ]() -> new_comm_t {
             // Reject logically unregistered targets.
             if (unregistered_targets.count(target_name)) {
-                return nullptr;
+                return {};
             }
 
             auto target = interpreter->comm_manager().target(
@@ -614,23 +701,29 @@ SEXP CommManager__new_comm(
             );
 
             if (target == nullptr) {
-                return nullptr;
+                return {};
             }
 
             // Work around the uninitialized m_moved_from member in xeus 6.2.0.
             // The move constructor explicitly initializes it.
-            return std::make_unique<xeus::xcomm>(
+            auto comm = std::make_unique<xeus::xcomm>(
                 xeus::xcomm(target, xeus::new_xguid())
             );
+            auto callbacks = track_comm(*comm);
+
+            return {std::move(comm), std::move(callbacks)};
         }
     );
 
-    if (!comm) {
+    if (!comm.first) {
         return R_NilValue;
     }
 
     cpp11::sexp xp_comm(
-        make_comm_external_ptr(std::move(comm))
+        make_comm_external_ptr(
+            std::move(comm.first),
+            std::move(comm.second)
+        )
     );
 
     return r::new_runtime_r6("Comm", xp_comm, s_description);
@@ -741,7 +834,13 @@ xeus::buffer_sequence to_buffer_sequence(SEXP r_buffers) {
 }
 }
 
-SEXP Comm__open(
+namespace {
+enum class comm_message_type { open, message, close };
+
+// Publishes a comm message on the kernel thread, unless either side has
+// closed the comm. Returns whether it was published.
+SEXP comm_publish(
+    comm_message_type type,
     SEXP xp_comm,
     SEXP js_metadata,
     SEXP js_data,
@@ -756,20 +855,58 @@ SEXP Comm__open(
     );
 
     auto buffers = to_buffer_sequence(r_buffers);
-    auto* comm = &get_comm(xp_comm);
+    auto& handle = get_comm_handle(xp_comm);
+    auto* comm = &handle.get();
 
-    get_interpreter()->get_session().invoke_kernel(
+    bool published = get_interpreter()->get_session().invoke_kernel(
         [
+            type,
             comm,
+            callbacks = handle.callbacks(),
             metadata = std::move(metadata),
             data = std::move(data),
             buffers = std::move(buffers)
         ]() mutable {
-            comm->open(metadata, data, std::move(buffers));
+            if (callbacks->closed()) {
+                return false;
+            }
+
+            switch (type) {
+            case comm_message_type::open:
+                comm->open(metadata, data, std::move(buffers));
+                break;
+            case comm_message_type::message:
+                comm->send(metadata, data, std::move(buffers));
+                break;
+            case comm_message_type::close:
+                comm->close(metadata, data, std::move(buffers));
+                callbacks->mark_closed();
+
+                // xcomm::close() only publishes comm_close. Unregister the
+                // comm, as the comm manager does when the frontend closes
+                // it, so that comm_info no longer lists it. The xcomm lives
+                // on until R releases it.
+                comm->target().unregister_comm(comm->id());
+                break;
+            }
+
+            return true;
         }
     );
 
-    return R_NilValue;
+    return cpp11::as_sexp(published);
+}
+}
+
+SEXP Comm__open(
+    SEXP xp_comm,
+    SEXP js_metadata,
+    SEXP js_data,
+    SEXP r_buffers
+) {
+    return comm_publish(
+        comm_message_type::open, xp_comm, js_metadata, js_data, r_buffers
+    );
 }
 
 SEXP Comm__close(
@@ -778,29 +915,9 @@ SEXP Comm__close(
     SEXP js_data,
     SEXP r_buffers
 ) {
-    auto metadata = nl::json::parse(
-        cpp11::as_cpp<std::string>(js_metadata)
+    return comm_publish(
+        comm_message_type::close, xp_comm, js_metadata, js_data, r_buffers
     );
-
-    auto data = nl::json::parse(
-        cpp11::as_cpp<std::string>(js_data)
-    );
-
-    auto buffers = to_buffer_sequence(r_buffers);
-    auto* comm = &get_comm(xp_comm);
-
-    get_interpreter()->get_session().invoke_kernel(
-        [
-            comm,
-            metadata = std::move(metadata),
-            data = std::move(data),
-            buffers = std::move(buffers)
-        ]() mutable {
-            comm->close(metadata, data, std::move(buffers));
-        }
-    );
-
-    return R_NilValue;
 }
 
 SEXP Comm__send(
@@ -809,79 +926,10 @@ SEXP Comm__send(
     SEXP js_data,
     SEXP r_buffers
 ) {
-    auto metadata = nl::json::parse(
-        cpp11::as_cpp<std::string>(js_metadata)
+    return comm_publish(
+        comm_message_type::message, xp_comm, js_metadata, js_data, r_buffers
     );
-
-    auto data = nl::json::parse(
-        cpp11::as_cpp<std::string>(js_data)
-    );
-
-    auto buffers = to_buffer_sequence(r_buffers);
-    auto* comm = &get_comm(xp_comm);
-
-    get_interpreter()->get_session().invoke_kernel(
-        [
-            comm,
-            metadata = std::move(metadata),
-            data = std::move(data),
-            buffers = std::move(buffers)
-        ]() mutable {
-            comm->send(metadata, data, std::move(buffers));
-        }
-    );
-
-    return R_NilValue;
 }
-
-class Comm_Message_handler {
-public:
-    Comm_Message_handler(
-        std::shared_ptr<comm_callback_state> callbacks,
-        comm_handler_index index
-    )
-        : m_callbacks(std::move(callbacks)),
-          m_index(index)
-    {
-    }
-
-    void operator()(xeus::xmessage message)
-    {
-        auto* interpreter = get_interpreter();
-
-        interpreter->get_session().invoke(
-            [
-                callbacks = m_callbacks,
-                index = m_index,
-                message = std::move(message)
-            ]() mutable {
-                r::safe_execute([&]() {
-                    SEXP handler = callbacks->get_handler(index);
-
-                    if (handler == R_NilValue) {
-                        return;
-                    }
-
-                    cpp11::function callback(handler);
-
-                    auto xptr_message = make_message_external_ptr(
-                        std::move(message)
-                    );
-
-                    auto msg = r::new_runtime_r6(
-                        "Message", xptr_message
-                    );
-
-                    callback(msg);
-                });
-            }
-        );
-    }
-
-private:
-    std::shared_ptr<comm_callback_state> m_callbacks;
-    comm_handler_index m_index;
-};
 
 SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
     auto& handle = get_comm_handle(xp_comm);
@@ -909,20 +957,9 @@ SEXP Comm__on_message(SEXP xp_comm, SEXP handler) {
 }
 
 SEXP Comm__on_close(SEXP xp_comm, SEXP handler) {
-    auto& handle = get_comm_handle(xp_comm);
-    auto* comm = &handle.get();
-
-    get_interpreter()->get_session().invoke_kernel(
-        [
-            comm,
-            callback = Comm_Message_handler(
-                handle.callbacks(),
-                CLOSE_HANDLER
-            )
-        ]() {
-            comm->on_close(callback);
-        }
-    );
+    // Validates the comm. Its native close handler, installed when it was
+    // created (track_comm()), calls this one.
+    get_comm_handle(xp_comm);
 
     SET_VECTOR_ELT(
         R_ExternalPtrProtected(xp_comm),

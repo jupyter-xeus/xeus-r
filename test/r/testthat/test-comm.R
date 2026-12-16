@@ -32,7 +32,7 @@ test_that("open, send and close publish JSON and buffers", {
   local_runtime_bindings(
     kernel_call = function(fn, ...) {
       calls[[length(calls) + 1L]] <<- list(fn, ...)
-      NULL
+      TRUE
     }
   )
   comm <- Comm$new("xp")
@@ -55,6 +55,20 @@ test_that("open, send and close publish JSON and buffers", {
   )
   expect_identical(calls[[3L]][[5L]], list(as.raw(1:3)))
   expect_error(comm$send(buffers = list("not raw")))
+})
+
+test_that("a closed comm can't be opened or sent to, and closes once", {
+  local_runtime_bindings(
+    kernel_call = function(fn, ...) {
+      switch(fn, Comm__id = "abc", FALSE)
+    }
+  )
+  comm <- Comm$new("xp")
+
+  expect_error(comm$send(list(a = 1)), class = "xeusr_comm_closed")
+  expect_error(comm$open(), class = "xeusr_comm_closed")
+  expect_no_error(comm$close())
+  expect_snapshot(error = TRUE, comm$send())
 })
 
 test_that("unregistering an unknown comm target does nothing", {
