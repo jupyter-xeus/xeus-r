@@ -282,6 +282,20 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "jupyter.htmlwidgets", results[0]["data"]["text/plain"]
         )
 
+    def test_htmlwidget_text_plain_capability(self):
+        # hera's display() gets a widget's text through the text_plain
+        # capability: the same text as the widget's value.
+        reply, messages = self.execute_helper(code="""
+            .xr.api.text_plain(structure(list(), class = c("leaflet", "htmlwidget")))
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertIn(
+            "jupyter.htmlwidgets", results[0]["data"]["text/plain"]
+        )
+
     def test_inspect_finds_nothing(self):
         self.flush_channels()
 
