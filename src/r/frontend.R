@@ -26,6 +26,9 @@ frontend_versions <- 1L
 # Registers the comm target. Outside a kernel, as in tests, there is none.
 frontend_init <- function() {
   the$frontends <- new.env(parent = emptyenv())
+  # The comms of the connections, which the kernel drops with their last R
+  # reference: without one, it would no longer hear of updates and closes.
+  the$frontend_comms <- new.env(parent = emptyenv())
   the$frontend_handlers <- new.env(parent = emptyenv())
   the$frontend_handler_count <- 0L
 
@@ -55,6 +58,8 @@ frontend_comm_open <- function(comm, request) {
 
   id <- comm$id
   frontends <- the$frontends
+  comms <- the$frontend_comms
+  assign(id, comm, envir = comms)
 
   comm$on_message(function(message) {
     data <- message$content$data
@@ -69,6 +74,9 @@ frontend_comm_open <- function(comm, request) {
   comm$on_close(function(message) {
     if (exists(id, envir = frontends, inherits = FALSE)) {
       rm(list = id, envir = frontends)
+    }
+    if (exists(id, envir = comms, inherits = FALSE)) {
+      rm(list = id, envir = comms)
     }
   })
 

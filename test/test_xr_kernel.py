@@ -1471,6 +1471,30 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                     list(`r-jupyter.statusbar` = list(protocols = 1L))
                 )
             )
+            # The kernel keeps the comm: no R code holds it.
+            invisible(gc())
+        """)
+
+        self.send_comm_message("comm_msg", {
+            "comm_id": comm_id,
+            "data": {
+                "method": "update",
+                "capabilities": {"r-jupyter.notifications": {"protocols": [1, 2]}},
+            },
+        })
+
+        self.execute_comm_helper(code=f"""
+            stopifnot(
+                identical(
+                    xeusr_announced,
+                    c("r-jupyter.statusbar", "r-jupyter.notifications")
+                ),
+                identical(
+                    .xr.api.frontend_capabilities()[["{comm_id}"]],
+                    list(`r-jupyter.notifications` = list(protocols = 1:2))
+                )
+            )
+            invisible(gc())
         """)
 
         self.send_comm_message("comm_close", {
