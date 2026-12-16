@@ -1334,18 +1334,24 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             comm_id <- comm$id
 
             comm$open()
+            comm$send()
             comm$close()
         """)
 
         comm_messages = [
             msg for msg in messages
-            if msg["msg_type"] in ("comm_open", "comm_close")
+            if msg["msg_type"] in ("comm_open", "comm_msg", "comm_close")
         ]
 
         self.assertEqual(
             [msg["msg_type"] for msg in comm_messages],
-            ["comm_open", "comm_close"],
+            ["comm_open", "comm_msg", "comm_close"],
         )
+
+        # Without data, each message has {}, as the messaging protocol
+        # has it: clients such as nbclient read data as an object.
+        for msg in comm_messages:
+            self.assertEqual(msg["content"]["data"], {})
 
         self.assertEqual(
             comm_messages[0]["content"]["comm_id"],
