@@ -128,15 +128,17 @@ Comm <- R6::R6Class(
     message_handler = NULL,
 
     # Sends a comm message: open, message or close. data and metadata are
-    # sent as JSON, metadata as {} when NULL, and buffers as binary
-    # buffers. Returns FALSE, sending nothing, when the comm is closed.
+    # sent as JSON, each as {} when NULL, as the messaging protocol has them
+    # (clients such as nbclient read data as an object), and buffers as
+    # binary buffers. Returns FALSE, sending nothing, when the comm is
+    # closed.
     publish = function(routine, data, metadata, buffers) {
       stopifnot(is.list(buffers), all(vapply(buffers, is.raw, logical(1))))
       js_metadata <- to_json(
         metadata,
         null = if (is.null(metadata)) "list" else "null"
       )
-      js_data <- to_json(data, null = "null")
+      js_data <- to_json(data, null = if (is.null(data)) "list" else "null")
 
       kernel_call(routine, private$xp, js_metadata, js_data, buffers)
     },

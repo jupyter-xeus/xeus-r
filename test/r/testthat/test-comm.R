@@ -51,9 +51,13 @@ test_that("open, send and close publish JSON and buffers", {
   )
   expect_identical(
     lapply(calls, function(call) as.character(call[[4L]])),
-    list('{"a":1}', '{"b":"x"}', "null")
+    list('{"a":1}', '{"b":"x"}', "{}")
   )
   expect_identical(calls[[3L]][[5L]], list(as.raw(1:3)))
+
+  # NULL inside the data is still null.
+  comm$send(data = list(a = NULL))
+  expect_identical(as.character(calls[[4L]][[4L]]), '{"a":null}')
   expect_error(comm$send(buffers = list("not raw")))
 })
 
