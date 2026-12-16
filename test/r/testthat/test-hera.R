@@ -13,11 +13,12 @@ local_unhinted <- function(env = parent.frame()) {
   withr::defer(the$hera_hinted <- hinted, envir = env)
 }
 
-test_that("hera is too old before the first hera of its own repository", {
+test_that("hera is too old before 1.0.0", {
   expect_true(hera_is_outdated(package_version("0.1.1")))
   expect_true(hera_is_outdated(package_version("0.6.0.9010")))
-  expect_false(hera_is_outdated(package_version("0.7.0.9000")))
+  expect_true(hera_is_outdated(package_version("0.7.0.9000")))
   expect_false(hera_is_outdated(package_version("1.0.0")))
+  expect_false(hera_is_outdated(package_version("1.0.0.9000")))
   expect_false(hera_is_outdated(NULL))
 })
 

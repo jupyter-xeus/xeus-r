@@ -3,13 +3,14 @@
 # startup, so that notebooks can call its functions, such as display(), and
 # packages that list it in Suggests register their mime_bundle() methods.
 
-# The oldest hera the kernel uses: the first hera of its own repository,
-# which calls the kernel only through its API (.xr.api.*). Older packages
-# named hera work only with the kernels they came with: the one bundled in
-# xeus-r 0.11 (0.6.0.9010), and the companion package on CRAN (0.1.1). An
-# older hera registers comm callbacks where the kernel can't find them, or
-# lacks mime_bundle(), so the kernel ignores it.
-hera_min_version <- "0.7.0.9000"
+# The oldest hera the kernel uses: hera 1.0.0, released with xeus-r
+# 1.0.0, which calls the kernel only through its API (.xr.api.*). Older
+# packages named hera work only with the kernels they came with: the one
+# bundled in xeus-r 0.11 (0.6.0.9010), and the companion package on CRAN
+# (0.1.1). Development builds before 1.0.0 (0.7.0.9000) may lack
+# mime_bundle(), and an older hera registers comm callbacks where the
+# kernel can't find them, so the kernel ignores them.
+hera_min_version <- "1.0.0"
 
 # The version of the installed hera, or NULL when it is not installed.
 hera_installed_version <- function() {
