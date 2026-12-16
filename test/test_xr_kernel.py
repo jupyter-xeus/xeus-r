@@ -4713,6 +4713,76 @@ class RuntimeTests(unittest.TestCase):
             kc.stop_channels()
             km.shutdown_kernel(now=True)
 
+    def test_outdated_hera(self):
+        # A package named hera older than the kernel supports, such as the
+        # one bundled with xeus-r 0.11, is ignored, with a warning.
+        with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "hera")
+            library = os.path.join(tmp, "library")
+            os.makedirs(os.path.join(source, "R"))
+            os.makedirs(library)
+
+            with open(os.path.join(source, "DESCRIPTION"), "w") as f:
+                f.write(
+                    "Package: hera\n"
+                    "Version: 0.6.0.9010\n"
+                    "Title: An Old hera\n"
+                    "Description: An old hera, for a test.\n"
+                    "License: MIT\n"
+                    "Authors@R: person('A', 'B', role = c('aut', 'cre'),"
+                    " email = 'a@b.c')\n"
+                )
+            with open(os.path.join(source, "NAMESPACE"), "w") as f:
+                f.write("export(mime_bundle)\nS3method(mime_bundle, default)\n")
+            with open(os.path.join(source, "R", "hera.R"), "w") as f:
+                f.write(
+                    "mime_bundle <- function(x, ...) UseMethod('mime_bundle')\n"
+                    "mime_bundle.default <- function(x, ...) list(\n"
+                    "  data = list('text/plain' = 'old hera'),\n"
+                    "  metadata = list()\n"
+                    ")\n"
+                )
+
+            r = shutil.which("R")
+            subprocess.run(
+                [r, "CMD", "INSTALL", "-l", library, source],
+                check=True,
+                capture_output=True,
+            )
+
+            env = dict(os.environ, R_LIBS=library)
+            km, kc = start_new_kernel(kernel_name="xr", env=env)
+
+            try:
+                streams = []
+
+                def hook(msg):
+                    if msg["msg_type"] == "stream":
+                        streams.append(msg["content"]["text"])
+
+                reply = kc.execute_interactive(
+                    '"hera" %in% loadedNamespaces()',
+                    timeout=30,
+                    output_hook=hook,
+                )
+                self.assertEqual(reply["content"]["status"], "ok")
+                self.assertIn("too old for this kernel", "".join(streams))
+
+                self.assertEqual(
+                    self.execute(kc, '"hera" %in% loadedNamespaces()'),
+                    ["[1] FALSE"],
+                )
+
+                # Loaded anyway, it doesn't show values.
+                self.assertEqual(
+                    self.execute(kc, "library(hera)\n1 + 1"),
+                    ["[1] 2"],
+                )
+
+            finally:
+                kc.stop_channels()
+                km.shutdown_kernel(now=True)
+
     def test_detach_api(self):
         km, kc = start_new_kernel(kernel_name="xr")
 
