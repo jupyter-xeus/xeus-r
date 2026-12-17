@@ -93,9 +93,11 @@ on_uncaught_error <- function(handler) {
 }
 
 # Calls the handlers of uncaught errors, for an error that terminates the
-# cell. Not outside a cell, and not for an error that R's default handler
-# sends to a restart rather than to top level.
-conditions_uncaught <- function(cnd) {
+# cell, from the kernel's error handler running in frame `frame`. Not
+# outside a cell, and not for an error that R's default handler sends to a
+# restart rather than to top level. While they run, the error and its frame
+# are kept, so that error_data() can capture its trace for them.
+conditions_uncaught <- function(cnd, frame) {
   registry <- the$uncaught_handlers
   if (
     is.null(registry) ||
@@ -107,6 +109,8 @@ conditions_uncaught <- function(cnd) {
   }
 
   handlers <- mget(sort(ls(registry)), envir = registry)
+  the$uncaught_error <- list(cnd = cnd, frame = frame)
+  on.exit(the$uncaught_error <- NULL, add = TRUE)
   for (handler in handlers) {
     tryCatch(
       handler(cnd),
@@ -149,14 +153,14 @@ conditions_handle_error <- function(cnd) {
   # with a condition that does not reach this handler.
   if (conditions_signalled_without_default(frame)) {
     if (conditions_signalled_by_rlang_abort(frame)) {
-      conditions_uncaught(cnd)
+      conditions_uncaught(cnd, frame)
       conditions_presentation_begin()
     }
 
     return(invisible(NULL))
   }
 
-  conditions_uncaught(cnd)
+  conditions_uncaught(cnd, frame)
   conditions_presentation_begin()
 
   invisible(NULL)

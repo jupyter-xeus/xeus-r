@@ -376,3 +376,108 @@ test_that("errors rethrown from a handler have frames", {
   expect_gt(length(data$frames), 0L)
   expect_true(any(vapply(data$frames, `[[`, logical(1L), "error")))
 })
+
+test_that("the API gives the structure of a condition", {
+  data <- .xr.api.error_data(simpleError("boom"))
+
+  expect_identical(data$version, 1L)
+  expect_identical(data$evalue, "boom")
+  expect_identical(data$frames, list())
+  expect_identical(
+    data$conditions[[1L]]$message,
+    list(list(text = "boom"))
+  )
+})
+
+test_that("the API gives the frames of a condition's own trace", {
+  f <- function() rlang::abort("boom")
+  cnd <- tryCatch(f(), error = identity)
+
+  data <- .xr.api.error_data(cnd)
+
+  calls <- vapply(data$frames, `[[`, character(1L), "call")
+  expect_true("f()" %in% calls)
+})
+
+test_that("the API refuses what is not a condition", {
+  expect_error(.xr.api.error_data("boom"), "must be a condition")
+})
+
+# A cell, and fresh handlers of uncaught errors, restored after the test.
+local_uncaught_cell <- function(env = parent.frame()) {
+  old <- list(
+    cell = the$cell,
+    handlers = the$uncaught_handlers,
+    count = the$uncaught_handler_count
+  )
+  the$cell <- new.env()
+  conditions_init()
+  withr::defer(
+    {
+      the$cell <- old$cell
+      the$uncaught_handlers <- old$handlers
+      the$uncaught_handler_count <- old$count
+    },
+    envir = env
+  )
+  the$cell
+}
+
+# Raises the error of `expr` through a handler that calls those of
+# uncaught errors, as the kernel's error handler does.
+raise_uncaught <- function(expr) {
+  tryCatch(
+    withCallingHandlers(
+      expr,
+      error = function(cnd) conditions_uncaught(cnd, sys.nframe())
+    ),
+    error = identity
+  )
+}
+
+test_that("a handler of uncaught errors gets the calls that led to its error", {
+  withr::local_options(xeusr.error_data = FALSE)
+  local_uncaught_cell()
+  data <- NULL
+  other <- NULL
+  on_uncaught_error(function(cnd) {
+    data <<- .xr.api.error_data(cnd)
+    other <<- .xr.api.error_data(simpleError("other"))
+  })
+  f <- function() g()
+  g <- function() stop("boom")
+
+  raise_uncaught(f())
+
+  calls <- vapply(data$frames, `[[`, character(1L), "call")
+  expect_true(all(c("f()", "g()") %in% calls))
+  expect_true(any(vapply(data$frames, `[[`, logical(1L), "error")))
+  # Another condition has only its own trace.
+  expect_identical(other$frames, list())
+  # Once the handlers ran, the error's own trace only.
+  expect_null(the$uncaught_error)
+})
+
+test_that("a handler gets what was captured for an extension", {
+  withr::local_options(xeusr.error_data = TRUE)
+  cell <- local_uncaught_cell()
+  captured <- 0L
+  local_runtime_bindings(
+    error_data_capture = function(cnd, frame, cell = the$cell) {
+      captured <<- captured + 1L
+      cell$error_cnd <- cnd
+      invisible(NULL)
+    }
+  )
+  data <- NULL
+  on_uncaught_error(function(cnd) data <<- .xr.api.error_data(cnd))
+
+  raise_uncaught({
+    cnd <- simpleError("boom")
+    error_data_capture(cnd, sys.nframe(), cell)
+    stop(cnd)
+  })
+
+  expect_identical(captured, 1L)
+  expect_identical(data$evalue, "boom")
+})

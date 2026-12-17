@@ -4205,6 +4205,43 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 code="xeusr_ue_stop(); rm(xeusr_ue_seen, xeusr_ue_stop)"
             )
 
+    def test_error_data_from_an_uncaught_error_handler(self):
+        self.execute_comm_helper(code="""
+            xeusr_eh_stop <- .xr.api.on_uncaught_error(function(cnd) {
+                data <- .xr.api.error_data(cnd)
+                calls <- vapply(data$frames, `[[`, character(1L), "call")
+                lines <- vapply(
+                    data$frames,
+                    function(frame) frame$location$line %||% NA_integer_,
+                    integer(1L)
+                )
+                .xr.api.display_data(list("text/plain" = paste(
+                    paste0(calls, "@", lines),
+                    collapse = " "
+                )))
+            })
+        """)
+
+        try:
+            # Without an extension, the handler gets the calls that led
+            # to the error, and where each is in the cell.
+            outputs = self.error_outputs("""xeusr_eh_f <- function() {
+                stop("XEUSR_EH")
+            }
+            xeusr_eh_f()""")
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["display_data", "error"],
+            )
+            self.assertEqual(
+                outputs[0]["content"]["data"]["text/plain"],
+                'xeusr_eh_f()@4 stop("XEUSR_EH")@2',
+            )
+        finally:
+            self.execute_comm_helper(
+                code="xeusr_eh_stop(); rm(xeusr_eh_stop)"
+            )
+
     def test_error_data_option(self):
         try:
             # TRUE: always, without an extension.

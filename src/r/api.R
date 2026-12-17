@@ -30,7 +30,8 @@ api_capabilities <- c(
   "comm",
   "cell_options",
   "frontend_capabilities",
-  "uncaught_error"
+  "uncaught_error",
+  "error_data"
 )
 
 api <- list(
@@ -80,6 +81,17 @@ api <- list(
   # stops it.
   on_uncaught_error = function(handler) {
     on_uncaught_error(handler)
+  },
+
+  # The structure of a condition, as the kernel publishes that of uncaught
+  # errors for frontend extensions (error_data.R): a named list, in version
+  # 1 of the format. Its frames are those of the trace the condition
+  # carries, such as rlang's. From a handler of on_uncaught_error(), for
+  # its condition, they are those of the calls that led to the error, with
+  # where each is in the notebook, and the text is its author's, with cli's
+  # markup.
+  error_data = function(cnd) {
+    error_data_api(cnd)
   }
 )
 
