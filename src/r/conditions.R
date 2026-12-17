@@ -72,8 +72,11 @@ conditions_init <- function() {
 # uncaught error: an error about to terminate the current cell. It is
 # called from the kernel's global error handler, with the stack of the
 # error still in place, before the error is reported: what it displays
-# shows before the error. It only observes: R's error handling goes on
-# after it, whatever it does, and an error in it is logged.
+# shows before the error. It only observes: it is called with
+# conditions_call_observer(), so that R's error handling goes on after it,
+# whatever it does. An error in it is logged.
+#
+# Code R cannot parse never runs, so its errors don't reach the handlers.
 #
 # Returns, invisibly, a function without arguments that removes it.
 on_uncaught_error <- function(handler) {
@@ -112,14 +115,40 @@ conditions_uncaught <- function(cnd, frame) {
   the$uncaught_error <- list(cnd = cnd, frame = frame)
   on.exit(the$uncaught_error <- NULL, add = TRUE)
   for (handler in handlers) {
+    conditions_call_observer(handler, list(cnd), "An uncaught error")
+  }
+
+  invisible(NULL)
+}
+
+# Calls `handler` with `args`, so that it can only observe: in a kernel,
+# through the xeusr_call_observer() routine, under R_ToplevelExec(). The
+# restarts and calling handlers established outside are not available to
+# it, so it cannot recover from the error, and an error or a jump in it
+# stops there, without leaving the caller. The stack is still in place.
+# What failed is logged, as `what` handler. Outside a kernel, as in the
+# runtime's tests, it is called directly.
+conditions_call_observer <- function(handler, args, what) {
+  failure <- NULL
+  observe <- function() {
     tryCatch(
-      handler(cnd),
-      error = function(e) {
-        log_error(
-          "An uncaught error handler failed: {conditionMessage(e)}"
-        )
-      }
+      do.call(handler, args),
+      error = function(e) failure <<- conditionMessage(e)
     )
+    invisible(NULL)
+  }
+
+  returned <- if (is_xeusr()) {
+    kernel_call("xeusr_call_observer", observe)
+  } else {
+    observe()
+    TRUE
+  }
+
+  if (!is.null(failure)) {
+    log_error("{what} handler failed: {failure}")
+  } else if (!isTRUE(returned)) {
+    log_error("{what} handler did not return")
   }
 
   invisible(NULL)

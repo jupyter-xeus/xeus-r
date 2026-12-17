@@ -400,3 +400,17 @@ test_that("the API registers handlers of uncaught errors", {
   stop_handler()
   conditions_presentation_end()
 })
+
+test_that("outside a kernel, an observer is called directly", {
+  logged <- character()
+  local_runtime_bindings(log_error = function(text) {
+    logged <<- c(logged, text)
+  })
+  seen <- NULL
+
+  conditions_call_observer(function(x, y) seen <<- x + y, list(1, 2), "A")
+  conditions_call_observer(function() stop("boom"), list(), "A")
+
+  expect_identical(seen, 3)
+  expect_identical(logged, "{what} handler failed: {failure}")
+})

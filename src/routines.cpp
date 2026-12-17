@@ -28,6 +28,7 @@
 #include <utility>
 #include <memory>
 #include <vector>
+#include <stdexcept>
 #include <unordered_set>
 
 namespace xeus_r {
@@ -333,6 +334,33 @@ SEXP xeusr_log(SEXP level_, SEXP msg_) {
 
     // TODO: actually do some logging
     return R_NilValue;
+}
+
+// Calls `fn`, an R function without arguments, so that it can only return:
+// under R_ToplevelExec, the restarts and calling handlers established
+// outside are not available to it, and an error or a jump in it stops
+// here instead of leaving the caller. The stack is still in place, for
+// sys.calls() and the like. Returns TRUE if `fn` returned, FALSE otherwise.
+//
+// The kernel calls packages' handlers of errors with it: they observe the
+// error, and must not leave R's error handling.
+SEXP xeusr_call_observer(SEXP fn) {
+    if (!Rf_isFunction(fn)) {
+        throw std::invalid_argument("`fn` must be a function");
+    }
+
+    Rboolean returned = R_ToplevelExec(
+        [](void* data) {
+            // Only R's API here: a jump out of Rf_eval() unwinds no C++
+            // frame, and R_ToplevelExec() restores the protection stack.
+            SEXP call = PROTECT(Rf_lang1(static_cast<SEXP>(data)));
+            Rf_eval(call, R_GlobalEnv);
+            UNPROTECT(1);
+        },
+        fn
+    );
+
+    return Rf_ScalarLogical(returned ? TRUE : FALSE);
 }
 
 namespace {
@@ -1050,6 +1078,7 @@ void register_r_routines()
         XEUSR_CALL_METHOD(xeusr_clear_output),
         XEUSR_CALL_METHOD(xeusr_is_complete_request),
         XEUSR_CALL_METHOD(xeusr_log),
+        XEUSR_CALL_METHOD(xeusr_call_observer),
         
         // CommManager
         XEUSR_CALL_METHOD(CommManager__register_target),
