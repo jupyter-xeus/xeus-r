@@ -301,12 +301,28 @@ error_data_condition <- function(cnd, text = NULL) {
 
   list(
     class = I(class(cnd)),
-    call = if (is.call(call)) error_data_deparse(call) else NULL,
+    call = if (error_data_is_named_call(call)) error_data_deparse(call),
     location = error_data_location(attr(call, "srcref")),
     message = text$message,
     bullets = text$bullets,
     footer = text$footer
   )
+}
+
+# FALSE for the call of a function without a name, such as that of an active
+# binding or of do.call(f): all it could show is the function's source. Like
+# rlang, the data then has no call for the condition. The frames keep it.
+error_data_is_named_call <- function(call) {
+  if (!is.call(call)) {
+    return(FALSE)
+  }
+
+  fn <- call[[1L]]
+  while (is.call(fn) && identical(fn[[1L]], quote(`(`))) {
+    fn <- fn[[2L]]
+  }
+
+  !is.function(fn) && !(is.call(fn) && identical(fn[[1L]], quote(`function`)))
 }
 
 # The text of a condition, from what the condition holds. rlang errors in
@@ -315,14 +331,14 @@ error_data_condition <- function(cnd, text = NULL) {
 error_data_condition_text <- function(cnd) {
   if (inherits(cnd, "rlang_error") && isTRUE(cnd$use_cli_format)) {
     return(list(
-      message = error_data_plain(cli::ansi_strip(rlang::cnd_header(cnd))),
+      message = error_data_plain(rlang::cnd_header(cnd)),
       bullets = error_data_bullets(rlang::cnd_body(cnd)),
       footer = error_data_bullets(rlang::cnd_footer(cnd))
     ))
   }
 
   list(
-    message = error_data_plain(cli::ansi_strip(conditions_message(cnd))),
+    message = error_data_plain(conditions_message(cnd)),
     bullets = list(),
     footer = list()
   )
@@ -421,9 +437,9 @@ error_data_is_pure <- function(expr) {
     all(vapply(as.list(expr)[-1L], error_data_is_pure, logical(1L)))
 }
 
-# Text without markup, as one span.
+# Text without markup, as one span, without the styles it may carry.
 error_data_plain <- function(text) {
-  list(list(text = paste(text, collapse = "\n")))
+  list(list(text = cli::ansi_strip(paste(text, collapse = "\n"))))
 }
 
 # Bullets, each with its type from its name.
@@ -455,7 +471,7 @@ error_data_bullets <- function(x) {
   }
   names <- names(x) %||% rep_len("", length(x))
   error_data_typed(
-    lapply(cli::ansi_strip(unname(x)), error_data_plain),
+    lapply(unname(x), error_data_plain),
     names
   )
 }
@@ -464,7 +480,8 @@ error_data_bullets <- function(x) {
 # with each marked part as a span with its classes: "{.arg x}" is
 # list(text = "x", classes = "arg"). cli formats in a temporary app whose
 # theme marks the parts it styles, with private use characters, instead of
-# styling them.
+# styling them. Values that their author styled, with cli::col_blue() for
+# example, lose their styles.
 error_data_markers <- c(open = "", sep = "", close = "")
 
 error_data_cli_spans <- function(x, envir) {
@@ -473,7 +490,8 @@ error_data_cli_spans <- function(x, envir) {
   on.exit(options(old), add = TRUE)
 
   lapply(x, function(text) {
-    error_data_parse_spans(cli::format_inline(text, .envir = envir))
+    text <- cli::format_inline(text, .envir = envir)
+    error_data_parse_spans(cli::ansi_strip(text))
   })
 }
 
@@ -529,11 +547,7 @@ error_data_parse_spans <- function(text) {
     if (identical(token, m[["close"]])) {
       classes <- classes[-length(classes)]
     } else if (nzchar(token)) {
-      span <- list(text = token)
-      if (length(classes)) {
-        span$classes <- I(classes)
-      }
-      spans[[length(spans) + 1L]] <- span
+      spans <- c(spans, error_data_span(token, classes))
     }
 
     i <- i + 1L
@@ -544,6 +558,45 @@ error_data_parse_spans <- function(text) {
   }
 
   spans
+}
+
+# The spans of a text with cli's classes: one, but for cli's links with a
+# text, "[text](target)", shown as cli does without hyperlinks: the text, and
+# the target after it. Code to run is its text alone, as in cli.
+error_data_span <- function(text, classes = character()) {
+  span <- function(text, classes) {
+    if (length(classes)) {
+      list(text = text, classes = I(classes))
+    } else {
+      list(text = text)
+    }
+  }
+
+  class <- if (length(classes)) classes[[length(classes)]] else ""
+  if (class %in% c("href", "run", "help", "topic", "vignette")) {
+    link <- regmatches(text, regexec("^\\[(.*)\\]\\((.*)\\)$", text))[[1L]]
+
+    if (length(link)) {
+      if (identical(class, "run")) {
+        return(list(span(link[[2L]], classes)))
+      }
+
+      target <- switch(
+        class,
+        href = link[[3L]],
+        vignette = sprintf("vignette(%s)", link[[3L]]),
+        paste0("?", link[[3L]])
+      )
+      outer <- classes[-length(classes)]
+      return(list(
+        span(paste0(link[[2L]], " ("), outer),
+        span(target, classes),
+        span(")", outer)
+      ))
+    }
+  }
+
+  list(span(text, classes))
 }
 
 # The frames from the cell to the error, as a list for the data, and the
