@@ -255,14 +255,14 @@ test_that("a secondary error releases suppression and keeps the first condition"
 # Fresh handlers of uncaught errors, restored after the test.
 local_uncaught_handlers <- function(env = parent.frame()) {
   old <- list(
-    handlers = the$uncaught_handlers,
-    count = the$uncaught_handler_count
+    uncaught = the$uncaught_handlers,
+    parse_error = the$parse_error_handlers
   )
   conditions_init()
   withr::defer(
     {
-      the$uncaught_handlers <- old$handlers
-      the$uncaught_handler_count <- old$count
+      the$uncaught_handlers <- old$uncaught
+      the$parse_error_handlers <- old$parse_error
     },
     envir = env
   )
@@ -413,4 +413,67 @@ test_that("outside a kernel, an observer is called directly", {
 
   expect_identical(seen, 3)
   expect_identical(logged, "{what} handler failed: {failure}")
+})
+
+test_that("parse error handlers get the condition and the code, in order", {
+  local_uncaught_handlers()
+  seen <- list()
+  on_cell_parse_error(function(cnd, code) {
+    seen <<- c(seen, list(list("a", cnd, code)))
+  })
+  stop_b <- on_cell_parse_error(function(cnd, code) {
+    seen <<- c(seen, list("b"))
+  })
+
+  diagnostics <- conditions_parse_diagnostics("1 +* 2", "cell-1")
+  stop_b()
+  stop_b()
+  conditions_parse_diagnostics("f(", "cell-2")
+
+  expect_length(diagnostics, 2L)
+  expect_identical(seen[[1L]][[1L]], "a")
+  expect_s3_class(seen[[1L]][[2L]], "error")
+  expect_match(conditionMessage(seen[[1L]][[2L]]), "unexpected")
+  expect_identical(seen[[1L]][[3L]], "1 +* 2")
+  expect_identical(seen[[2L]], "b")
+  # Incomplete code too.
+  expect_identical(seen[[3L]][[3L]], "f(")
+  expect_length(seen, 3L)
+})
+
+test_that("parse error handlers are not called for code R parses", {
+  local_uncaught_handlers()
+  called <- FALSE
+  on_cell_parse_error(function(cnd, code) called <<- TRUE)
+
+  expect_null(conditions_parse_diagnostics("1 + 2", "cell-1"))
+  expect_false(called)
+})
+
+test_that("a failing parse error handler is logged, and the others run", {
+  local_uncaught_handlers()
+  logged <- character()
+  local_runtime_bindings(log_error = function(text) {
+    logged <<- c(logged, text)
+  })
+  called <- FALSE
+  on_cell_parse_error(function(cnd, code) stop("boom"))
+  on_cell_parse_error(function(cnd, code) called <<- TRUE)
+
+  expect_length(conditions_parse_diagnostics("1 +* 2", "cell-1"), 2L)
+  expect_true(called)
+  expect_identical(logged, "{what} handler failed: {failure}")
+})
+
+test_that("the API registers parse error handlers", {
+  local_uncaught_handlers()
+  seen <- NULL
+  stop_handler <- .xr.api.on_cell_parse_error(function(cnd, code) {
+    seen <<- code
+  })
+
+  conditions_parse_diagnostics("1 +* 2", "cell-1")
+
+  expect_identical(seen, "1 +* 2")
+  stop_handler()
 })
