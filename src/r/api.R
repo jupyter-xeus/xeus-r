@@ -77,8 +77,10 @@ api <- list(
   # Calls handler(condition) for each error that terminates a cell, with
   # the stack of the error in place, before the error is reported: what it
   # displays shows before the error. It only observes: R's error handling
-  # goes on after it. Returns, invisibly, a function without arguments that
-  # stops it.
+  # goes on after it, whatever it does. The restarts established outside it
+  # are not available to it, and an error or a jump in it stops there. Not
+  # for code R cannot parse, which never runs. Returns, invisibly, a
+  # function without arguments that stops it.
   on_uncaught_error = function(handler) {
     on_uncaught_error(handler)
   },

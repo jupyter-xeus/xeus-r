@@ -4193,6 +4193,13 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 [],
             )
 
+            # Code R cannot parse never runs: its error is alone.
+            outputs = self.error_outputs("1 +* 2")
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["error"],
+            )
+
             # Once stopped, the error is alone.
             self.execute_comm_helper(code="xeusr_ue_stop()")
             outputs = self.error_outputs('stop("XEUSR_UE_AFTER")')
@@ -4241,6 +4248,52 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             self.execute_comm_helper(
                 code="xeusr_eh_stop(); rm(xeusr_eh_stop)"
             )
+
+    def test_uncaught_error_handlers_only_observe(self):
+        self.execute_comm_helper(code="""
+            xeusr_uo_stops <- list(
+                .xr.api.on_uncaught_error(function(cnd) {
+                    # The cell's restart is not available.
+                    invokeRestart("xeusr_recover", 42L)
+                }),
+                .xr.api.on_uncaught_error(function(cnd) {
+                    # A jump stops at the handler.
+                    invokeRestart("abort")
+                }),
+                .xr.api.on_uncaught_error(function(cnd) {
+                    calls <- vapply(sys.calls(), deparse1, character(1L))
+                    .xr.api.display_data(list("text/plain" = paste(
+                        "Seen:", conditionMessage(cnd),
+                        "xeusr_uo_f()" %in% calls
+                    )))
+                })
+            )
+        """)
+
+        try:
+            # The error is reported, after the last handler, which sees
+            # the stack of the error.
+            outputs = self.error_outputs("""
+                xeusr_uo_f <- function() stop("XEUSR_UO")
+                withRestarts(
+                    xeusr_uo_f(),
+                    xeusr_recover = function(value) value
+                )
+            """)
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["display_data", "error"],
+            )
+            self.assertEqual(
+                outputs[0]["content"]["data"]["text/plain"],
+                "Seen: XEUSR_UO TRUE",
+            )
+            self.assertIn("XEUSR_UO", outputs[1]["content"]["evalue"])
+        finally:
+            self.execute_comm_helper(code="""
+                for (xeusr_uo_stop in xeusr_uo_stops) xeusr_uo_stop()
+                rm(xeusr_uo_stop, xeusr_uo_stops, xeusr_uo_f)
+            """)
 
     def test_error_data_option(self):
         try:
