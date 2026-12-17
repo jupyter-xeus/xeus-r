@@ -241,6 +241,29 @@ error_data_bundle <- function(cnd, cell = the$cell) {
   )
 }
 
+# The data of a condition for the API. From a handler of uncaught errors,
+# for its condition, the trace of the calls that led to the error is
+# captured then, while the stack is in place, unless it already was, for an
+# extension. Otherwise there is no captured trace, only the condition's own.
+error_data_api <- function(cnd) {
+  if (!inherits(cnd, "condition")) {
+    cli::cli_abort(
+      "{.arg cnd} must be a condition, not {.obj_type_friendly {cnd}}."
+    )
+  }
+
+  uncaught <- the$uncaught_error
+  cell <- the$cell
+  if (is.null(uncaught) || is.null(cell) || !identical(uncaught$cnd, cnd)) {
+    return(error_data(cnd, cell = NULL))
+  }
+
+  if (!identical(cell$error_cnd, cnd)) {
+    error_data_capture(cnd, uncaught$frame, cell)
+  }
+  error_data(cnd, cell)
+}
+
 error_data <- function(cnd, cell = the$cell) {
   frames <- error_data_frames(cnd, cell)
 

@@ -45,7 +45,9 @@ from their structure: their message and bullets as their author wrote them,
 and the calls that led to them. The kernel publishes it, as an output of type
 ``application/vnd.r-jupyter.error+json`` before the error, while an extension
 asks for it. ``options(xeusr.error_data = TRUE)`` publishes it always, for
-notebooks run without a frontend, and ``FALSE`` never.
+notebooks run without a frontend, and ``FALSE`` never. R packages get the
+same structure through the kernel's API: from a handler of uncaught errors,
+with the calls that led to the error.
 
 Code completion
 ---------------
