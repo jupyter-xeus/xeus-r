@@ -59,6 +59,68 @@ conditions_observe <- function(cnd) {
   invisible(NULL)
 }
 
+# The handlers packages register for uncaught errors, with
+# on_uncaught_error(), in the order they were registered.
+conditions_init <- function() {
+  the$uncaught_handlers <- new.env(parent = emptyenv())
+  the$uncaught_handler_count <- 0L
+
+  invisible(NULL)
+}
+
+# Registers `handler`, a function of the condition, to be called for each
+# uncaught error: an error about to terminate the current cell. It is
+# called from the kernel's global error handler, with the stack of the
+# error still in place, before the error is reported: what it displays
+# shows before the error. It only observes: R's error handling goes on
+# after it, whatever it does, and an error in it is logged.
+#
+# Returns, invisibly, a function without arguments that removes it.
+on_uncaught_error <- function(handler) {
+  stopifnot(is.function(handler))
+
+  the$uncaught_handler_count <- the$uncaught_handler_count + 1L
+  key <- sprintf("%08d", the$uncaught_handler_count)
+  handlers <- the$uncaught_handlers
+  handlers[[key]] <- handler
+
+  invisible(function() {
+    if (exists(key, envir = handlers, inherits = FALSE)) {
+      rm(list = key, envir = handlers)
+    }
+    invisible(NULL)
+  })
+}
+
+# Calls the handlers of uncaught errors, for an error that terminates the
+# cell. Not outside a cell, and not for an error that R's default handler
+# sends to a restart rather than to top level.
+conditions_uncaught <- function(cnd) {
+  registry <- the$uncaught_handlers
+  if (
+    is.null(registry) ||
+      length(ls(registry)) == 0L ||
+      is.null(the$cell) ||
+      conditions_restart_resumes()
+  ) {
+    return(invisible(NULL))
+  }
+
+  handlers <- mget(sort(ls(registry)), envir = registry)
+  for (handler in handlers) {
+    tryCatch(
+      handler(cnd),
+      error = function(e) {
+        log_error(
+          "An uncaught error handler failed: {conditionMessage(e)}"
+        )
+      }
+    )
+  }
+
+  invisible(NULL)
+}
+
 conditions_handle_error <- function(cnd) {
   frame <- sys.nframe()
 
@@ -87,12 +149,14 @@ conditions_handle_error <- function(cnd) {
   # with a condition that does not reach this handler.
   if (conditions_signalled_without_default(frame)) {
     if (conditions_signalled_by_rlang_abort(frame)) {
+      conditions_uncaught(cnd)
       conditions_presentation_begin()
     }
 
     return(invisible(NULL))
   }
 
+  conditions_uncaught(cnd)
   conditions_presentation_begin()
 
   invisible(NULL)

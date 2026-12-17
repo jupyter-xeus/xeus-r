@@ -251,3 +251,152 @@ test_that("a secondary error releases suppression and keeps the first condition"
   expect_null(the$error_presentation)
   expect_true(getOption("show.error.messages"))
 })
+
+# Fresh handlers of uncaught errors, restored after the test.
+local_uncaught_handlers <- function(env = parent.frame()) {
+  old <- list(
+    handlers = the$uncaught_handlers,
+    count = the$uncaught_handler_count
+  )
+  conditions_init()
+  withr::defer(
+    {
+      the$uncaught_handlers <- old$handlers
+      the$uncaught_handler_count <- old$count
+    },
+    envir = env
+  )
+}
+
+test_that("handlers of uncaught errors get the condition, in order", {
+  local_presentation_state()
+  local_uncaught_handlers()
+  seen <- list()
+  on_uncaught_error(function(cnd) {
+    seen <<- c(seen, list(list("a", cnd, getOption("show.error.messages"))))
+  })
+  on_uncaught_error(function(cnd) seen <<- c(seen, list(list("b", cnd))))
+
+  cnd <- simpleError("uncaught")
+  conditions_handle_error(cnd)
+
+  expect_identical(seen[[1L]], list("a", cnd, TRUE))
+  expect_identical(seen[[2L]], list("b", cnd))
+  conditions_presentation_end()
+})
+
+test_that("a handler of uncaught errors sees the stack of the error", {
+  local_presentation_state()
+  local_uncaught_handlers()
+  functions <- NULL
+  on_uncaught_error(function(cnd) {
+    functions <<- lapply(seq_len(sys.nframe()), sys.function)
+  })
+  failing <- function() conditions_handle_error(simpleError("deep"))
+
+  failing()
+
+  expect_true(any(vapply(functions, identical, logical(1L), failing)))
+  conditions_presentation_end()
+})
+
+test_that("handlers of uncaught errors can be removed", {
+  local_presentation_state()
+  local_uncaught_handlers()
+  called <- 0L
+  stop_handler <- on_uncaught_error(function(cnd) called <<- called + 1L)
+
+  conditions_handle_error(simpleError("one"))
+  conditions_presentation_end()
+  stop_handler()
+  stop_handler()
+  conditions_handle_error(simpleError("two"))
+  conditions_presentation_end()
+
+  expect_identical(called, 1L)
+})
+
+test_that("a failing handler of uncaught errors is logged, and the others run", {
+  local_presentation_state()
+  local_uncaught_handlers()
+  called <- FALSE
+  on_uncaught_error(function(cnd) stop("boom"))
+  on_uncaught_error(function(cnd) called <<- TRUE)
+
+  expect_no_error(conditions_handle_error(simpleError("uncaught")))
+
+  expect_true(called)
+  expect_false(getOption("show.error.messages"))
+  conditions_presentation_end()
+})
+
+test_that("errors that don't terminate a cell are not uncaught", {
+  local_uncaught_handlers()
+  called <- 0L
+  on_uncaught_error(function(cnd) called <<- called + 1L)
+
+  # Outside a cell.
+  local({
+    local_presentation_state(cell = NULL)
+    conditions_handle_error(simpleError("outside"))
+  })
+
+  local_presentation_state()
+
+  # signalCondition() returns.
+  tryCatch(
+    withCallingHandlers(
+      signalCondition(simpleError("signalled")),
+      error = conditions_handle_error
+    ),
+    error = function(e) NULL
+  )
+
+  # R's default handler goes to a restart, not to top level.
+  withRestarts(
+    conditions_handle_error(simpleError("to browser")),
+    browser = function() NULL
+  )
+
+  # Signalled while an earlier error unwinds.
+  conditions_presentation_begin()
+  conditions_handle_error(simpleError("secondary"))
+  conditions_presentation_end()
+
+  expect_identical(called, 0L)
+})
+
+test_that("errors from rlang::abort() are uncaught", {
+  local_presentation_state()
+  local_uncaught_handlers()
+  seen <- NULL
+  on_uncaught_error(function(cnd) seen <<- cnd)
+
+  withRestarts(
+    withCallingHandlers(
+      withCallingHandlers(
+        rlang::abort("aborted"),
+        error = conditions_handle_error
+      ),
+      error = function(cnd) invokeRestart("xeusr_leave")
+    ),
+    xeusr_leave = function() NULL
+  )
+
+  expect_s3_class(seen, "rlang_error")
+  conditions_presentation_end()
+})
+
+test_that("the API registers handlers of uncaught errors", {
+  local_presentation_state()
+  local_uncaught_handlers()
+  seen <- NULL
+  stop_handler <- .xr.api.on_uncaught_error(function(cnd) seen <<- cnd)
+
+  cnd <- simpleError("through the API")
+  conditions_handle_error(cnd)
+
+  expect_identical(seen, cnd)
+  stop_handler()
+  conditions_presentation_end()
+})

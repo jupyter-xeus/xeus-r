@@ -4149,6 +4149,62 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         finally:
             self.execute_comm_helper(code="rm(xeusr_ed_h)")
 
+    def test_uncaught_error_handlers(self):
+        self.execute_comm_helper(code="""
+            xeusr_ue_seen <- character()
+            xeusr_ue_stop <- .xr.api.on_uncaught_error(function(cnd) {
+                xeusr_ue_seen <<- c(xeusr_ue_seen, conditionMessage(cnd))
+                .xr.api.display_data(
+                    list("text/plain" = paste("Seen:", conditionMessage(cnd)))
+                )
+            })
+        """)
+
+        try:
+            # What a handler displays shows before the error, for stop()
+            # and for rlang's errors, such as cli's.
+            for code, message in [
+                ('stop("XEUSR_UE_STOP")', "XEUSR_UE_STOP"),
+                ('cli::cli_abort("XEUSR_UE_CLI")', "XEUSR_UE_CLI"),
+            ]:
+                with self.subTest(code=code):
+                    outputs = self.error_outputs(code)
+                    self.assertEqual(
+                        [msg["msg_type"] for msg in outputs],
+                        ["display_data", "error"],
+                    )
+                    # cli's messages carry its styles.
+                    seen = outputs[0]["content"]["data"]["text/plain"]
+                    self.assertTrue(seen.startswith("Seen: "))
+                    self.assertIn(message, seen)
+                    self.assertIn(message, outputs[1]["content"]["evalue"])
+
+            # Errors that are caught are not uncaught.
+            self.flush_channels()
+            reply, messages = self.execute_helper(code="""
+                invisible(try(stop("XEUSR_UE_TRY"), silent = TRUE))
+                tryCatch(stop("XEUSR_UE_CAUGHT"), error = function(e) NULL)
+                xeusr_ue_seen
+            """)
+            self.assertEqual(reply["content"]["status"], "ok")
+            self.assertEqual(
+                [msg["msg_type"] for msg in messages
+                 if msg["msg_type"] == "display_data"],
+                [],
+            )
+
+            # Once stopped, the error is alone.
+            self.execute_comm_helper(code="xeusr_ue_stop()")
+            outputs = self.error_outputs('stop("XEUSR_UE_AFTER")')
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["error"],
+            )
+        finally:
+            self.execute_comm_helper(
+                code="xeusr_ue_stop(); rm(xeusr_ue_seen, xeusr_ue_stop)"
+            )
+
     def test_error_data_option(self):
         try:
             # TRUE: always, without an extension.
