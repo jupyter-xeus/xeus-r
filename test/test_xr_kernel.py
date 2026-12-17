@@ -4294,6 +4294,57 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 for (xeusr_uo_stop in xeusr_uo_stops) xeusr_uo_stop()
                 rm(xeusr_uo_stop, xeusr_uo_stops, xeusr_uo_f)
             """)
+    def test_cell_parse_error_handlers(self):
+        self.execute_comm_helper(code="""
+            # A jump stops at the handler: the others run, and the error
+            # is the parser's.
+            xeusr_pe_jump <- .xr.api.on_cell_parse_error(function(cnd, code) {
+                invokeRestart("abort")
+            })
+            xeusr_pe_stop <- .xr.api.on_cell_parse_error(function(cnd, code) {
+                .xr.api.display_data(
+                    list("text/plain" = paste("Cannot parse:", code))
+                )
+            })
+        """)
+
+        try:
+            # What a handler displays shows before the error, for code
+            # that is wrong and for code that is incomplete.
+            for code in ["1 +* 2", "f("]:
+                with self.subTest(code=code):
+                    outputs = self.error_outputs(code)
+                    self.assertEqual(
+                        [msg["msg_type"] for msg in outputs],
+                        ["display_data", "error"],
+                    )
+                    self.assertEqual(
+                        outputs[0]["content"]["data"]["text/plain"],
+                        f"Cannot parse: {code}",
+                    )
+                    self.assertNotIn(
+                        "Unable to parse R source",
+                        outputs[1]["content"]["evalue"],
+                    )
+
+            # Code that runs, even into an error, does not reach it.
+            outputs = self.error_outputs('stop("XEUSR_PE_STOP")')
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["error"],
+            )
+
+            # Once stopped, the error is alone.
+            self.execute_comm_helper(code="xeusr_pe_stop(); xeusr_pe_jump()")
+            outputs = self.error_outputs("1 +* 2")
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["error"],
+            )
+        finally:
+            self.execute_comm_helper(
+                code="xeusr_pe_stop(); xeusr_pe_jump(); rm(xeusr_pe_stop, xeusr_pe_jump)"
+            )
 
     def test_error_data_option(self):
         try:

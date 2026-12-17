@@ -60,12 +60,46 @@ conditions_observe <- function(cnd) {
 }
 
 # The handlers packages register for uncaught errors, with
-# on_uncaught_error(), in the order they were registered.
+# on_uncaught_error(), and for code R cannot parse, with
+# on_cell_parse_error().
 conditions_init <- function() {
-  the$uncaught_handlers <- new.env(parent = emptyenv())
-  the$uncaught_handler_count <- 0L
+  the$uncaught_handlers <- handlers_new()
+  the$parse_error_handlers <- handlers_new()
 
   invisible(NULL)
+}
+
+# A registry of handlers, which are called in the order they were
+# registered. `.count` numbers them: ls() does not list it.
+handlers_new <- function() {
+  registry <- new.env(parent = emptyenv())
+  registry$.count <- 0L
+  registry
+}
+
+# Adds `handler` to `registry`. Returns, invisibly, a function without
+# arguments that removes it.
+handlers_add <- function(registry, handler) {
+  stopifnot(is.function(handler))
+
+  registry$.count <- registry$.count + 1L
+  key <- sprintf("%08d", registry$.count)
+  registry[[key]] <- handler
+
+  invisible(function() {
+    if (exists(key, envir = registry, inherits = FALSE)) {
+      rm(list = key, envir = registry)
+    }
+    invisible(NULL)
+  })
+}
+
+# The handlers of `registry`, in the order they were registered.
+handlers_list <- function(registry) {
+  if (is.null(registry)) {
+    return(list())
+  }
+  mget(sort(ls(registry)), envir = registry)
 }
 
 # Registers `handler`, a function of the condition, to be called for each
@@ -76,23 +110,12 @@ conditions_init <- function() {
 # conditions_call_observer(), so that R's error handling goes on after it,
 # whatever it does. An error in it is logged.
 #
-# Code R cannot parse never runs, so its errors don't reach the handlers.
+# Code R cannot parse never runs, so its errors don't reach the handlers:
+# on_cell_parse_error() observes them.
 #
 # Returns, invisibly, a function without arguments that removes it.
 on_uncaught_error <- function(handler) {
-  stopifnot(is.function(handler))
-
-  the$uncaught_handler_count <- the$uncaught_handler_count + 1L
-  key <- sprintf("%08d", the$uncaught_handler_count)
-  handlers <- the$uncaught_handlers
-  handlers[[key]] <- handler
-
-  invisible(function() {
-    if (exists(key, envir = handlers, inherits = FALSE)) {
-      rm(list = key, envir = handlers)
-    }
-    invisible(NULL)
-  })
+  handlers_add(the$uncaught_handlers, handler)
 }
 
 # Calls the handlers of uncaught errors, for an error that terminates the
@@ -101,17 +124,15 @@ on_uncaught_error <- function(handler) {
 # restart rather than to top level. While they run, the error and its frame
 # are kept, so that error_data() can capture its trace for them.
 conditions_uncaught <- function(cnd, frame) {
-  registry <- the$uncaught_handlers
+  handlers <- handlers_list(the$uncaught_handlers)
   if (
-    is.null(registry) ||
-      length(ls(registry)) == 0L ||
+    length(handlers) == 0L ||
       is.null(the$cell) ||
       conditions_restart_resumes()
   ) {
     return(invisible(NULL))
   }
 
-  handlers <- mget(sort(ls(registry)), envir = registry)
   the$uncaught_error <- list(cnd = cnd, frame = frame)
   on.exit(the$uncaught_error <- NULL, add = TRUE)
   for (handler in handlers) {
@@ -364,17 +385,44 @@ conditions_snapshot <- function() {
 
 # R's error for code that R's parser rejected, as c(name, message), or
 # NULL if parse() accepts it. The message names the cell's source file,
-# with the line and column of the error.
+# with the line and column of the error. The kernel calls it for a cell
+# that it could not parse, before it reports the error: the handlers
+# registered with on_cell_parse_error() are called then.
 conditions_parse_diagnostics <- function(code, filename) {
-  tryCatch(
+  cnd <- tryCatch(
     {
       parse(text = code, srcfile = srcfilecopy(filename, code))
       NULL
     },
-    error = function(cnd) {
-      c(conditions_format_name(cnd), conditions_format_message(cnd))
-    }
+    error = identity
   )
+  if (is.null(cnd)) {
+    return(NULL)
+  }
+
+  conditions_parse_error(cnd, code)
+  c(conditions_format_name(cnd), conditions_format_message(cnd))
+}
+
+# Registers `handler`, a function of the condition and the cell's code, to
+# be called for each cell whose code R cannot parse, complete or not,
+# before the error is reported: what it displays shows before the error.
+# The condition is R's error from parse(). It only observes: it is called
+# with conditions_call_observer(), the cell does not run, whatever the
+# handler does, and an error in it is logged.
+#
+# Returns, invisibly, a function without arguments that removes it.
+on_cell_parse_error <- function(handler) {
+  handlers_add(the$parse_error_handlers, handler)
+}
+
+# Calls the handlers of parse errors, so that they can only observe.
+conditions_parse_error <- function(cnd, code) {
+  for (handler in handlers_list(the$parse_error_handlers)) {
+    conditions_call_observer(handler, list(cnd, code), "A parse error")
+  }
+
+  invisible(NULL)
 }
 
 # The lines of an uncaught error's output, as R's console prints the error.
