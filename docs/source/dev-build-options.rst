@@ -27,6 +27,13 @@ Building the native kernel
   Set it to OFF to use ``xeus-r-static``. Keep the matching library
   build option enabled when building the executable.
 
+For a static-only native build, also disable C++ tests because several
+native tests link to the shared ``xeus-r`` target:
+
+.. code-block:: bash
+
+   pixi run build -DXEUS_R_BUILD_SHARED=OFF -DXEUS_R_USE_SHARED_XEUS_R=OFF -DBUILD_TESTING=OFF
+
 Building the WebAssembly kernel
 -------------------------------
 
@@ -40,8 +47,10 @@ kernel against it.
   ``xeus-zmq``. The Pixi WebAssembly build sets this to ON; the option
   does not select the Emscripten toolchain on its own.
 - ``XEUS_R_LINK_LIBPYTHON`` (OFF): In an Emscripten build, also link
-  the static Python library and its supporting libraries. This does
-  not build a Python extension module.
+  Python and its supporting libraries. This requires Python 3.13 built
+  with Emscripten, with its static archives installed under the target
+  prefix. The Pixi ``wasm-host`` environment does not provide them.
+  This does not build a Python extension module.
 
 Building the tests
 ------------------
@@ -49,5 +58,9 @@ Building the tests
 - ``BUILD_TESTING`` (ON): Build and register the C++ tests for the
   native or WebAssembly target.
 
-Run the native C++ tests with ``pixi run test-cpp``, or the WebAssembly
-C++ tests under Node.js with ``pixi run test-wasm``.
+For native C++ tests, leave ``XEUS_R_BUILD_SHARED`` enabled even when
+``xr`` links against the static library. Run ``pixi run build`` with that
+configuration before ``pixi run test-cpp``.
+
+Run the WebAssembly C++ tests under Node.js with ``pixi run test-wasm``.
+That task builds the WebAssembly kernel before running the tests.
