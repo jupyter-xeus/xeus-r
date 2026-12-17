@@ -210,6 +210,72 @@ test_that("abort() errors keep their author's bullets", {
   )
 })
 
+test_that("styles in the text's values are left out", {
+  withr::local_options(cli.num_colors = 256L)
+  pkg <- paste0(cli::col_blue("dplyr"), "::filter")
+  styled <- function(condition) {
+    grepl("\033", jsonlite::toJSON(condition, auto_unbox = TRUE), fixed = TRUE)
+  }
+  expect_match(pkg, "\033", fixed = TRUE)
+
+  # conflicted passes bullets it has styled to cli_abort().
+  h <- function() cli::cli_abort(c("Pick {.code ::}:", "*" = pkg, i = "{pkg}"))
+  condition <- error_data_of(h())$conditions[[1L]]
+  plain <- list(list(text = "dplyr::filter"))
+  expect_identical(condition$bullets[[1L]]$text, plain)
+  expect_identical(condition$bullets[[2L]]$text, plain)
+
+  k <- function() rlang::abort(c(pkg, "*" = pkg))
+  condition <- error_data_of(k())$conditions[[1L]]
+  expect_identical(condition$message, plain)
+  expect_identical(condition$bullets[[1L]]$text, plain)
+})
+
+test_that("links are shown as cli does without hyperlinks", {
+  spans <- function(x) error_data_cli_spans(x, environment())[[1L]]
+
+  expect_identical(
+    spans("{.run [prefer(a::f)](pkg::prefer(a::f))}"),
+    list(list(text = "prefer(a::f)", classes = I("run")))
+  )
+  expect_identical(
+    spans("{.run pkg::f()}"),
+    list(list(text = "pkg::f()", classes = I("run")))
+  )
+  expect_identical(
+    spans("{.href [the site](https://r-project.org)}"),
+    list(
+      list(text = "the site ("),
+      list(text = "https://r-project.org", classes = I("href")),
+      list(text = ")")
+    )
+  )
+  expect_identical(
+    spans("{.help [filters](stats::filter)}")[[2L]],
+    list(text = "?stats::filter", classes = I("help"))
+  )
+  expect_identical(
+    spans("{.vignette [intro](cli::pluralization)}")[[2L]],
+    list(text = "vignette(cli::pluralization)", classes = I("vignette"))
+  )
+})
+
+test_that("errors of functions without a name have no call", {
+  expect_true(error_data_is_named_call(quote(f(x))))
+  expect_true(error_data_is_named_call(quote(pkg::f(x))))
+  expect_true(error_data_is_named_call(quote(x$f())))
+  expect_false(error_data_is_named_call(quote((function(x) x)(1))))
+  expect_false(error_data_is_named_call(as.call(list(function(x) x, 1))))
+  expect_false(error_data_is_named_call(NULL))
+
+  # The function of an active binding, as conflicted's are.
+  env <- new.env()
+  makeActiveBinding("filter", function() stop("ambiguous"), env)
+  condition <- error_data_of(env$filter)$conditions[[1L]]
+  expect_null(condition$call)
+  expect_true("call" %in% names(condition))
+})
+
 test_that("messages built with side effects are not evaluated again", {
   count <- 0L
   next_message <- function() {
