@@ -66,6 +66,9 @@ step_stream() {
         python -u -c '
 import sys
 
+# The formatter emits a Unicode prefix regardless of the caller encoding.
+sys.stdout.reconfigure(encoding="utf-8")
+
 start = True
 
 while char := sys.stdin.read(1):
