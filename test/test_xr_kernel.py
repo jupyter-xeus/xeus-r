@@ -7,6 +7,7 @@
 #############################################################################
 
 import base64
+import json
 import math
 import os
 import re
@@ -4298,6 +4299,61 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 for (xeusr_uo_stop in xeusr_uo_stops) xeusr_uo_stop()
                 rm(xeusr_uo_stop, xeusr_uo_stops, xeusr_uo_f)
             """)
+    def test_parse_error_reaches_uncaught_error_handlers(self):
+        # Handlers of uncaught errors get the error of code R cannot parse,
+        # wrong or incomplete, with its fields, even after a handler that
+        # jumps.
+        self.execute_comm_helper(code="""
+            xeusr_pu_stops <- list(
+                .xr.api.on_uncaught_error(function(cnd) {
+                    invokeRestart("abort")
+                }),
+                .xr.api.on_uncaught_error(function(cnd) {
+                    .xr.api.display_data(list("text/plain" = paste(
+                        class(cnd)[[1L]], deparse(cnd$code), cnd$filename,
+                        cnd$line, cnd$column, cnd$reason, cnd$incomplete,
+                        sep = " | "
+                    )))
+                })
+            )
+        """)
+
+        try:
+            cases = [
+                ("1 +* 2", r"1 \| 4 \| unexpected '\*' \| FALSE"),
+                ("f(", r"2 \| 0 \| unexpected end of input \| TRUE"),
+                ('x <- "abc', r"1 \| 6 \| unexpected INCOMPLETE_STRING \| TRUE"),
+                (
+                    "x |> f(_)",
+                    r"1 \| 6 \| pipe placeholder can only be used as a "
+                    r"named argument \| FALSE",
+                ),
+            ]
+            for code, fields in cases:
+                with self.subTest(code=code):
+                    outputs = self.error_outputs(code)
+                    self.assertEqual(
+                        [msg["msg_type"] for msg in outputs],
+                        ["display_data", "error"],
+                    )
+                    seen = outputs[0]["content"]["data"]["text/plain"]
+                    self.assertRegex(
+                        seen,
+                        r"^xeusr_parse_error \| "
+                        + re.escape(json.dumps(code))
+                        + r" \| cell-\d+\.R \| "
+                        + fields
+                        + "$",
+                    )
+                    self.assertEqual(
+                        outputs[1]["content"]["ename"], "xeusr_parse_error"
+                    )
+        finally:
+            self.execute_comm_helper(code="""
+                for (xeusr_pu_stop in xeusr_pu_stops) xeusr_pu_stop()
+                rm(xeusr_pu_stop, xeusr_pu_stops)
+            """)
+
     def test_parse_error_reaches_global_calling_handlers(self):
         # As in R's console, global calling handlers see the error of code
         # R cannot parse, which keeps what happened.
