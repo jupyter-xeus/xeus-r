@@ -59,7 +59,7 @@ Rich display
 ------------
 
 .. image:: rich_disp.gif
-   :alt: rich_display
+   :alt: rich display
 
 And of course widgets
 ---------------------

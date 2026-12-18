@@ -1175,10 +1175,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         try:
             reply, messages = self.execute_interrupt_helper("""
-                .xr.api.cell_options(
-                    jupyter.rich_display = TRUE
-                )
-
                 structure(
                     42L,
                     class = "xeusr_interrupt_render"
@@ -2302,14 +2298,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         try:
             reply, messages = self.execute_interrupt_helper("""
-                .xr.api.cell_options(
-                    jupyter.rich_display = FALSE
-                )
-
+                # Not the cell's last value, so R prints it.
                 structure(
                     42L,
                     class = "xeusr_interrupt_print"
                 )
+                invisible(NULL)
             """)
 
             content = self.assert_error_reply(
@@ -2332,6 +2326,14 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 rm(print.xeusr_interrupt_print)
             """)
 
+    def test_last_value_is_the_execute_result(self):
+        # jupyter.rich_display is gone before 1.0.0: setting it changes
+        # nothing, and the last value is the execute_result.
+        self.assert_text_result(
+            ".xr.api.cell_options(jupyter.rich_display = FALSE)\n6L * 7L",
+            "42",
+        )
+
     def test_native_rendering_error(self):
 
         self.execute_comm_helper(code="""
@@ -2347,7 +2349,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_render_object
             """,
             "simpleError",
@@ -2385,7 +2386,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_custom_object
             """,
             "xeusr_rendering_error",
@@ -2433,7 +2433,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assert_text_result(
             """
-            .xr.api.cell_options(jupyter.rich_display = TRUE)
             xeusr_nonfatal_object
             """,
             "Successfully rendered",
@@ -2464,7 +2463,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             with self.subTest(iteration=i):
                 self.assert_native_error(
                     """
-                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     xeusr_recovery_object
                     """,
                     "simpleError",
@@ -2478,7 +2476,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
                 self.assert_text_result(
                     """
-                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     42L
                     """,
                     "[1] 42",
@@ -2505,7 +2502,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             with self.subTest(code=code):
                 self.assert_text_result(
                     f"""
-                    .xr.api.cell_options(jupyter.rich_display = TRUE)
                     {code}
                     """,
                     expected,
@@ -2532,7 +2528,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         content = self.assert_native_error(
             """
-            .xr.api.cell_options(jupyter.rich_display = TRUE)
 
             {
                 signalCondition(simpleError(
@@ -3025,10 +3020,6 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             print.xeusr_abort <- function(x, ...) {
                 invokeRestart("abort")
             }
-
-            xeusr_previous_options <- options(
-                jupyter.rich_display = FALSE
-            )
         """)
 
         previous = self.assert_native_error(
@@ -3045,6 +3036,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 signalCondition(simpleError("Nonfatal condition"))
                 structure(42L, class = "xeusr_abort")
             }
+            # Not the cell's last value, so R prints it.
+            invisible(NULL)
             """,
             "REvaluationError",
             "Native REPL iteration failed",
@@ -3053,12 +3046,9 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertEqual(content["traceback"], [])
 
         self.execute_comm_helper(code="""
-            options(xeusr_previous_options)
-
             rm(
                 xeusr_previous_failure,
-                print.xeusr_abort,
-                xeusr_previous_options
+                print.xeusr_abort
             )
         """)
 

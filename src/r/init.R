@@ -115,7 +115,6 @@ init_options <- function() {
     jupyter.plot_mimetypes = c('text/plain', 'image/png'),
     jupyter.plot_scale = 2,
 
-    jupyter.rich_display = TRUE,
     jupyter.base_display_func = display_data,
     jupyter.clear_output_func = clear_output
   )
