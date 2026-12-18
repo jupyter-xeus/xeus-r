@@ -286,6 +286,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     def test_htmlwidget_text_plain_capability(self):
         # hera's display() gets a widget's text through the text_plain
         # capability: the same text as the widget's value.
+        # test_history, which runs before, leaves its output unread.
+        self.flush_channels()
         reply, messages = self.execute_helper(code="""
             .xr.api.text_plain(structure(list(), class = c("leaflet", "htmlwidget")))
         """)
@@ -737,30 +739,21 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 """)
 
     def test_html_tags_without_hera(self):
-        # Without hera, htmltools tags are shown as their HTML source, and
-        # a hint suggests hera, once.
+        # htmltools tags are shown as their HTML source, as hera shows them
+        # too, and the kernel says nothing more.
+        # test_history, which runs before, leaves its output unread.
         self.flush_channels()
-        # The kernel is shared with other tests, which may have shown it.
-        self.execute_helper(code=".xr.runtime$the$hera_hinted <- FALSE")
-        code = 'if (!nzchar(system.file(package = "hera"))) htmltools::h1("hello")'
+        reply, messages = self.execute_helper(
+            code='if (!nzchar(system.file(package = "hera"))) htmltools::h1("hello")'
+        )
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
 
-        for hinted in (True, False):
-            reply, messages = self.execute_helper(code=code)
-            self.assertEqual(reply["content"]["status"], "ok", reply["content"])
-
-            results = self.message_contents(messages, "execute_result")
-            if not results:
-                self.skipTest("hera is installed")
-            self.assertEqual(len(results), 1)
-            self.assertEqual(set(results[0]["data"]), {"text/plain"})
-            self.assertEqual(results[0]["data"]["text/plain"], "<h1>hello</h1>")
-
-            # cli writes the hint to stdout in an interactive session.
-            hints = [
-                m["text"] for m in self.message_contents(messages, "stream")
-                if "r-jupyter/hera" in m["text"]
-            ]
-            self.assertEqual(len(hints), 1 if hinted else 0, hints)
+        results = self.message_contents(messages, "execute_result")
+        if not results:
+            self.skipTest("hera is installed")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["data"], {"text/plain": "<h1>hello</h1>"})
+        self.assertEqual(self.message_contents(messages, "stream"), [])
 
     @unittest.skipUnless(
         os.name == "nt",

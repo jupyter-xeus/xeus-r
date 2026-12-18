@@ -25,7 +25,5 @@ render_value <- function(obj) {
 }
 
 text_bundle <- function(obj) {
-  hera_hint(obj)
-
   list(data = list("text/plain" = text_plain(obj)), metadata = NULL)
 }
