@@ -315,6 +315,40 @@ void test_last_value(kernel& k)
     check_ok(k.execute("identical(.Last.value, 42L)"));
     check(contains(k.result_text(), "TRUE"), ".Last.value not set");
 }
+// A task callback that replaces the completion flag of the kernel's REPL
+// with a promise that fails (#356): the completion check fails, the
+// request ends with an error, and no delivered value is left behind. With
+// R 4.6, the kernel refuses the promise without forcing it; before, it
+// forces it, and the promise leaves a mark.
+void test_completion_flag_replaced(kernel& k)
+{
+    check_ok(k.execute("xeusr_forced <- FALSE"));
+
+    const auto reply = k.execute(
+        "addTaskCallback(function(...) {\n"
+        "  delayedAssign(\n"
+        "    \"completed\",\n"
+        "    {\n"
+        "      assign(\"xeusr_forced\", TRUE, envir = globalenv())\n"
+        "      stop(\"XEUSR_FLAG\")\n"
+        "    },\n"
+        "    assign.env = .xr.runtime$the$repl\n"
+        "  )\n"
+        "  FALSE\n"
+        "})"
+    );
+    check(reply["status"] == "error", "Expected an error reply");
+
+    check_ok(k.execute(
+        "stopifnot(\n"
+        "  is.null(.xr.runtime$the$repl$value),\n"
+        "  identical(xeusr_forced, getRversion() < \"4.6.0\")\n"
+        ")"
+    ));
+    check_ok(k.execute("rm(xeusr_forced)"));
+    check_ok(k.execute("x"));
+}
+
 
 #ifdef __EMSCRIPTEN__
 // download.file(), url() and file() call this routine on WebAssembly
@@ -352,6 +386,7 @@ int main()
         xeus_r::test::run_test("test_several_values", [&] { test_several_values(k); });
         xeus_r::test::run_test("test_silent", [&] { test_silent(k); });
         xeus_r::test::run_test("test_last_value", [&] { test_last_value(k); });
+        xeus_r::test::run_test("test_completion_flag_replaced", [&] { test_completion_flag_replaced(k); });
 #ifdef __EMSCRIPTEN__
         xeus_r::test::run_test("test_download_routine", [&] { test_download_routine(k); });
 #endif
