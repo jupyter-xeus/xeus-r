@@ -254,18 +254,9 @@ test_that("a secondary error releases suppression and keeps the first condition"
 
 # Fresh handlers of uncaught errors, restored after the test.
 local_uncaught_handlers <- function(env = parent.frame()) {
-  old <- list(
-    uncaught = the$uncaught_handlers,
-    parse_error = the$parse_error_handlers
-  )
+  old <- the$uncaught_handlers
   conditions_init()
-  withr::defer(
-    {
-      the$uncaught_handlers <- old$uncaught
-      the$parse_error_handlers <- old$parse_error
-    },
-    envir = env
-  )
+  withr::defer(the$uncaught_handlers <- old, envir = env)
 }
 
 test_that("handlers of uncaught errors get the condition, in order", {
@@ -415,65 +406,60 @@ test_that("outside a kernel, an observer is called directly", {
   expect_identical(logged, "{what} handler failed: {failure}")
 })
 
-test_that("parse error handlers get the condition and the code, in order", {
-  local_uncaught_handlers()
-  seen <- list()
-  on_cell_parse_error(function(cnd, code) {
-    seen <<- c(seen, list(list("a", cnd, code)))
-  })
-  stop_b <- on_cell_parse_error(function(cnd, code) {
-    seen <<- c(seen, list("b"))
-  })
+test_that("a parse error keeps what happened", {
+  cnd <- conditions_parse_error("x <- 1\ny <- 1 +* 2", "cell-1.R")
 
-  diagnostics <- conditions_parse_diagnostics("1 +* 2", "cell-1")
-  stop_b()
-  stop_b()
-  conditions_parse_diagnostics("f(", "cell-2")
-
-  expect_length(diagnostics, 2L)
-  expect_identical(seen[[1L]][[1L]], "a")
-  expect_s3_class(seen[[1L]][[2L]], "error")
-  expect_match(conditionMessage(seen[[1L]][[2L]]), "unexpected")
-  expect_identical(seen[[1L]][[3L]], "1 +* 2")
-  expect_identical(seen[[2L]], "b")
-  # Incomplete code too.
-  expect_identical(seen[[3L]][[3L]], "f(")
-  expect_length(seen, 3L)
+  expect_s3_class(cnd, c("xeusr_parse_error", "error", "condition"))
+  expect_null(conditionCall(cnd))
+  expect_identical(
+    conditionMessage(cnd),
+    "cell-1.R:2:9: unexpected '*'\n1: x <- 1\n2: y <- 1 +*\n           ^"
+  )
+  expect_identical(cnd$code, "x <- 1\ny <- 1 +* 2")
+  expect_identical(cnd$filename, "cell-1.R")
+  expect_identical(cnd$line, 2L)
+  expect_identical(cnd$column, 9L)
+  expect_identical(cnd$reason, "unexpected '*'")
+  expect_false(cnd$incomplete)
 })
 
-test_that("parse error handlers are not called for code R parses", {
-  local_uncaught_handlers()
-  called <- FALSE
-  on_cell_parse_error(function(cnd, code) called <<- TRUE)
+test_that("incomplete code is a parse error", {
+  cnd <- conditions_parse_error("f(", "cell-2.R", incomplete = TRUE)
 
-  expect_null(conditions_parse_diagnostics("1 + 2", "cell-1"))
-  expect_false(called)
+  expect_s3_class(cnd, "xeusr_parse_error")
+  expect_identical(cnd$line, 2L)
+  expect_identical(cnd$column, 0L)
+  expect_identical(cnd$reason, "unexpected end of input")
+  expect_true(cnd$incomplete)
 })
 
-test_that("a failing parse error handler is logged, and the others run", {
-  local_uncaught_handlers()
-  logged <- character()
-  local_runtime_bindings(log_error = function(text) {
-    logged <<- c(logged, text)
-  })
-  called <- FALSE
-  on_cell_parse_error(function(cnd, code) stop("boom"))
-  on_cell_parse_error(function(cnd, code) called <<- TRUE)
-
-  expect_length(conditions_parse_diagnostics("1 +* 2", "cell-1"), 2L)
-  expect_true(called)
-  expect_identical(logged, "{what} handler failed: {failure}")
+test_that("code R parses is no parse error", {
+  expect_null(conditions_parse_error("1 + 2", "cell-1.R"))
+  expect_null(conditions_parse_error_cell("1 + 2", "cell-1.R"))
 })
 
-test_that("the API registers parse error handlers", {
-  local_uncaught_handlers()
+test_that("a parse error without a location keeps the parser's message", {
+  location <- conditions_parse_location("unexpected '*'", "cell-1.R")
+
+  expect_identical(location$line, NA_integer_)
+  expect_identical(location$column, NA_integer_)
+  expect_identical(location$reason, "unexpected '*'")
+})
+
+test_that("the cell of a parse error signals it to calling handlers", {
+  exprs <- conditions_parse_error_cell("1 +* 2", "cell-1.R")
+  expect_length(exprs, 1L)
+
   seen <- NULL
-  stop_handler <- .xr.api.on_cell_parse_error(function(cnd, code) {
-    seen <<- code
-  })
+  caught <- tryCatch(
+    withCallingHandlers(
+      eval(exprs[[1L]], globalenv()),
+      error = function(cnd) seen <<- cnd
+    ),
+    error = identity
+  )
 
-  conditions_parse_diagnostics("1 +* 2", "cell-1")
-
-  expect_identical(seen, "1 +* 2")
-  stop_handler()
+  expect_s3_class(seen, "xeusr_parse_error")
+  expect_identical(caught, seen)
+  expect_identical(seen$code, "1 +* 2")
 })

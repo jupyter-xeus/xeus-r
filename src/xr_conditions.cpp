@@ -93,6 +93,30 @@ namespace xeus_r::r
         };
     }
 
+    std::optional<cpp11::sexp> conditions_parse_error_cell(
+        const std::string& code,
+        int execution_count,
+        bool incomplete
+    )
+    {
+        auto expressions = safe_execute([&]() {
+            return invoke_runtime_fn(
+                "conditions_parse_error_cell",
+                cpp11::as_sexp(code),
+                cpp11::as_sexp(cell_filename(execution_count)),
+                cpp11::as_sexp(incomplete)
+            );
+        });
+
+        if (TYPEOF(expressions.data()) != EXPRSXP ||
+            Rf_xlength(expressions.data()) == 0)
+        {
+            return std::nullopt;
+        }
+
+        return expressions;
+    }
+
     std::optional<execution_error> conditions_diagnostics(
         const char* fallback_message
     )

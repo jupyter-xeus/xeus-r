@@ -31,8 +31,7 @@ api_capabilities <- c(
   "cell_options",
   "frontend_capabilities",
   "uncaught_error",
-  "error_data",
-  "cell_parse_error"
+  "error_data"
 )
 
 api <- list(
@@ -79,9 +78,10 @@ api <- list(
   # the stack of the error in place, before the error is reported: what it
   # displays shows before the error. It only observes: R's error handling
   # goes on after it, whatever it does. The restarts established outside it
-  # are not available to it, and an error or a jump in it stops there. Not
-  # for code R cannot parse, which never runs. Returns, invisibly, a
-  # function without arguments that stops it.
+  # are not available to it, and an error or a jump in it stops there. Code
+  # R cannot parse ends its cell with an error of class xeusr_parse_error,
+  # which keeps the code, and the line, column and reason of the parser's
+  # error. Returns, invisibly, a function without arguments that stops it.
   on_uncaught_error = function(handler) {
     on_uncaught_error(handler)
   },
@@ -95,16 +95,6 @@ api <- list(
   # markup.
   error_data = function(cnd) {
     error_data_api(cnd)
-  },
-
-  # Calls handler(condition, code) for each cell whose code R cannot parse,
-  # complete or not, with R's error from parse() and the cell's code,
-  # before the error is reported: what it displays shows before the error.
-  # It only observes: the cell does not run, whatever it does, and the
-  # restarts established outside it are not available to it.
-  # Returns, invisibly, a function without arguments that stops it.
-  on_cell_parse_error = function(handler) {
-    on_cell_parse_error(handler)
   }
 )
 
