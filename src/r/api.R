@@ -82,10 +82,12 @@ api <- list(
   # R cannot parse ends its cell with an error of class xeusr_parse_error,
   # without a call, whose message is R's error from parse(), and whose
   # fields keep what happened: code, the cell's code; filename, its source
-  # file; line and column, integers where R's parser stopped, NA when its
-  # message doesn't say, and for incomplete code the line after the last
-  # one and column 0; reason, what it found there, as "unexpected '*'"; and
-  # incomplete, TRUE when the code is only incomplete (conditions.R).
+  # file; line and column, the integers R's parser reports, NA when its
+  # message doesn't say: for "unexpected end of input", the line after the
+  # last one and column 0; reason, what it found there, as "unexpected '*'"
+  # or "pipe placeholder can only be used as a named argument", in the
+  # session's language; and incomplete, TRUE when the code is only
+  # incomplete, as `f(` or an unterminated string (conditions.R).
   # Returns, invisibly, a function without arguments that stops it.
   on_uncaught_error = function(handler) {
     on_uncaught_error(handler)

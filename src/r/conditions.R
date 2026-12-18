@@ -429,10 +429,14 @@ conditions_parse_error_cell <- function(code, filename, incomplete = FALSE) {
 #
 # - code: the cell's code.
 # - filename: the cell's source file.
-# - line, column: where R's parser stopped, or NA.
-# - reason: what R's parser found there, as "unexpected '*'" or
-#   "unexpected end of input".
-# - incomplete: TRUE if the code is only incomplete, as `f(`.
+# - line, column: where R's parser reports the error, or NA when its message
+#   doesn't say. For "unexpected end of input", the line after the last one
+#   and column 0; for an unterminated string, where the string starts.
+# - reason: what R's parser found there, as "unexpected '*'",
+#   "unexpected INCOMPLETE_STRING" or "pipe placeholder can only be used as
+#   a named argument". It is R's text, in the session's language.
+# - incomplete: TRUE if the code is only incomplete, as `f(` or an
+#   unterminated string.
 conditions_parse_error <- function(code, filename, incomplete = FALSE) {
   parse_error <- tryCatch(
     {
@@ -461,28 +465,43 @@ conditions_parse_error <- function(code, filename, incomplete = FALSE) {
   )
 }
 
-# The line, the column and the reason of R's error from parse(), whose
-# first line reads "<filename>:<line>:<column>: <reason>".
+# The line, the column and the reason of R's error from parse(). R gives
+# them in two forms: errors of its grammar read
+# "<filename>:<line>:<column>: <reason>", followed by the lines that lead
+# to the error, and errors of its lexer or of the code it builds, such as
+# an unknown escape in a string or a misused pipe placeholder, read
+# "<reason> (<filename>:<line>:<column>)". Without either, the line and
+# the column are NA, and the reason is the message's first line.
 conditions_parse_location <- function(message, filename) {
   first <- strsplit(message, "\n", fixed = TRUE)[[1L]][[1L]]
-  prefix <- paste0(filename, ":")
   location <- list(line = NA_integer_, column = NA_integer_, reason = first)
 
-  if (!startsWith(first, prefix)) {
-    return(location)
+  prefix <- paste0(filename, ":")
+  if (startsWith(first, prefix)) {
+    rest <- substring(first, nchar(prefix) + 1L)
+    parts <- regmatches(rest, regexec("^([0-9]+):([0-9]+): (.*)$", rest))[[1L]]
+    if (length(parts) == 4L) {
+      return(list(
+        line = as.integer(parts[[2L]]),
+        column = as.integer(parts[[3L]]),
+        reason = parts[[4L]]
+      ))
+    }
   }
 
-  rest <- substring(first, nchar(prefix) + 1L)
-  parts <- regmatches(rest, regexec("^([0-9]+):([0-9]+): (.*)$", rest))[[1L]]
-  if (length(parts) != 4L) {
-    return(location)
+  parts <- regmatches(
+    first,
+    regexec("^(.*) \\((.*):([0-9]+):([0-9]+)\\)$", first)
+  )[[1L]]
+  if (length(parts) == 5L && identical(parts[[3L]], filename)) {
+    return(list(
+      line = as.integer(parts[[4L]]),
+      column = as.integer(parts[[5L]]),
+      reason = parts[[2L]]
+    ))
   }
 
-  list(
-    line = as.integer(parts[[2L]]),
-    column = as.integer(parts[[3L]]),
-    reason = parts[[4L]]
-  )
+  location
 }
 
 # The lines of an uncaught error's output, as R's console prints the error.

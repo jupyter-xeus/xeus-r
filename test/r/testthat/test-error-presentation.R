@@ -433,6 +433,42 @@ test_that("incomplete code is a parse error", {
   expect_true(cnd$incomplete)
 })
 
+test_that("an unterminated string is located where it starts", {
+  cnd <- conditions_parse_error(
+    "1\nx <- \"abc\ny",
+    "cell-3.R",
+    incomplete = TRUE
+  )
+
+  expect_identical(cnd$line, 2L)
+  expect_identical(cnd$column, 6L)
+  expect_identical(cnd$reason, "unexpected INCOMPLETE_STRING")
+  expect_true(cnd$incomplete)
+})
+
+test_that("errors of R's lexer keep their location", {
+  cnd <- conditions_parse_error("y <- 1\nx |> f(_)", "cell-4.R")
+
+  expect_identical(
+    conditionMessage(cnd),
+    "pipe placeholder can only be used as a named argument (cell-4.R:2:6)"
+  )
+  expect_identical(cnd$line, 2L)
+  expect_identical(cnd$column, 6L)
+  expect_identical(
+    cnd$reason,
+    "pipe placeholder can only be used as a named argument"
+  )
+
+  cnd <- conditions_parse_error("x <- 'a\\qb'", "cell-5.R")
+  expect_identical(cnd$line, 1L)
+  expect_identical(cnd$column, 9L)
+  expect_identical(
+    cnd$reason,
+    "'\\q' is an unrecognized escape in character string"
+  )
+})
+
 test_that("code R parses is no parse error", {
   expect_null(conditions_parse_error("1 + 2", "cell-1.R"))
   expect_null(conditions_parse_error_cell("1 + 2", "cell-1.R"))
