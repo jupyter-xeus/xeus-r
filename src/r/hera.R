@@ -34,8 +34,7 @@ hera_outdated_message <- function(version) {
 
 # Attaches hera if it is installed and recent enough. A hera that is too
 # old, or fails to load, leaves the kernel usable: it says so in a
-# warning, and the first time a cell shows a value that hera would show
-# richer (hera_hint()).
+# warning.
 hera_attach <- function() {
   version <- hera_installed_version()
   if (is.null(version)) {
@@ -43,8 +42,6 @@ hera_attach <- function() {
   }
 
   if (hera_is_outdated(version)) {
-    # The warning is shown with the first cell, and stands for the hint.
-    the$hera_hinted <- TRUE
     cli::cli_warn(hera_outdated_message(version))
     return(invisible(FALSE))
   }
@@ -102,35 +99,4 @@ hera_has_mime_bundle <- function(x, ns = hera_namespace()) {
   }
 
   FALSE
-}
-
-# Classes that a package built on hera shows richer than text. Not htmltools
-# tags: hera represents no class itself, and they are text until a package
-# represents them (r-jupyter/hera#37).
-hera_rich_classes <- "htmlwidget"
-
-# Without hera, values of these classes are shown as text. The first time
-# in a session, a message says that hera shows them richer, or that the
-# installed hera is too old (cli writes it to stdout in an interactive
-# session). It is not shown when a recent enough hera is installed but not
-# loaded, which is the user's choice.
-hera_hint <- function(x) {
-  if (isTRUE(the$hera_hinted) || !inherits(x, hera_rich_classes)) {
-    return(invisible(FALSE))
-  }
-
-  version <- hera_installed_version()
-  if (!is.null(version) && !hera_is_outdated(version)) {
-    return(invisible(FALSE))
-  }
-
-  the$hera_hinted <- TRUE
-  if (is.null(version)) {
-    cli::cli_inform(c(
-      "\U0001f4a1 Install {.pkg hera} to show HTML: {.url https://github.com/r-jupyter/hera}."
-    ))
-  } else {
-    cli::cli_inform(hera_outdated_message(version))
-  }
-  invisible(TRUE)
 }

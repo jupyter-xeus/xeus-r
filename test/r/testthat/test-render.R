@@ -113,21 +113,3 @@ test_that("hera is not attached when it is not installed", {
   expect_false(hera_attach())
   expect_false("package:hera" %in% search())
 })
-
-test_that("a hint suggests hera once, for values it shows richer", {
-  local_runtime_bindings(hera_namespace = function() NULL)
-  withr::defer(the$hera_hinted <- FALSE)
-  the$hera_hinted <- FALSE
-  skip_if(nzchar(system.file(package = "hera")), "hera is installed")
-
-  expect_no_message(render_value(letters))
-  # hera shows htmltools tags as text too.
-  expect_no_message(render_value(structure(
-    list(name = "h1"),
-    class = "shiny.tag"
-  )))
-
-  widget <- structure(list(), class = c("leaflet", "htmlwidget"))
-  expect_message(render_value(widget), "hera")
-  expect_no_message(render_value(widget))
-})

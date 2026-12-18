@@ -46,7 +46,6 @@ runtime_init <- function() {
   the$present_errors <- FALSE
   the$error_presentation <- NULL
   the$repl <- NULL
-  the$hera_hinted <- FALSE
 
   ns_utils <- asNamespace("utils")
   get("unlockBinding", envir = baseenv())("print.vignette", ns_utils)
