@@ -121,8 +121,13 @@ test_that("a hint suggests hera once, for values it shows richer", {
   skip_if(nzchar(system.file(package = "hera")), "hera is installed")
 
   expect_no_message(render_value(letters))
+  # hera shows htmltools tags as text too.
+  expect_no_message(render_value(structure(
+    list(name = "h1"),
+    class = "shiny.tag"
+  )))
 
-  tag <- structure(list(name = "h1"), class = "shiny.tag")
-  expect_message(render_value(tag), "hera")
-  expect_no_message(render_value(tag))
+  widget <- structure(list(), class = c("leaflet", "htmlwidget"))
+  expect_message(render_value(widget), "hera")
+  expect_no_message(render_value(widget))
 })

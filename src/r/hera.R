@@ -104,8 +104,10 @@ hera_has_mime_bundle <- function(x, ns = hera_namespace()) {
   FALSE
 }
 
-# Classes that hera, or a package built on it, shows richer than text.
-hera_rich_classes <- c("shiny.tag", "shiny.tag.list", "htmlwidget")
+# Classes that a package built on hera shows richer than text. Not htmltools
+# tags: hera represents no class itself, and they are text until a package
+# represents them (r-jupyter/hera#37).
+hera_rich_classes <- "htmlwidget"
 
 # Without hera, values of these classes are shown as text. The first time
 # in a session, a message says that hera shows them richer, or that the
