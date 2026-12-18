@@ -30,6 +30,13 @@ namespace xeus_r::r
             int execution_count
         );
 
+        // Takes `expressions`, an expression vector, as the cell's code,
+        // as parse() does for code that R parses.
+        void load(
+            cpp11::sexp expressions,
+            int execution_count
+        );
+
         bool has_cell() const noexcept;
         bool has_next() const noexcept;
 

@@ -4,6 +4,8 @@
 #include <optional>
 #include <string>
 
+#include <cpp11/sexp.hpp>
+
 #include "xr_execution_error.hpp"
 
 namespace xeus_r::r
@@ -34,6 +36,15 @@ namespace xeus_r::r
     std::optional<execution_error> conditions_parse_diagnostics(
         const std::string& code,
         int execution_count
+    );
+
+    // The expressions to evaluate in place of a cell that R's parser
+    // rejected: they signal its error, of class xeusr_parse_error, as R's
+    // console does. std::nullopt if R's parse() accepts the code.
+    std::optional<cpp11::sexp> conditions_parse_error_cell(
+        const std::string& code,
+        int execution_count,
+        bool incomplete
     );
 }
 

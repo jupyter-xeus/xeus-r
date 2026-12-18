@@ -10,13 +10,14 @@
 
 namespace xeus_r::r
 {
-    void cell_begin(int execution_count, bool silent)
+    void cell_begin(int execution_count, bool silent, bool graphics)
     {
         safe_execute([&]() {
             invoke_runtime_fn(
                 "cell_start_execution",
                 execution_count,
-                silent
+                silent,
+                graphics
             );
         });
     }

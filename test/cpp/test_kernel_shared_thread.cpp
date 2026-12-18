@@ -230,11 +230,41 @@ void test_repeated_errors(kernel& k)
     check(contains(k.result_text(), "[1] 42"), "State lost after errors");
 }
 
+// Code R cannot parse, wrong or incomplete, silent or not, ends its cell
+// with an error of class xeusr_parse_error, which global calling handlers
+// see, as in R's console, and without a traceback: it never ran.
 void test_parse_error(kernel& k)
 {
-    const auto reply = k.execute("1 +");
+    check_ok(k.execute(
+        "xeusr_seen <- character()\n"
+        "globalCallingHandlers(error = function(cnd) {\n"
+        "  xeusr_seen <<- c(xeusr_seen, class(cnd)[[1L]])\n"
+        "})"
+    ));
 
-    check(reply["status"] == "error", "Expected an error reply");
+    for (const char* code : {"1 +* 2", "1 +"})
+    {
+        const auto reply = k.execute(code);
+
+        check_error(reply, "unexpected");
+        check(
+            reply["ename"] == "xeusr_parse_error",
+            "Expected an error of class xeusr_parse_error"
+        );
+    }
+
+    const auto silent = k.execute("f(", true);
+    check(silent["status"] == "error", "Expected an error reply");
+
+    check_ok(k.execute(
+        "stopifnot(\n"
+        "  identical(xeusr_seen, rep(\"xeusr_parse_error\", 3L)),\n"
+        "  is.null(.Traceback)\n"
+        ")"
+    ));
+    check_ok(k.execute(
+        "invisible(globalCallingHandlers(NULL))\nrm(xeusr_seen)"
+    ));
 
     check_ok(k.execute("x"));
 }

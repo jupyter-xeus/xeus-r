@@ -121,6 +121,39 @@ ParseStatus repl::parse(
     return status;
 }
 
+void repl::load(
+    cpp11::sexp expressions,
+    int execution_count
+)
+{
+    if (has_cell())
+    {
+        throw std::logic_error(
+            "A cell is already pending"
+        );
+    }
+
+    if (TYPEOF(expressions.data()) != EXPRSXP)
+    {
+        throw std::invalid_argument(
+            "A cell's code must be an expression vector"
+        );
+    }
+
+    safe_execute([&]() {
+        if (!m_result_slot)
+        {
+            m_result_slot.emplace(
+                cpp11::safe[Rf_allocVector](VECSXP, 1)
+            );
+        }
+    });
+
+    m_expressions.emplace(std::move(expressions));
+    m_index = 0;
+    m_execution_count = execution_count;
+}
+
 R_xlen_t repl::position() const noexcept
 {
     return m_index;

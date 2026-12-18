@@ -7,6 +7,7 @@
 #############################################################################
 
 import base64
+import json
 import math
 import os
 import re
@@ -4193,11 +4194,15 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 [],
             )
 
-            # Code R cannot parse never runs: its error is alone.
+            # Code R cannot parse ends the cell with an uncaught error.
             outputs = self.error_outputs("1 +* 2")
             self.assertEqual(
                 [msg["msg_type"] for msg in outputs],
-                ["error"],
+                ["display_data", "error"],
+            )
+            self.assertIn(
+                "unexpected '*'",
+                outputs[0]["content"]["data"]["text/plain"],
             )
 
             # Once stopped, the error is alone.
@@ -4294,57 +4299,160 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 for (xeusr_uo_stop in xeusr_uo_stops) xeusr_uo_stop()
                 rm(xeusr_uo_stop, xeusr_uo_stops, xeusr_uo_f)
             """)
-    def test_cell_parse_error_handlers(self):
+    def test_parse_error_reaches_uncaught_error_handlers(self):
+        # Handlers of uncaught errors get the error of code R cannot parse,
+        # wrong or incomplete, with its fields, even after a handler that
+        # jumps.
         self.execute_comm_helper(code="""
-            # A jump stops at the handler: the others run, and the error
-            # is the parser's.
-            xeusr_pe_jump <- .xr.api.on_cell_parse_error(function(cnd, code) {
-                invokeRestart("abort")
-            })
-            xeusr_pe_stop <- .xr.api.on_cell_parse_error(function(cnd, code) {
-                .xr.api.display_data(
-                    list("text/plain" = paste("Cannot parse:", code))
-                )
-            })
+            xeusr_pu_stops <- list(
+                .xr.api.on_uncaught_error(function(cnd) {
+                    invokeRestart("abort")
+                }),
+                .xr.api.on_uncaught_error(function(cnd) {
+                    .xr.api.display_data(list("text/plain" = paste(
+                        class(cnd)[[1L]], deparse(cnd$code), cnd$filename,
+                        cnd$line, cnd$column, cnd$reason, cnd$incomplete,
+                        sep = " | "
+                    )))
+                })
+            )
         """)
 
         try:
-            # What a handler displays shows before the error, for code
-            # that is wrong and for code that is incomplete.
-            for code in ["1 +* 2", "f("]:
+            cases = [
+                ("1 +* 2", r"1 \| 4 \| unexpected '\*' \| FALSE"),
+                ("f(", r"2 \| 0 \| unexpected end of input \| TRUE"),
+                ('x <- "abc', r"1 \| 6 \| unexpected INCOMPLETE_STRING \| TRUE"),
+                (
+                    "x |> f(_)",
+                    r"1 \| 6 \| pipe placeholder can only be used as a "
+                    r"named argument \| FALSE",
+                ),
+            ]
+            for code, fields in cases:
                 with self.subTest(code=code):
                     outputs = self.error_outputs(code)
                     self.assertEqual(
                         [msg["msg_type"] for msg in outputs],
                         ["display_data", "error"],
                     )
+                    seen = outputs[0]["content"]["data"]["text/plain"]
+                    self.assertRegex(
+                        seen,
+                        r"^xeusr_parse_error \| "
+                        + re.escape(json.dumps(code))
+                        + r" \| cell-\d+\.R \| "
+                        + fields
+                        + "$",
+                    )
                     self.assertEqual(
-                        outputs[0]["content"]["data"]["text/plain"],
-                        f"Cannot parse: {code}",
+                        outputs[1]["content"]["ename"], "xeusr_parse_error"
                     )
-                    self.assertNotIn(
-                        "Unable to parse R source",
-                        outputs[1]["content"]["evalue"],
+        finally:
+            self.execute_comm_helper(code="""
+                for (xeusr_pu_stop in xeusr_pu_stops) xeusr_pu_stop()
+                rm(xeusr_pu_stop, xeusr_pu_stops)
+            """)
+
+    def test_parse_error_reaches_global_calling_handlers(self):
+        # As in R's console, global calling handlers see the error of code
+        # R cannot parse, which keeps what happened.
+        self.execute_comm_helper(code="""
+            xeusr_pe_seen <- list()
+            globalCallingHandlers(error = function(cnd) {
+                xeusr_pe_seen[[length(xeusr_pe_seen) + 1L]] <<- cnd
+            })
+        """)
+
+        try:
+            for code in ["x <- 1\ny <- 1 +* 2", "f("]:
+                with self.subTest(code=code):
+                    outputs = self.error_outputs(code)
+                    self.assertEqual(
+                        [msg["msg_type"] for msg in outputs],
+                        ["error"],
                     )
 
-            # Code that runs, even into an error, does not reach it.
-            outputs = self.error_outputs('stop("XEUSR_PE_STOP")')
-            self.assertEqual(
-                [msg["msg_type"] for msg in outputs],
-                ["error"],
+            self.assert_text_result(
+                "vapply(xeusr_pe_seen, function(cnd) class(cnd)[[1L]], character(1L))",
+                '[1] "xeusr_parse_error" "xeusr_parse_error"',
             )
-
-            # Once stopped, the error is alone.
-            self.execute_comm_helper(code="xeusr_pe_stop(); xeusr_pe_jump()")
-            outputs = self.error_outputs("1 +* 2")
-            self.assertEqual(
-                [msg["msg_type"] for msg in outputs],
-                ["error"],
+            self.assert_text_result(
+                "with(xeusr_pe_seen[[1L]], paste(line, column, reason, incomplete))",
+                '[1] "2 9 unexpected \'*\' FALSE"',
+            )
+            self.assert_text_result(
+                "with(xeusr_pe_seen[[2L]], paste(code, line, column, reason, incomplete))",
+                '[1] "f( 2 0 unexpected end of input TRUE"',
+            )
+            self.assert_text_result(
+                "identical(xeusr_pe_seen[[1L]]$code, 'x <- 1\\ny <- 1 +* 2')",
+                "[1] TRUE",
+            )
+            self.assert_text_result(
+                "is.null(conditionCall(xeusr_pe_seen[[1L]]))",
+                "[1] TRUE",
             )
         finally:
-            self.execute_comm_helper(
-                code="xeusr_pe_stop(); xeusr_pe_jump(); rm(xeusr_pe_stop, xeusr_pe_jump)"
+            self.execute_comm_helper(code="""
+                invisible(globalCallingHandlers(NULL))
+                rm(xeusr_pe_seen)
+            """)
+
+    def test_parse_error_without_a_graphics_device(self):
+        # Code R cannot parse never runs: the cell opens no graphics device,
+        # and one that cannot open doesn't replace the parser's error. The
+        # requests that set and restore pdf() are silent, so open none.
+        def silent(code):
+            reply, _ = self.execute_request_helper(code, silent=True)
+            self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+        silent("""
+            xeusr_pe_device <- NULL
+            globalCallingHandlers(error = function(cnd) {
+                xeusr_pe_device <<- class(cnd)[[1L]]
+            })
+            trace(
+                "pdf",
+                quote(stop("XEUSR_PE_NO_DEVICE")),
+                where = asNamespace("grDevices"),
+                print = FALSE
             )
+        """)
+
+        try:
+            self.flush_channels()
+            reply, messages = self.execute_helper(code="1 +* 2")
+            self.assertEqual(reply["content"]["status"], "error")
+            self.assertEqual(reply["content"]["ename"], "xeusr_parse_error")
+            self.assertNotIn("XEUSR_PE_NO_DEVICE", reply["content"]["evalue"])
+
+            # Code that runs needs the device: the test's pdf() fails.
+            reply, _ = self.execute_helper(code="1 + 1")
+            self.assertEqual(reply["content"]["status"], "error")
+        finally:
+            silent("""
+                untrace("pdf", where = asNamespace("grDevices"))
+                invisible(globalCallingHandlers(NULL))
+            """)
+
+        # The global handler saw the parse error.
+        self.assert_text_result("xeusr_pe_device", '[1] "xeusr_parse_error"')
+        self.execute_comm_helper(code="rm(xeusr_pe_device)")
+
+    def test_parse_error_is_rlang_last_error(self):
+        try:
+            self.execute_comm_helper(code="rlang::global_entrace()")
+            self.error_outputs('stop("XEUSR_PE_BEFORE")')
+            self.error_outputs("1 +* 2")
+
+            # The parse error, not the error before it.
+            self.assert_text_result(
+                "grepl(\"unexpected '*'\", conditionMessage(rlang::last_error()), fixed = TRUE)",
+                "[1] TRUE",
+            )
+        finally:
+            self.execute_comm_helper(code="invisible(globalCallingHandlers(NULL))")
 
     def test_error_data_option(self):
         try:
@@ -4359,6 +4467,21 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             )
             data = outputs[0]["content"]["data"][self.ERROR_DATA_MIME_TYPE]
             self.assertEqual(data["conditions"][0]["message"], [{"text": "boom"}])
+
+            # Code R cannot parse: where R's parser reports the error, in
+            # the cell that has the code.
+            reply, messages = self.execute_helper(code="x <- 1\ny <- 1 +* 2")
+            count = reply["content"]["execution_count"]
+            data = [
+                msg["content"]["data"][self.ERROR_DATA_MIME_TYPE]
+                for msg in messages if msg["msg_type"] == "display_data"
+            ][0]
+            self.assertEqual(data["ename"], "xeusr_parse_error")
+            self.assertEqual(
+                data["conditions"][0]["location"],
+                {"cell": count, "line": 2, "column": 9},
+            )
+            self.assertEqual(data["frames"], [])
 
             # FALSE: never, even when an extension asks.
             self.execute_comm_helper(
@@ -4552,8 +4675,13 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 content = reply["content"]
 
                 self.assertEqual(content["status"], "error")
-                self.assertEqual(content["ename"], "simpleError")
+                self.assertEqual(content["ename"], "xeusr_parse_error")
                 self.assertRegex(content["evalue"], evalue)
+                # As R's console prints it.
+                self.assertRegex(
+                    "\n".join(content["traceback"]),
+                    "^Error: " + evalue,
+                )
                 self.assertEqual(
                     [m["msg_type"] for m in messages],
                     ["error"],

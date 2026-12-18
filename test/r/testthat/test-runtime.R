@@ -56,8 +56,7 @@ test_that("the API lists only capabilities it provides", {
       "cell_options",
       "frontend_capabilities",
       "uncaught_error",
-      "error_data",
-      "cell_parse_error"
+      "error_data"
     )
   )
   expect_false(exists(".xr.api.update_display_data"))

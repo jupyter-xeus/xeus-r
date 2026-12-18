@@ -70,10 +70,13 @@ cell_options <- function(...) {
   invisible(old)
 }
 
-cell_start_execution <- function(execution_count, silent) {
+# Begins a cell. Without `graphics`, as for code R cannot parse, which
+# never runs, no device is opened: a device that cannot open must not
+# replace the parser's error.
+cell_start_execution <- function(execution_count, silent, graphics = TRUE) {
   cell_begin(execution_count, silent)
 
-  if (!silent) {
+  if (!silent && graphics) {
     graphics_begin()
   }
 

@@ -264,13 +264,7 @@ namespace
             switch (status)
             {
                 case PARSE_OK:
-                    cell_started = true;
-
-                    r::cell_begin(
-                        pending->execution_count,
-                        pending->silent
-                    );
-
+                    begin_cell();
                     break;
 
                 case PARSE_NULL:
@@ -280,6 +274,12 @@ namespace
                     break;
 
                 case PARSE_INCOMPLETE:
+                    if (load_parse_error(true))
+                    {
+                        begin_cell(false);
+                        break;
+                    }
+
                     complete(
                         r::execution_status::incomplete,
                         "Incomplete R expression"
@@ -287,11 +287,63 @@ namespace
                     break;
 
                 default:
+                    if (load_parse_error(false))
+                    {
+                        begin_cell(false);
+                        break;
+                    }
+
                     complete(
                         r::execution_status::parse_error,
                         "Unable to parse R source"
                     );
                     break;
+            }
+        }
+
+        // Without graphics for code R cannot parse, which never runs.
+        void begin_cell(bool graphics = true)
+        {
+            cell_started = true;
+
+            r::cell_begin(
+                pending->execution_count,
+                pending->silent,
+                graphics
+            );
+        }
+
+        // For code that R cannot parse, the cell runs code that signals
+        // its error, as R's console does (conditions.R): handlers see it,
+        // and it is reported as any uncaught error. Returns false if that
+        // code is unavailable: the error is then reported from parse().
+        bool load_parse_error(bool incomplete)
+        {
+            try
+            {
+                auto expressions = r::conditions_parse_error_cell(
+                    pending->code,
+                    pending->execution_count,
+                    incomplete
+                );
+
+                if (!expressions)
+                {
+                    return false;
+                }
+
+                repl.load(
+                    std::move(*expressions),
+                    pending->execution_count
+                );
+
+                return true;
+            }
+            catch (...)
+            {
+                repl.clear();
+
+                return false;
             }
         }
 

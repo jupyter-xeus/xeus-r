@@ -60,11 +60,9 @@ conditions_observe <- function(cnd) {
 }
 
 # The handlers packages register for uncaught errors, with
-# on_uncaught_error(), and for code R cannot parse, with
-# on_cell_parse_error().
+# on_uncaught_error().
 conditions_init <- function() {
   the$uncaught_handlers <- handlers_new()
-  the$parse_error_handlers <- handlers_new()
 
   invisible(NULL)
 }
@@ -110,8 +108,8 @@ handlers_list <- function(registry) {
 # conditions_call_observer(), so that R's error handling goes on after it,
 # whatever it does. An error in it is logged.
 #
-# Code R cannot parse never runs, so its errors don't reach the handlers:
-# on_cell_parse_error() observes them.
+# Code R cannot parse is an uncaught error too, of class xeusr_parse_error
+# (conditions_parse_error()).
 #
 # Returns, invisibly, a function without arguments that removes it.
 on_uncaught_error <- function(handler) {
@@ -385,44 +383,125 @@ conditions_snapshot <- function() {
 
 # R's error for code that R's parser rejected, as c(name, message), or
 # NULL if parse() accepts it. The message names the cell's source file,
-# with the line and column of the error. The kernel calls it for a cell
-# that it could not parse, before it reports the error: the handlers
-# registered with on_cell_parse_error() are called then.
+# with the line and column of the error. The kernel reports it only when
+# it could not signal the error from the cell (conditions_parse_error_cell()).
 conditions_parse_diagnostics <- function(code, filename) {
-  cnd <- tryCatch(
+  tryCatch(
+    {
+      parse(text = code, srcfile = srcfilecopy(filename, code))
+      NULL
+    },
+    error = function(cnd) {
+      c(conditions_format_name(cnd), conditions_format_message(cnd))
+    }
+  )
+}
+
+# The code the kernel runs in place of a cell whose code R cannot parse, as
+# an expression vector, or NULL if parse() accepts it. It signals the
+# error as R's console does for a line it cannot parse: calling handlers,
+# global ones included, see it, then R's default error handling ends the
+# cell. Its two internal calls run at top level, without a frame: the
+# code never ran, so the error has no traceback. Code that is incomplete,
+# which a console would wait to complete, is an error in a cell.
+conditions_parse_error_cell <- function(code, filename, incomplete = FALSE) {
+  cnd <- conditions_parse_error(code, filename, incomplete)
+  if (is.null(cnd)) {
+    return(NULL)
+  }
+
+  message <- conditionMessage(cnd)
+  internal <- function(call) {
+    as.call(list(base::.Internal, call))
+  }
+  signal <- as.call(list(quote(.signalCondition), cnd, message, NULL))
+  stop <- as.call(list(quote(.dfltStop), message, NULL))
+
+  as.expression(list(
+    as.call(list(base::`{`, internal(signal), internal(stop)))
+  ))
+}
+
+# The error for code that R cannot parse, of class xeusr_parse_error, or
+# NULL if parse() accepts it. Its message is R's error from parse(), which
+# names the cell's source file, with the line and column of the error, and
+# shows the lines that lead to it. It keeps what happened:
+#
+# - code: the cell's code.
+# - filename: the cell's source file.
+# - line, column: where R's parser reports the error, or NA when its message
+#   doesn't say. For "unexpected end of input", the line after the last one
+#   and column 0; for an unterminated string, where the string starts.
+# - reason: what R's parser found there, as "unexpected '*'",
+#   "unexpected INCOMPLETE_STRING" or "pipe placeholder can only be used as
+#   a named argument". It is R's text, in the session's language.
+# - incomplete: TRUE if the code is only incomplete, as `f(` or an
+#   unterminated string.
+conditions_parse_error <- function(code, filename, incomplete = FALSE) {
+  parse_error <- tryCatch(
     {
       parse(text = code, srcfile = srcfilecopy(filename, code))
       NULL
     },
     error = identity
   )
-  if (is.null(cnd)) {
+  if (is.null(parse_error)) {
     return(NULL)
   }
 
-  conditions_parse_error(cnd, code)
-  c(conditions_format_name(cnd), conditions_format_message(cnd))
+  message <- conditionMessage(parse_error)
+  location <- conditions_parse_location(message, filename)
+
+  errorCondition(
+    message,
+    class = "xeusr_parse_error",
+    call = NULL,
+    code = code,
+    filename = filename,
+    line = location$line,
+    column = location$column,
+    reason = location$reason,
+    incomplete = isTRUE(incomplete)
+  )
 }
 
-# Registers `handler`, a function of the condition and the cell's code, to
-# be called for each cell whose code R cannot parse, complete or not,
-# before the error is reported: what it displays shows before the error.
-# The condition is R's error from parse(). It only observes: it is called
-# with conditions_call_observer(), the cell does not run, whatever the
-# handler does, and an error in it is logged.
-#
-# Returns, invisibly, a function without arguments that removes it.
-on_cell_parse_error <- function(handler) {
-  handlers_add(the$parse_error_handlers, handler)
-}
+# The line, the column and the reason of R's error from parse(). R gives
+# them in two forms: errors of its grammar read
+# "<filename>:<line>:<column>: <reason>", followed by the lines that lead
+# to the error, and errors of its lexer or of the code it builds, such as
+# an unknown escape in a string or a misused pipe placeholder, read
+# "<reason> (<filename>:<line>:<column>)". Without either, the line and
+# the column are NA, and the reason is the message's first line.
+conditions_parse_location <- function(message, filename) {
+  first <- strsplit(message, "\n", fixed = TRUE)[[1L]][[1L]]
+  location <- list(line = NA_integer_, column = NA_integer_, reason = first)
 
-# Calls the handlers of parse errors, so that they can only observe.
-conditions_parse_error <- function(cnd, code) {
-  for (handler in handlers_list(the$parse_error_handlers)) {
-    conditions_call_observer(handler, list(cnd, code), "A parse error")
+  prefix <- paste0(filename, ":")
+  if (startsWith(first, prefix)) {
+    rest <- substring(first, nchar(prefix) + 1L)
+    parts <- regmatches(rest, regexec("^([0-9]+):([0-9]+): (.*)$", rest))[[1L]]
+    if (length(parts) == 4L) {
+      return(list(
+        line = as.integer(parts[[2L]]),
+        column = as.integer(parts[[3L]]),
+        reason = parts[[4L]]
+      ))
+    }
   }
 
-  invisible(NULL)
+  parts <- regmatches(
+    first,
+    regexec("^(.*) \\((.*):([0-9]+):([0-9]+)\\)$", first)
+  )[[1L]]
+  if (length(parts) == 5L && identical(parts[[3L]], filename)) {
+    return(list(
+      line = as.integer(parts[[4L]]),
+      column = as.integer(parts[[5L]]),
+      reason = parts[[2L]]
+    ))
+  }
+
+  location
 }
 
 # The lines of an uncaught error's output, as R's console prints the error.
