@@ -286,6 +286,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     def test_htmlwidget_text_plain_capability(self):
         # hera's display() gets a widget's text through the text_plain
         # capability: the same text as the widget's value.
+        # test_history, which runs before, leaves its output unread.
+        self.flush_channels()
         reply, messages = self.execute_helper(code="""
             .xr.api.text_plain(structure(list(), class = c("leaflet", "htmlwidget")))
         """)
