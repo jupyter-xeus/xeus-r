@@ -276,7 +276,7 @@ namespace
                 case PARSE_INCOMPLETE:
                     if (load_parse_error(true))
                     {
-                        begin_cell();
+                        begin_cell(false);
                         break;
                     }
 
@@ -289,7 +289,7 @@ namespace
                 default:
                     if (load_parse_error(false))
                     {
-                        begin_cell();
+                        begin_cell(false);
                         break;
                     }
 
@@ -301,13 +301,15 @@ namespace
             }
         }
 
-        void begin_cell()
+        // Without graphics for code R cannot parse, which never runs.
+        void begin_cell(bool graphics = true)
         {
             cell_started = true;
 
             r::cell_begin(
                 pending->execution_count,
-                pending->silent
+                pending->silent,
+                graphics
             );
         }
 

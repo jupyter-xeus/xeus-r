@@ -4343,6 +4343,47 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 rm(xeusr_pe_seen)
             """)
 
+    def test_parse_error_without_a_graphics_device(self):
+        # Code R cannot parse never runs: the cell opens no graphics device,
+        # and one that cannot open doesn't replace the parser's error. The
+        # requests that set and restore pdf() are silent, so open none.
+        def silent(code):
+            reply, _ = self.execute_request_helper(code, silent=True)
+            self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+        silent("""
+            xeusr_pe_device <- NULL
+            globalCallingHandlers(error = function(cnd) {
+                xeusr_pe_device <<- class(cnd)[[1L]]
+            })
+            trace(
+                "pdf",
+                quote(stop("XEUSR_PE_NO_DEVICE")),
+                where = asNamespace("grDevices"),
+                print = FALSE
+            )
+        """)
+
+        try:
+            self.flush_channels()
+            reply, messages = self.execute_helper(code="1 +* 2")
+            self.assertEqual(reply["content"]["status"], "error")
+            self.assertEqual(reply["content"]["ename"], "xeusr_parse_error")
+            self.assertNotIn("XEUSR_PE_NO_DEVICE", reply["content"]["evalue"])
+
+            # Code that runs needs the device: the test's pdf() fails.
+            reply, _ = self.execute_helper(code="1 + 1")
+            self.assertEqual(reply["content"]["status"], "error")
+        finally:
+            silent("""
+                untrace("pdf", where = asNamespace("grDevices"))
+                invisible(globalCallingHandlers(NULL))
+            """)
+
+        # The global handler saw the parse error.
+        self.assert_text_result("xeusr_pe_device", '[1] "xeusr_parse_error"')
+        self.execute_comm_helper(code="rm(xeusr_pe_device)")
+
     def test_parse_error_is_rlang_last_error(self):
         try:
             self.execute_comm_helper(code="rlang::global_entrace()")
