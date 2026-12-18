@@ -317,14 +317,21 @@ void test_last_value(kernel& k)
 }
 // A task callback that replaces the completion flag of the kernel's REPL
 // with a promise that fails (#356): the completion check fails, the
-// request ends with an error, and no delivered value is left behind.
+// request ends with an error, and no delivered value is left behind. With
+// R 4.6, the kernel refuses the promise without forcing it; before, it
+// forces it, and the promise leaves a mark.
 void test_completion_flag_replaced(kernel& k)
 {
+    check_ok(k.execute("xeusr_forced <- FALSE"));
+
     const auto reply = k.execute(
         "addTaskCallback(function(...) {\n"
         "  delayedAssign(\n"
         "    \"completed\",\n"
-        "    stop(\"XEUSR_FLAG\"),\n"
+        "    {\n"
+        "      assign(\"xeusr_forced\", TRUE, envir = globalenv())\n"
+        "      stop(\"XEUSR_FLAG\")\n"
+        "    },\n"
         "    assign.env = .xr.runtime$the$repl\n"
         "  )\n"
         "  FALSE\n"
@@ -333,8 +340,12 @@ void test_completion_flag_replaced(kernel& k)
     check(reply["status"] == "error", "Expected an error reply");
 
     check_ok(k.execute(
-        "stopifnot(is.null(.xr.runtime$the$repl$value))"
+        "stopifnot(\n"
+        "  is.null(.xr.runtime$the$repl$value),\n"
+        "  identical(xeusr_forced, getRversion() < \"4.6.0\")\n"
+        ")"
     ));
+    check_ok(k.execute("rm(xeusr_forced)"));
     check_ok(k.execute("x"));
 }
 
