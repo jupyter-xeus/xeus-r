@@ -9,6 +9,11 @@
 
 #include <cpp11.hpp>
 
+#ifndef _WIN32
+#include <sys/select.h>
+#include <R_ext/eventloop.h>
+#endif
+
 #include "xr_internals.hpp"
 
 #include "xeus-r/xsession.hpp"
@@ -723,6 +728,27 @@ void xeus_r::r::run_native_mainloop(
 
     // The native R mainloop owns process termination.
     std::abort();
+}
+
+void xeus_r::r::run_event_handlers(xeus_r::session& session)
+{
+#ifndef _WIN32
+    session.invoke([]() {
+        // A handler's R error ends here, as a top-level error would.
+        try
+        {
+            r::safe_execute([]() {
+                fd_set* ready = R_checkActivity(0, 1);
+                R_runHandlers(R_InputHandlers, ready);
+            });
+        }
+        catch (const std::exception&)
+        {
+        }
+    });
+#else
+    (void) session;
+#endif
 }
 
 #endif

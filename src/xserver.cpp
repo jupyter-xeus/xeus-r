@@ -10,6 +10,14 @@
 #include <utility>
 
 #include "xeus-r/xserver.hpp"
+#include "xr_mainloop.hpp"
+
+namespace
+{
+    // While no request comes, the kernel wakes this often to run R's
+    // event handlers.
+    constexpr long idle_poll_ms = 20;
+}
 
 namespace xeus_r
 {
@@ -35,7 +43,7 @@ namespace xeus_r
 
         while (!is_stopped())
         {
-            auto msg = poll_channels(-1);
+            auto msg = poll_channels(idle_poll_ms);
 
             if (msg)
             {
@@ -56,6 +64,12 @@ namespace xeus_r
             // All request handlers have returned.
             // Native objects can now be safely destroyed.
             m_session.drain_kernel();
+
+            if (!msg && !is_stopped())
+            {
+                r::run_event_handlers(m_session);
+                m_session.drain_kernel();
+            }
         }
 
         stop_channels();
