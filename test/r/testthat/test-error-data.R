@@ -547,3 +547,37 @@ test_that("a handler gets what was captured for an extension", {
   expect_identical(captured, 1L)
   expect_identical(data$evalue, "boom")
 })
+
+test_that("parse errors are located where R's parser reports them", {
+  location <- function(code, incomplete = FALSE) {
+    cnd <- conditions_parse_error(code, "cell-7.R", incomplete)
+    error_data_condition(cnd)$location
+  }
+
+  expect_identical(
+    location("x <- 1\ny <- 1 +* 2"),
+    list(cell = 7L, line = 2L, column = 9L)
+  )
+  expect_identical(
+    location("x |> f(_)"),
+    list(cell = 7L, line = 1L, column = 6L)
+  )
+  expect_identical(
+    location("x <- \"abc", incomplete = TRUE),
+    list(cell = 7L, line = 1L, column = 6L)
+  )
+  # The end of input: just after the end of the code.
+  expect_identical(
+    location("x <- 1\nf(a,", incomplete = TRUE),
+    list(cell = 7L, line = 2L, column = 5L)
+  )
+})
+
+test_that("parse errors without a line or column have no location", {
+  cnd <- conditions_parse_error("1 +* 2", "cell-7.R")
+  cnd$line <- NA_integer_
+  expect_null(error_data_condition(cnd)$location)
+
+  # Other conditions without a call have none either.
+  expect_null(error_data_condition(simpleError("boom"))$location)
+})

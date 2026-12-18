@@ -302,7 +302,8 @@ error_data_condition <- function(cnd, text = NULL) {
   list(
     class = I(class(cnd)),
     call = if (error_data_is_named_call(call)) error_data_deparse(call),
-    location = error_data_location(attr(call, "srcref")),
+    location = error_data_location(attr(call, "srcref")) %||%
+      error_data_parse_location(cnd),
     message = text$message,
     bullets = text$bullets,
     footer = text$footer
@@ -730,13 +731,48 @@ error_data_location <- function(srcref) {
     return(NULL)
   }
 
-  file <- attr(srcref, "srcfile")$filename
+  error_data_location_at(
+    attr(srcref, "srcfile")$filename,
+    srcref[[1L]],
+    srcref[[5L]]
+  )
+}
+
+# Where R's parser reports the error of code it cannot parse, which has no
+# call (conditions_parse_error()): the token it did not expect, or where an
+# unterminated string starts. For an unexpected end of input, which R
+# reports at column 0 of the line after the last one, just after the end
+# of the code. NULL for other conditions, or when R's message gives no line
+# or column.
+error_data_parse_location <- function(cnd) {
+  if (!inherits(cnd, "xeusr_parse_error")) {
+    return(NULL)
+  }
+
+  line <- cnd$line
+  column <- cnd$column
+  if (!is.numeric(line) || !is.numeric(column) || anyNA(c(line, column))) {
+    return(NULL)
+  }
+
+  if (column == 0L) {
+    lines <- strsplit(cnd$code, "\n", fixed = TRUE)[[1L]]
+    if (length(lines) == 0L) {
+      return(NULL)
+    }
+    line <- length(lines)
+    column <- nchar(lines[[line]]) + 1L
+  }
+
+  error_data_location_at(cnd$filename, as.integer(line), as.integer(column))
+}
+
+# A location in `file`, at `line` and `column`, both 1-based.
+error_data_location_at <- function(file, line, column) {
   if (is.null(file) || !nzchar(file)) {
     return(NULL)
   }
 
-  line <- srcref[[1L]]
-  column <- srcref[[5L]]
   count <- regmatches(
     basename(file),
     regexec("^cell-([0-9]+)\\.R$", basename(file))

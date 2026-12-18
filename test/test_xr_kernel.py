@@ -4468,6 +4468,21 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             data = outputs[0]["content"]["data"][self.ERROR_DATA_MIME_TYPE]
             self.assertEqual(data["conditions"][0]["message"], [{"text": "boom"}])
 
+            # Code R cannot parse: where R's parser reports the error, in
+            # the cell that has the code.
+            reply, messages = self.execute_helper(code="x <- 1\ny <- 1 +* 2")
+            count = reply["content"]["execution_count"]
+            data = [
+                msg["content"]["data"][self.ERROR_DATA_MIME_TYPE]
+                for msg in messages if msg["msg_type"] == "display_data"
+            ][0]
+            self.assertEqual(data["ename"], "xeusr_parse_error")
+            self.assertEqual(
+                data["conditions"][0]["location"],
+                {"cell": count, "line": 2, "column": 9},
+            )
+            self.assertEqual(data["frames"], [])
+
             # FALSE: never, even when an extension asks.
             self.execute_comm_helper(
                 code="options(xeusr.error_data = FALSE)"
