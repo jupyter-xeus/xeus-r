@@ -701,6 +701,40 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["data"]["text/plain"], "[1] 2")
 
+    def test_kernel_log(self):
+        # The kernel reads JUPYTER_LOGFILE at each line, so a cell can send
+        # the log to a file of its own.
+        code = """
+            log_file <- tempfile(fileext = ".log")
+            old <- Sys.getenv("JUPYTER_LOGFILE", NA)
+            Sys.setenv(JUPYTER_LOGFILE = log_file)
+            options(xeusr.log_level = "info")
+            written <- c(
+                .xr.api.log("warning", c("first line", "second line")),
+                .xr.api.log("info", "some info"),
+                .xr.api.log("debug", "not written")
+            )
+            options(xeusr.log_level = NULL)
+            if (is.na(old)) Sys.unsetenv("JUPYTER_LOGFILE") else Sys.setenv(JUPYTER_LOGFILE = old)
+            cat(c(written, readLines(log_file)), sep = "\n")
+        """
+
+        reply, messages = self.execute_request_helper(code)
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+        streams = self.message_contents(messages, "stream")
+        self.assertEqual([s["name"] for s in streams], ["stdout"])
+
+        lines = "".join(s["text"] for s in streams).splitlines()
+        self.assertEqual(lines[:3], ["TRUE", "TRUE", "FALSE"])
+        self.assertEqual(len(lines), 6, lines)
+        self.assertRegex(
+            lines[3],
+            r"^\[xeus-r \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ WARNING\] first line$",
+        )
+        self.assertEqual(lines[4], "  second line")
+        self.assertRegex(lines[5], r"^\[xeus-r \S+ INFO\] some info$")
+
     def test_completion_empty_matches(self):
         self.flush_channels()
 

@@ -1,21 +1,87 @@
-test_that("log messages interpolate the caller's variables", {
-  sent <- NULL
+local_log_calls <- function(.env = parent.frame()) {
+  calls <- new.env(parent = emptyenv())
+  calls$sent <- list()
   local_runtime_bindings(
-    kernel_call = function(fn, name, msg) sent <<- c(name, msg)
+    is_xeusr = function() TRUE,
+    kernel_call = function(fn, level, message) {
+      calls$sent[[length(calls$sent) + 1L]] <- c(fn, level, message)
+      invisible(NULL)
+    },
+    .env = .env
   )
-  withr::local_options(jupyter.log_level = 2L)
+  calls
+}
+
+test_that("log messages interpolate the caller's variables", {
+  calls <- local_log_calls()
+  withr::local_options(xeusr.log_level = "info")
 
   value <- 42
   log_info("value = {value}")
 
-  expect_identical(sent, c("INFO", "value = 42"))
+  expect_identical(calls$sent, list(c("xeusr_log", "INFO", "value = 42")))
 })
 
-test_that("log messages above the log level are not sent", {
-  local_runtime_bindings(
-    kernel_call = function(...) stop("unexpected log message")
-  )
-  withr::local_options(jupyter.log_level = 1L)
+test_that("messages above the log level are neither built nor sent", {
+  calls <- local_log_calls()
+  withr::local_options(xeusr.log_level = "error")
 
-  expect_silent(log_debug("ignored"))
+  built <- FALSE
+  log_debug("{built <- TRUE}")
+  log_warning("ignored")
+
+  expect_false(built)
+  expect_identical(calls$sent, list())
+})
+
+test_that("the level is the option, else the environment variable, else warning", {
+  withr::local_options(xeusr.log_level = NULL)
+
+  withr::local_envvar(XEUS_R_LOG_LEVEL = NA)
+  expect_true(log_enabled("warning"))
+  expect_false(log_enabled("info"))
+
+  withr::local_envvar(XEUS_R_LOG_LEVEL = "DEBUG")
+  expect_true(log_enabled("debug"))
+
+  withr::local_options(xeusr.log_level = "off")
+  expect_false(log_enabled("error"))
+
+  withr::local_options(xeusr.log_level = "nonsense")
+  expect_true(log_enabled("warning"))
+  expect_false(log_enabled("info"))
+})
+
+test_that("the API writes lines at a level and says whether it did", {
+  calls <- local_log_calls()
+  withr::local_options(xeusr.log_level = "warning")
+
+  expect_true(api$log("error", c("first", "second")))
+  expect_false(api$log("info", "not written"))
+  expect_true(api$log_enabled("warning"))
+  expect_false(api$log_enabled("debug"))
+
+  expect_identical(
+    calls$sent,
+    list(c("xeusr_log", "ERROR", "first\nsecond"))
+  )
+})
+
+test_that("logging does nothing outside a kernel, and never fails", {
+  withr::local_options(xeusr.log_level = "debug")
+  local_runtime_bindings(is_xeusr = function() FALSE)
+  expect_false(log_write("error", "outside"))
+
+  local_runtime_bindings(
+    is_xeusr = function() TRUE,
+    kernel_call = function(...) stop("no kernel")
+  )
+  expect_false(log_write("error", "failing"))
+  expect_no_error(log_error("failing"))
+})
+
+test_that("the API refuses unknown levels", {
+  expect_error(api$log("off", "message"), "must be one of")
+  expect_error(api$log(c("info", "error"), "message"), "must be one of")
+  expect_error(api$log_enabled("verbose"), "must be one of")
 })

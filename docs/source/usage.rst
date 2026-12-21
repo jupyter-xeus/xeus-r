@@ -49,6 +49,23 @@ notebooks run without a frontend, and ``FALSE`` never. R packages get the
 same structure through the kernel's API: from a handler of uncaught errors,
 with the calls that led to the error.
 
+Logging
+-------
+
+The kernel keeps a log of its own events, separate from the notebook: its
+standard error, which the terminal of the Jupyter server shows, and the file
+the ``JUPYTER_LOGFILE`` environment variable names, if any, next to xeus's
+log of Jupyter messages. In JupyterLite, it is the browser's console. Each
+line has a level: ``error``, ``warning``, ``info`` or ``debug``. For
+example, an error in a handler that a package registered is logged as an
+error.
+
+Messages are logged up to the level ``options(xeusr.log_level = )`` gives,
+or else the ``XEUS_R_LOG_LEVEL`` environment variable, which a kernelspec
+can set, or else ``"warning"``. ``"off"`` logs nothing.
+
+Packages write to the kernel's log with hera's ``xeusr_log()``.
+
 Code completion
 ---------------
 

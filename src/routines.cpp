@@ -14,6 +14,7 @@
 #include "xeus/xcomm.hpp"
 #include "xeus/xlogger.hpp"
 #include "xr_safe.hpp"
+#include "xr_log.hpp"
 
 #ifdef __EMSCRIPTEN__
 #include "xeus-r/xinterpreter_wasm.hpp"
@@ -328,11 +329,13 @@ SEXP xeusr_is_complete_request(SEXP code_)
     );
 }
 
+// Writes a line to the kernel's log (src/xr_log.hpp). The level is
+// checked in R (src/r/log.R).
 SEXP xeusr_log(SEXP level_, SEXP msg_) {
     std::string level = cpp11::as_cpp<std::string>(level_);
     std::string msg = cpp11::as_cpp<std::string>(msg_);
 
-    // TODO: actually do some logging
+    xeus_r::log::write(level, msg);
     return R_NilValue;
 }
 
