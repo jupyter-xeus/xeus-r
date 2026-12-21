@@ -1,5 +1,8 @@
-parse_user_expressions <- function(json) {
-  jsonlite::fromJSON(json, simplifyVector = FALSE)
+# The results, named as the kernel names them.
+parse_user_expressions <- function(json, names) {
+  results <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  expect_length(results, length(names))
+  setNames(results, names)
 }
 
 test_that("each expression is evaluated in the global environment", {
@@ -7,10 +10,10 @@ test_that("each expression is evaluated in the global environment", {
   assign("user_expressions_y", 21L, envir = globalenv())
   withr::defer(rm("user_expressions_y", envir = globalenv()))
 
-  results <- parse_user_expressions(user_expressions(
-    c("double", "several"),
-    c("user_expressions_y * 2L", "a <- 1L; a + 1L")
-  ))
+  results <- parse_user_expressions(
+    user_expressions(c("user_expressions_y * 2L", "a <- 1L; a + 1L")),
+    c("double", "several")
+  )
 
   expect_identical(names(results), c("double", "several"))
   expect_identical(results$double$status, "ok")
@@ -25,10 +28,10 @@ test_that("values are represented with hera's methods", {
   register_fake_method(ns, "xeusr_shown")
   local_runtime_bindings(hera_namespace = function() ns)
 
-  results <- parse_user_expressions(user_expressions(
-    "rich",
-    'structure(1, class = "xeusr_shown")'
-  ))
+  results <- parse_user_expressions(
+    user_expressions('structure(1, class = "xeusr_shown")'),
+    "rich"
+  )
 
   expect_identical(
     results$rich$data,
@@ -43,10 +46,10 @@ test_that("values are represented with hera's methods", {
 test_that("an error only makes its own result an error", {
   local_runtime_bindings(hera_namespace = function() NULL)
 
-  results <- parse_user_expressions(user_expressions(
-    c("error", "parse", "value"),
-    c('stop("failed")', "1 +", "1L")
-  ))
+  results <- parse_user_expressions(
+    user_expressions(c('stop("failed")', "1 +", "1L")),
+    c("error", "parse", "value")
+  )
 
   expect_identical(results$error$status, "error")
   expect_identical(results$error$ename, "simpleError")
@@ -71,23 +74,67 @@ test_that("nothing is published, and graphics devices are restored", {
   withr::defer(grDevices::dev.off(device))
   devices <- grDevices::dev.list()
 
-  results <- parse_user_expressions(user_expressions(
-    "quiet",
-    paste(
+  messages <- sink.number(type = "message")
+  outputs <- sink.number()
+
+  results <- parse_user_expressions(
+    user_expressions(paste(
       'cat("out")',
+      'cat("err", file = stderr())',
       'message("message")',
       'warning("warning")',
       '.xr.runtime$display_data(list("text/plain" = "display"))',
       ".xr.runtime$clear_output()",
       "plot(1)",
+      "sink(tempfile())",
       '"quiet"',
       sep = "\n"
-    )
-  ))
+    )),
+    "quiet"
+  )
+
+  expect_identical(sink.number(), outputs)
+  expect_identical(sink.number(type = "message"), messages)
 
   expect_identical(results$quiet$data[["text/plain"]], '[1] "quiet"')
   expect_identical(calls, character())
   expect_identical(grDevices::dev.cur(), device)
   expect_identical(grDevices::dev.list(), devices)
   expect_false(user_expression_active())
+})
+
+test_that("an empty request gives an empty array", {
+  expect_identical(as.character(user_expressions(character())), "[]")
+})
+
+test_that("a failure around the evaluation only fails its expression", {
+  local_runtime_bindings(
+    hera_namespace = function() NULL,
+    user_expression_device = function() stop("no device")
+  )
+
+  results <- parse_user_expressions(
+    user_expressions(c("1L", "2L")),
+    c("first", "second")
+  )
+
+  expect_identical(results$first$status, "error")
+  expect_identical(results$first$evalue, "no device")
+  expect_identical(results$second$status, "error")
+})
+
+test_that("an error that can't be formatted still gives an error result", {
+  local_runtime_bindings(
+    hera_namespace = function() NULL,
+    conditions_format_error = function(cnd) stop("can't format")
+  )
+
+  results <- parse_user_expressions(
+    user_expressions(c('stop("failed")', "1L")),
+    c("error", "value")
+  )
+
+  expect_identical(results$error$status, "error")
+  expect_identical(results$error$ename, "REvaluationError")
+  expect_identical(results$value$data[["text/plain"]], "[1] 1")
 })

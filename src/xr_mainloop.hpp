@@ -29,6 +29,22 @@ namespace xeus_r
         // line at a time until each request completes.
         void start_stepping_repl(session& session);
 
+        // While one is alive, console input is unavailable, as in a
+        // request whose allow_stdin is false: R code that asks for input,
+        // with readline() for example, gets an error instead of sending an
+        // input request. The kernel evaluates user expressions in one. On
+        // the R thread.
+        class input_unavailable_scope
+        {
+        public:
+
+            input_unavailable_scope();
+            ~input_unavailable_scope();
+
+            input_unavailable_scope(const input_unavailable_scope&) = delete;
+            input_unavailable_scope& operator=(const input_unavailable_scope&) = delete;
+        };
+
         execution_outcome execute_native(
             session& session,
             const std::string& code,

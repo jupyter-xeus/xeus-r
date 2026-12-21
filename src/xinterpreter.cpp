@@ -673,8 +673,10 @@ void interpreter::execute_request_impl(
 }
 
 // The results of the user_expressions of a request whose code ran without
-// error, by name (src/r/user_expressions.R). An expression that is not a
-// string, or that R could not evaluate at all, gets an error result.
+// error, by name (src/r/user_expressions.R). R returns them in order, and
+// the names stay here: any string is a name in JSON. Console input is
+// unavailable meanwhile. An expression that is not a string, or that R
+// could not evaluate at all, gets an error result.
 nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
 {
     nl::json results = nl::json::object();
@@ -712,24 +714,28 @@ nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
 
     try {
         auto evaluated = nl::json::parse(invoke_r([&]() {
-            cpp11::writable::strings names_(names.size());
+            const r::input_unavailable_scope no_input;
+
             cpp11::writable::strings codes_(codes.size());
 
-            for (std::size_t i = 0; i < names.size(); ++i) {
-                names_[i] = names[i];
+            for (std::size_t i = 0; i < codes.size(); ++i) {
                 codes_[i] = codes[i];
             }
 
             return cpp11::as_cpp<std::string>(
-                r::invoke_runtime_fn(
-                    "user_expressions",
-                    names_,
-                    codes_
-                )
+                r::invoke_runtime_fn("user_expressions", codes_)
             );
         }));
 
-        results.update(evaluated);
+        if (!evaluated.is_array() || evaluated.size() != names.size()) {
+            throw std::runtime_error(
+                "The user expressions gave an unexpected number of results."
+            );
+        }
+
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            results[names[i]] = std::move(evaluated[i]);
+        }
     } catch (...) {
         const std::string message = current_exception_message();
 

@@ -590,6 +590,9 @@ namespace
         return 1;
     }
 
+    // The input_unavailable_scope objects alive, on the R thread.
+    int input_unavailable_depth = 0;
+
     // Not noexcept: the cell's code is evaluated from here, and R's jumps
     // must pass through (xr_console.hpp). C++ exceptions are caught.
     int native_read_console(
@@ -630,7 +633,10 @@ namespace
             // browser() prompt, the kernel returns instead, and c continues
             // evaluation: browser() does not stop, as in non-interactive
             // R.
-            if (state.pending && !state.pending->allow_stdin)
+            if (
+                (state.pending && !state.pending->allow_stdin) ||
+                input_unavailable_depth > 0
+            )
             {
                 r::conditions_input_unavailable();
 
@@ -810,4 +816,14 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
     }
 
     return session.invoke_deferred<execution_outcome>(schedule);
+}
+
+xeus_r::r::input_unavailable_scope::input_unavailable_scope()
+{
+    ++input_unavailable_depth;
+}
+
+xeus_r::r::input_unavailable_scope::~input_unavailable_scope()
+{
+    --input_unavailable_depth;
 }

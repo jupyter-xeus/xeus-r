@@ -711,6 +711,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             "parse": "1 +",
             "quiet": """
                 cat("out")
+                cat("err", file = stderr())
                 message("message")
                 warning("warning")
                 .xr.api.display_data(list("text/plain" = "display"))
@@ -765,6 +766,41 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         reply, messages = self.execute_request_helper("invisible(NULL)")
         self.assertEqual(reply["content"]["status"], "ok")
         self.assertEqual(self.message_contents(messages, "display_data"), [])
+
+    def test_protocol_user_expressions_keys(self):
+        # Any string is a key: R's names would not keep these.
+        expressions = {"": "1L", "1": "2L", "a b": "3L", "1.1": "4L"}
+
+        reply, messages = self.execute_request_helper(
+            "invisible(NULL)", user_expressions=expressions
+        )
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        results = reply["content"]["user_expressions"]
+        self.assertEqual(
+            {name: result["data"]["text/plain"] for name, result in results.items()},
+            {"": "[1] 1", "1": "[1] 2", "a b": "[1] 3", "1.1": "[1] 4"},
+        )
+
+    def test_protocol_user_expressions_without_input(self):
+        # Even when the request allows input, an expression can't ask for
+        # it: it gets an error, and the others are evaluated.
+        reply, messages = self.execute_request_helper(
+            "invisible(NULL)",
+            allow_stdin=True,
+            user_expressions={"input": 'readline("? ")', "value": "1L"},
+            timeout=15,
+        )
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertEqual(
+            [msg["msg_type"] for msg in messages],
+            ["status", "execute_input", "status"],
+        )
+
+        results = reply["content"]["user_expressions"]
+        self.assertEqual(results["input"]["status"], "error")
+        self.assertEqual(results["input"]["ename"], "xeusr_input_unavailable")
+        self.assertEqual(results["value"]["data"]["text/plain"], "[1] 1")
 
     def test_protocol_user_expressions_after_error(self):
         reply, messages = self.execute_request_helper(
