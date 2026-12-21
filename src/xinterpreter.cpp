@@ -568,7 +568,7 @@ void interpreter::execute_request_impl(
     int execution_count,
     const std::string& code,
     xeus::execute_request_config config,
-    nl::json /*user_expressions*/
+    nl::json user_expressions
 )
 {
     const silent_execution_scope silent_scope{
@@ -637,7 +637,10 @@ void interpreter::execute_request_impl(
             );
         }
 
-        reply(xeus::create_successful_reply());
+        reply(xeus::create_successful_reply(
+            nl::json::array(),
+            evaluate_user_expressions(user_expressions)
+        ));
     };
 
     try {
@@ -667,6 +670,75 @@ void interpreter::execute_request_impl(
             nl::json::array()
         ));
     }
+}
+
+// The results of the user_expressions of a request whose code ran without
+// error, by name (src/r/user_expressions.R). An expression that is not a
+// string, or that R could not evaluate at all, gets an error result.
+nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
+{
+    nl::json results = nl::json::object();
+
+    if (!expressions.is_object() || expressions.empty()) {
+        return results;
+    }
+
+    auto error_result = [](const std::string& message) {
+        return nl::json{
+            {"status", "error"},
+            {"ename", "REvaluationError"},
+            {"evalue", message},
+            {"traceback", nl::json::array({message})}
+        };
+    };
+
+    std::vector<std::string> names;
+    std::vector<std::string> codes;
+
+    for (const auto& item : expressions.items()) {
+        if (item.value().is_string()) {
+            names.push_back(item.key());
+            codes.push_back(item.value().get<std::string>());
+        } else {
+            results[item.key()] = error_result(
+                "A user expression must be a string."
+            );
+        }
+    }
+
+    if (names.empty()) {
+        return results;
+    }
+
+    try {
+        auto evaluated = nl::json::parse(invoke_r([&]() {
+            cpp11::writable::strings names_(names.size());
+            cpp11::writable::strings codes_(codes.size());
+
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                names_[i] = names[i];
+                codes_[i] = codes[i];
+            }
+
+            return cpp11::as_cpp<std::string>(
+                r::invoke_runtime_fn(
+                    "user_expressions",
+                    names_,
+                    codes_
+                )
+            );
+        }));
+
+        results.update(evaluated);
+    } catch (...) {
+        const std::string message = current_exception_message();
+
+        for (const auto& name : names) {
+            results[name] = error_result(message);
+        }
+    }
+
+    return results;
 }
 
 void interpreter::configure_impl()
