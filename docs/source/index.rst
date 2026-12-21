@@ -14,6 +14,13 @@ Introduction
 ``xeus-r`` is a Jupyter kernel for R based on the native implementation of the Jupyter protocol 
 xeus_.
 
+To run R without a local installation, see :doc:`jupyterlite`.
+
+.. toctree::
+   :hidden:
+
+   jupyterlite
+
 Licensing
 ---------
 
