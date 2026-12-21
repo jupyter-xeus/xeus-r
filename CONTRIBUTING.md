@@ -18,7 +18,7 @@ minutes of past meetings can be found on our
 ## Setting up a development environment
 
 Fork and clone the project, then follow the [Pixi build and test
-instructions](README.md#build-and-test-from-source).
+instructions](README.md#develop-with-pixi).
 
 ## Testing the kernel by hand
 
