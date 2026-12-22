@@ -150,7 +150,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         {"code": "identical(View, utils::View)", "result": "[1] TRUE"},
     ]
 
-    supported_history_operations = ("tail",)
+    supported_history_operations = ("tail", "range", "search")
     code_history_pattern = "6*7"
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
