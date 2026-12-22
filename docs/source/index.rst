@@ -10,6 +10,7 @@
 .. toctree::
    :hidden:
 
+   installation
    usage
 
 
