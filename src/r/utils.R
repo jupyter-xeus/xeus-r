@@ -33,3 +33,19 @@ json_object <- function(x) {
   }
   to_json(x)
 }
+
+# Replaces function `name` of the utils package.
+utils_replace <- function(name, fn) {
+  envs <- list(asNamespace("utils"))
+  if ("package:utils" %in% search()) {
+    envs <- c(envs, list(as.environment("package:utils")))
+  }
+
+  for (env in envs) {
+    get("unlockBinding", envir = baseenv())(name, env)
+    assign(name, fn, envir = env)
+    get("lockBinding", envir = baseenv())(name, env)
+  }
+
+  invisible(NULL)
+}
