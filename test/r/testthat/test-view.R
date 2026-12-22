@@ -1,37 +1,23 @@
-local_utils_view <- function(view, env = parent.frame()) {
-  old <- the$utils_view
-  withr::defer(assign("utils_view", old, envir = the), envir = env)
-  assign("utils_view", view, envir = the)
-}
-
-test_that("View() explains why the data viewer cannot open", {
-  local_utils_view(function(x, title) stop("X11 is not available"))
-
+test_that("View() says what to do instead of opening a window", {
   df <- data.frame(x = 1)
-  cnd <- expect_error(
-    xeus_view(df),
-    class = "xeusr_view_unavailable"
-  )
 
-  expect_match(conditionMessage(cnd), "X11 is not available", fixed = TRUE)
-  expect_match(conditionMessage(cnd), "print() or head()", fixed = TRUE)
+  for (view in list(xeus_view, utils::View, View)) {
+    cnd <- expect_error(view(df), class = "xeusr_view_unavailable")
+    expect_match(conditionMessage(cnd), "print() or head()", fixed = TRUE)
+
+    expect_error(view(df, "title"), class = "xeusr_view_unavailable")
+  }
 })
 
-test_that("View() passes the data and its title to R's viewer", {
-  local_utils_view(function(x, title) list(x = x, title = title))
-
-  df <- data.frame(x = 1)
-
-  expect_identical(
-    xeus_view(df),
-    list(x = df, title = "Data: df")
-  )
-  expect_identical(xeus_view(df, "t")$title, "t")
+test_that("View() never calls R's data viewer", {
+  # The kernel's View() is the only one left in utils: R's, which calls
+  # the native routine that opens the window, is not kept anywhere.
+  expect_identical(utils::View, xeus_view)
+  expect_identical(get("View", as.environment("package:utils")), xeus_view)
+  expect_false("C_dataviewer" %in% all.names(body(utils::View)))
 })
 
 test_that("errors in View()'s data are not about the viewer", {
-  local_utils_view(function(x, title) stop("X11 is not available"))
-
   cnd <- expect_error(xeus_view(stop("boom")), "boom")
   expect_false(inherits(cnd, "xeusr_view_unavailable"))
 })
