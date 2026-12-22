@@ -7,32 +7,12 @@
 Usage
 =====
 
-Launch the Jupyter notebook with `jupyter notebook` or Jupyter lab with `jupyter lab` and launch
-a new R notebook by selecting the **xr** kernel.
-
-Code execution and variable display
------------------------------------
-
-.. image:: code_exec.gif
-   :alt: basic_code_execution
-
-Output streams
---------------
-
-.. image:: streams.gif
-   :alt: streams
-
-Input streams
--------------
-
-.. image:: input.gif
-   :alt: input
+Start JupyterLab with ``jupyter lab``, or Jupyter Notebook with ``jupyter
+notebook``, and create a notebook with the **xr** kernel, which is listed with
+your R version, for example **R 4.6 (xr)**.
 
 Error handling
 --------------
-
-.. image:: error.gif
-   :alt: error_handling
 
 An uncaught error is shown as R's console prints it, or as rlang does for
 rlang and cli errors, with what the ``rlang_backtrace_on_error`` option asks
@@ -66,18 +46,6 @@ can set, or else ``"warning"``. ``"off"`` logs nothing.
 
 Packages write to the kernel's log with hera's ``xeusr_log()``.
 
-Code completion
----------------
-
-.. image:: code_completion.gif
-   :alt: code_completion
-
-Rich display
-------------
-
-.. image:: rich_disp.gif
-   :alt: rich display
-
 Inline expressions
 ------------------
 
@@ -90,13 +58,3 @@ expression is evaluated in the global environment, after the cell and only
 if it succeeded, and its value is represented as that of a cell, including
 with hera's methods. What it prints, displays or plots is not published, and
 an error is reported in its own result only.
-
-And of course widgets
----------------------
-
-.. image:: widgets.gif
-   :alt: widgets
-
-.. image:: binary.gif
-   :alt: widgets_binary
-

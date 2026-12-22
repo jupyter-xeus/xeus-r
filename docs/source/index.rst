@@ -7,6 +7,11 @@
 .. image:: xeus-logo.svg
    :alt: xeus-logo
 
+.. toctree::
+   :hidden:
+
+   usage
+
 
 Introduction
 ------------
