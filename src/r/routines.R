@@ -11,6 +11,10 @@ display_data <- function(data = NULL, metadata = NULL) {
   ))
 }
 
+parent_header <- function() {
+  fromJSON(kernel_call("xeusr_parent_header"))
+}
+
 kernel_info_request <- function() {
   kernel_call("xeusr_kernel_info_request")
 }

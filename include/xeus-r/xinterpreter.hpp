@@ -24,6 +24,8 @@
 
 #include "xeus_r_config.hpp"
 #include "xeus/xinterpreter.hpp"
+#include "xeus/xmessage.hpp"
+#include "xeus/xrequest_context.hpp"
 
 #include "xsession.hpp"
 
@@ -56,6 +58,36 @@ namespace xeus_r
             return m_silent_execution;
         }
 
+        // Kernel thread: makes `message` the request being handled until the
+        // scope ends, so that what is published meanwhile has it as parent.
+        // xeus does so for execute requests only: without it, the output of
+        // a comm's handler would belong to the last cell that ran.
+        class request_scope
+        {
+        public:
+            request_scope(interpreter& self, const xeus::xmessage& message)
+                : m_self(self),
+                  m_previous(self.m_request_context)
+            {
+                self.m_request_context = xeus::xrequest_context(
+                    message.header(),
+                    message.identities()
+                );
+            }
+
+            ~request_scope()
+            {
+                m_self.m_request_context = std::move(m_previous);
+            }
+
+            request_scope(const request_scope&) = delete;
+            request_scope& operator=(const request_scope&) = delete;
+
+        private:
+            interpreter& m_self;
+            xeus::xrequest_context m_previous;
+        };
+
     protected:
 
         void configure_impl() override;
@@ -83,7 +115,18 @@ namespace xeus_r
         nl::json interrupt_request_impl() override;
 
     private:
+        void set_request_context(xeus::xrequest_context context) override
+        {
+            m_request_context = std::move(context);
+        }
+
+        const xeus::xrequest_context& get_request_context() const noexcept override
+        {
+            return m_request_context;
+        }
+
         session& m_session;
+        xeus::xrequest_context m_request_context;
 
         template <class F>
         auto invoke_r(F&& f) -> std::invoke_result_t<F>;

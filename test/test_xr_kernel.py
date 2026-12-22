@@ -1381,6 +1381,82 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 rm(print.xeusr_interrupt_render)
             """)
 
+    def test_parent_header(self):
+        from uuid import uuid4
+
+        # In a cell, the request is the cell's.
+        self.flush_channels()
+        msg_id = self.kc.execute("cat(.xr.api.parent_header()$msg_id)")
+        self.get_non_kernel_info_reply()
+        text = "".join(
+            msg["content"]["text"]
+            for msg in self.iopub_messages_until_idle(msg_id)
+            if msg["msg_type"] == "stream"
+        )
+        self.assertEqual(text, msg_id)
+
+        # In a comm's handlers, it is the comm message, which is the parent
+        # of what they publish.
+        self.execute_comm_helper(code="""
+            cm <- .xr.api.comm_manager()
+            report <- function() {
+                header <- .xr.api.parent_header()
+                cat(header$msg_type, header$msg_id)
+            }
+            cm$register_comm_target(
+                "xeusr_parent_header",
+                function(comm, request) {
+                    report()
+                    comm$on_message(function(message) {
+                        report()
+                        .xr.api.display_data(list("text/plain" = "shown"))
+                    })
+                }
+            )
+            invisible()
+        """)
+        comm_id = uuid4().hex
+        for msg_type, content in [
+            ("comm_open", {
+                "comm_id": comm_id,
+                "target_name": "xeusr_parent_header",
+                "data": {},
+            }),
+            ("comm_msg", {"comm_id": comm_id, "data": {}}),
+        ]:
+            msg = self.kc.session.msg(msg_type, content)
+            msg_id = msg["header"]["msg_id"]
+            self.kc.shell_channel.send(msg)
+            messages = self.iopub_messages_until_idle(msg_id)
+            text = "".join(
+                m["content"]["text"]
+                for m in messages if m["msg_type"] == "stream"
+            )
+            self.assertEqual(text, f"{msg_type} {msg_id}")
+        self.assertIn("display_data", [m["msg_type"] for m in messages])
+
+        # The next cell is its own request again.
+        self.flush_channels()
+        msg_id = self.kc.execute(
+            "stopifnot(.xr.api.parent_header()$msg_type == 'execute_request')"
+        )
+        reply = self.get_non_kernel_info_reply()
+        self.assertEqual(reply["content"]["status"], "ok")
+
+    # The messages published for a request, up to its idle status. Only
+    # those whose parent is the request count.
+    def iopub_messages_until_idle(self, msg_id):
+        messages = []
+        while True:
+            msg = self.kc.get_iopub_msg(timeout=30)
+            if msg["parent_header"].get("msg_id") != msg_id:
+                continue
+            if msg["msg_type"] == "status":
+                if msg["content"]["execution_state"] == "idle":
+                    return messages
+                continue
+            messages.append(msg)
+
     def test_comm_gc(self):
         self.flush_channels()
 

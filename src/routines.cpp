@@ -247,6 +247,21 @@ SEXP xeusr_kernel_info_request()
     return to_r_json(info);
 }
 
+// The header of the request being handled: that of the cell, or of the comm
+// message in a comm's handler. It is the parent of what is published.
+SEXP xeusr_parent_header()
+{
+    auto* interpreter = get_interpreter();
+
+    auto header = interpreter->get_session().invoke_kernel(
+        [interpreter]() {
+            return interpreter->parent_header();
+        }
+    );
+
+    return to_r_json(header);
+}
+
 SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
 {
     auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
@@ -517,6 +532,7 @@ public:
         }
 
         auto* interpreter = get_interpreter();
+        interpreter::request_scope scope(*interpreter, message);
 
         interpreter->get_session().invoke(
             [
@@ -631,6 +647,7 @@ SEXP CommManager__register_target(SEXP name_) {
         }
         auto owned_comm = std::make_unique<xeus::xcomm>(std::move(comm));
         auto callbacks = track_comm(*owned_comm);
+        interpreter::request_scope scope(*interpreter, request);
 
         interpreter->get_session().invoke(
             [
@@ -1077,6 +1094,7 @@ void register_r_routines()
 
     static const R_CallMethodDef callMethods[]  = {
         XEUSR_CALL_METHOD(xeusr_kernel_info_request),
+        XEUSR_CALL_METHOD(xeusr_parent_header),
         XEUSR_CALL_METHOD(xeusr_display_data),
         XEUSR_CALL_METHOD(xeusr_update_display_data),
         XEUSR_CALL_METHOD(xeusr_clear_output),
