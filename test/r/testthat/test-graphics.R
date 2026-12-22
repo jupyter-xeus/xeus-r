@@ -157,7 +157,7 @@ test_that("a plot that cannot be rendered is an error naming the plot size", {
   grDevices::dev.off()
 
   cnd <- expect_error(
-    send_plot(plot),
+    plot_bundle(plot),
     class = "xeusr_plot_render_error"
   )
 

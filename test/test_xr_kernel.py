@@ -3200,6 +3200,86 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assertEqual(kinds, ["plot", "plot", "error"], messages)
 
+    def output_kinds(self, code):
+        self.flush_channels()
+        _, messages = self.execute_helper(code=code)
+
+        kinds = []
+        for msg in messages:
+            kind = msg["msg_type"]
+            content = msg["content"]
+            if kind == "stream":
+                # Text may come in several messages.
+                kind = "text"
+                if kinds and kinds[-1] == "text":
+                    continue
+            elif kind == "display_data":
+                # Titles are in curly or straight quotes, as the locale has it.
+                kind = re.sub("[\u201c\u201d]", '"', content["data"]["text/plain"])
+            elif kind not in ("clear_output", "execute_result", "error"):
+                continue
+            kinds.append(kind)
+        return kinds
+
+    def test_graphics_after_text(self):
+        # The plots of a cell are shown together, after its text (#390).
+        def title(text):
+            return f'Plot with title "{text}"'
+
+        self.assertEqual(
+            self.output_kinds("""
+                for (i in 1:3) {
+                    plot(i, main = i)
+                    cat("step", i, "\\n")
+                }
+                .xr.api.display_data(list("text/plain" = "display"))
+                42
+            """),
+            ["text", "display", title(1), title(2), title(3), "execute_result"],
+        )
+
+    def test_graphics_after_text_before_error(self):
+        # The plots before the one that can't be rendered are shown.
+        kinds = self.output_kinds("""
+            plot(1:3)
+            cat("text\\n")
+            .xr.api.cell_options(jupyter.plot_width = 2, jupyter.plot_height = 1)
+            plot(3:1)
+        """)
+        self.assertEqual(kinds, ["text", "plot without title", "error"])
+
+    def test_graphics_animation(self):
+        # Each frame is shown before the next one clears it, and the last
+        # one stays.
+        def title(text):
+            return f'Plot with title "{text}"'
+
+        self.assertEqual(
+            self.output_kinds("""
+                for (i in 1:3) {
+                    .xr.api.clear_output(wait = TRUE)
+                    plot(i, main = i)
+                }
+            """),
+            [
+                "clear_output", title(1),
+                "clear_output", title(2),
+                "clear_output", title(3),
+            ],
+        )
+
+    def test_graphics_clear(self):
+        # Clearing drops the plots drawn before, not those drawn after.
+        self.assertEqual(
+            self.output_kinds("""
+                plot(1:3, main = "cleared")
+                plot(3:1, main = "cleared too")
+                .xr.api.clear_output()
+                plot(1:3)
+            """),
+            ["clear_output", "plot without title"],
+        )
+
     def test_cell_options_success(self):
         self.execute_comm_helper(code="""
             options(xeusr.cell.test = "original")

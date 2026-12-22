@@ -32,6 +32,7 @@ clear_output <- function(wait = FALSE) {
     return(invisible(NULL))
   }
 
+  graphics_clear(isTRUE(wait))
   invisible(kernel_call("xeusr_clear_output", isTRUE(wait)))
 }
 
