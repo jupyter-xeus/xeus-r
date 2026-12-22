@@ -27,8 +27,8 @@ plot_options <- function() {
 # Notebooks written for IRkernel, and for earlier versions of xeus-r, set
 # repr's repr.plot.* options instead. Their value is used, with a
 # deprecation warning, as long as the jupyter.plot_* option keeps its
-# default value.
-plot_option <- function(name) {
+# default value. `warn = FALSE` reads it without the warning.
+plot_option <- function(name, warn = TRUE) {
   default <- plot_option_defaults[[name]]
   value <- getOption(name, default)
 
@@ -37,6 +37,10 @@ plot_option <- function(name) {
 
   if (is.null(repr_value) || !identical(value, default)) {
     return(value)
+  }
+
+  if (!warn) {
+    return(repr_value)
   }
 
   # Plots are often rendered as the cell ends, after R has printed its
@@ -369,14 +373,19 @@ graphics_active <- function() {
 graphics_open <- function() {
   # The plot on the current device comes before those of the new one.
   graphics_capture()
+  graphics_open_device()
+}
 
-  grDevices::pdf(file = NULL)
+graphics_open_device <- function() {
+  size <- graphics_device_size()
+  graphics_null_device(size)
   device <- grDevices::dev.cur()
   grDevices::dev.control(displaylist = "enable")
 
   cell <- the$cell
   cell$graphics_devices[[as.character(device)]] <- list(
     id = new.env(parent = emptyenv()),
+    size = size,
     snapshot = NULL
   )
 
@@ -387,6 +396,58 @@ graphics_open <- function() {
   })
 
   invisible(device)
+}
+
+# The size of the device that plots are recorded on, as R measures text and
+# lays out legends when it draws, not when the plot is rendered: the
+# jupyter.plot_* options in effect. An option that is not a size takes its
+# default, so that a cell can still run, and set it right.
+graphics_device_size <- function() {
+  size <- lapply(
+    c(width = "width", height = "height", pointsize = "pointsize"),
+    function(name) {
+      name <- paste0("jupyter.plot_", name)
+      value <- plot_option(name, warn = FALSE)
+      valid <- is.numeric(value) &&
+        length(value) == 1L &&
+        is.finite(value) &&
+        value > 0
+      if (valid) value else plot_option_defaults[[name]]
+    }
+  )
+
+  # Drawing on a device too small for R's margins is an error. A plot can be
+  # drawn on a larger one, and rendering it says which options to change
+  # (plot_render_error()).
+  line <- 0.2 * size$pointsize / 12
+  if (size$width <= 6.2 * line || size$height <= 9.2 * line) {
+    size <- list(width = 7, height = 7, pointsize = 12)
+  }
+
+  size
+}
+
+graphics_null_device <- function(size) {
+  grDevices::pdf(
+    file = NULL,
+    width = size$width,
+    height = size$height,
+    pointsize = size$pointsize
+  )
+}
+
+# Replaces the cell's device `number`, on which nothing was drawn, if the
+# options now ask for another size, as when a cell sets them and then draws.
+graphics_resize <- function(cell, number) {
+  size <- cell$graphics_devices[[number]]$size
+
+  if (!identical(size, graphics_device_size())) {
+    cell$graphics_devices[[number]] <- NULL
+    grDevices::dev.off(as.integer(number))
+    graphics_open_device()
+  }
+
+  invisible(NULL)
 }
 
 # TRUE if `device` is open and writes no file. The code may have closed the
@@ -410,6 +471,11 @@ graphics_capture <- function() {
 
   plot <- grDevices::recordPlot()
   snapshot <- plot[[1L]]
+
+  if (is.null(device$snapshot) && length(snapshot) == 0L) {
+    graphics_resize(cell, number)
+    return(invisible(NULL))
+  }
 
   if (!graphics_snapshot_changed(device$snapshot, snapshot)) {
     return(invisible(NULL))

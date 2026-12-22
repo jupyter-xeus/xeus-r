@@ -3083,6 +3083,49 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             rm(xeusr_file, xeusr_device)
         """)
 
+    def test_graphics_device_size(self):
+        # The cell's device has the size of the plots, so that R measures
+        # text and lays out legends right (#389). It follows options set in
+        # a previous cell, or before drawing in the same one.
+        self.addCleanup(self.execute_comm_helper, code="""
+            options(jupyter.plot_width = 7, jupyter.plot_height = 7)
+        """)
+        self.execute_comm_helper(code="""
+            options(jupyter.plot_width = 14, jupyter.plot_height = 4)
+            stopifnot(all.equal(dev.size(), c(14, 4)))
+        """)
+        self.execute_comm_helper(code="""
+            stopifnot(all.equal(dev.size(), c(14, 4)))
+        """)
+        self.execute_comm_helper(code="""
+            local({
+                options(jupyter.plot_width = 10, jupyter.plot_height = 5)
+                plot(1:3)
+                stopifnot(all.equal(dev.size(), c(10, 5)))
+            })
+        """)
+
+    def test_graphics_device_size_keeps_par(self):
+        # par() settings are lost with a device: the cell's is kept once
+        # they are set.
+        self.execute_comm_helper(code="""
+            par(mar = c(1, 2, 3, 4))
+            .xr.api.cell_options(jupyter.plot_width = 14)
+            stopifnot(identical(par("mar"), c(1, 2, 3, 4)))
+        """)
+
+    def test_graphics_invalid_size(self):
+        # An option that is not a size doesn't stop the next cells.
+        self.addCleanup(self.execute_comm_helper, code="""
+            options(jupyter.plot_width = 7)
+        """)
+        self.execute_comm_helper(code="""
+            options(jupyter.plot_width = "wide")
+        """)
+        self.execute_comm_helper(code="""
+            stopifnot(all.equal(dev.size(), c(7, 7)))
+        """)
+
     def test_graphics_before_error(self):
         # Graphics produced before an error are published before the
         # error, as R's console shows them.
