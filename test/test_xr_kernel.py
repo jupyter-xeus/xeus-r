@@ -3214,7 +3214,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 if kinds and kinds[-1] == "text":
                     continue
             elif kind == "display_data":
-                kind = content["data"]["text/plain"]
+                # Titles are in curly or straight quotes, as the locale has it.
+                kind = re.sub("[\u201c\u201d]", '"', content["data"]["text/plain"])
             elif kind not in ("clear_output", "execute_result", "error"):
                 continue
             kinds.append(kind)
@@ -3223,7 +3224,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     def test_graphics_after_text(self):
         # The plots of a cell are shown together, after its text (#390).
         def title(text):
-            return f"Plot with title \u201c{text}\u201d"
+            return f'Plot with title "{text}"'
 
         self.assertEqual(
             self.output_kinds("""
@@ -3251,7 +3252,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         # Each frame is shown before the next one clears it, and the last
         # one stays.
         def title(text):
-            return f"Plot with title \u201c{text}\u201d"
+            return f'Plot with title "{text}"'
 
         self.assertEqual(
             self.output_kinds("""
