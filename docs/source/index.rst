@@ -36,6 +36,12 @@ The full license is in the file LICENSE, distributed with this software.
 
 
 .. toctree::
+   :caption: USER GUIDE
+   :maxdepth: 2
+
+   troubleshooting
+
+.. toctree::
    :caption: DEVELOPER ZONE
    :maxdepth: 2
 
