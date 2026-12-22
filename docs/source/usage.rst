@@ -30,6 +30,9 @@ and replay it in the other, which shows the whole plot:
    replayPlot(p)
    lines(3:1)
 
+A file opened with ``pdf()`` or ``png()`` is different: it stays open, and gets
+the plots of the next cells instead of the notebook, until ``dev.off()``.
+
 ggplot2 plots are objects, and need none of this: ``p + geom_smooth()`` works in
 any cell.
 

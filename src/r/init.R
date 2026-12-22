@@ -177,21 +177,17 @@ get_null_device <- function() {
   os <- get_os()
 
   ok_device <- switch(os, win = png, osx = pdf, unix = png, wasm = png)
-  null_filename <- switch(
-    os,
-    win = 'NUL',
-    osx = NULL,
-    unix = '/dev/null',
-    wasm = '/tmp/null'
-  )
 
   # R opens it when it needs a device: in a cell that shows its plots, one
   # whose plots the cell shows (graphics.R).
-  null_device <- function(filename = null_filename, ...) {
-    if (missing(filename) && graphics_active()) {
+  null_device <- function(filename, ...) {
+    if (!missing(filename)) {
+      return(ok_device(filename, ...))
+    }
+    if (graphics_active()) {
       return(graphics_open())
     }
-    ok_device(filename, ...)
+    graphics_null_device(graphics_device_size())
   }
   null_device
 }

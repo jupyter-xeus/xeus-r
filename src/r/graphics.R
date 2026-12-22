@@ -354,14 +354,21 @@ plot_title <- function(plot) {
 # needs a device, as dev.new() does, or plot() after dev.off(). Each has an
 # id, as R gives the number of a closed device to the next one, and a
 # snapshot, the display list of its last capture.
+#
+# The kernel closes these devices with the cell. Those that the code opens
+# itself, as pdf("plots.pdf"), are the code's to close: when a cell ends on
+# one, the next cell continues on it, and has a device of its own once the
+# code closes it and draws.
 graphics_begin <- function() {
   the$cell$graphics_devices <- list()
   the$cell$graphics_pending <- NULL
 
-  device <- graphics_open()
+  if (!isTRUE(the$graphics_continue) || !graphics_is_user_device()) {
+    graphics_open()
+  }
 
   graphics_register_hooks()
-  invisible(device)
+  invisible(NULL)
 }
 
 # TRUE while a cell that shows its plots is running.
@@ -450,13 +457,21 @@ graphics_resize <- function(cell, number) {
   invisible(NULL)
 }
 
-# TRUE if `device` is open and writes no file. The code may have closed the
-# cell's device, and opened one of its own that has the same number and that
-# must outlive the cell, as png("plot.png").
+# TRUE if `device` is open and is one that graphics_null_device() opens. The
+# code may have closed the cell's device, and opened one of its own that has
+# the same number and that must outlive the cell, as png("plot.png"). Not all
+# devices tell which file they write: ragg's and svglite's do not.
 graphics_is_null_device <- function(device) {
   device %in%
     grDevices::dev.list() &&
+    identical(as.character(.Devices[[device]]), "pdf") &&
     is.null(attr(.Devices[[device]], "filepath"))
+}
+
+# TRUE if the current device is one that the code opened.
+graphics_is_user_device <- function() {
+  device <- grDevices::dev.cur()
+  device != 1L && !graphics_is_null_device(device)
 }
 
 graphics_capture <- function() {
@@ -509,6 +524,9 @@ graphics_hold <- function(cell, plot, id = NULL) {
 
 graphics_end <- function() {
   cell <- the$cell
+
+  # Before the cell's devices are closed, which makes another one current.
+  the$graphics_continue <- graphics_is_user_device()
 
   graphics_capture()
 
