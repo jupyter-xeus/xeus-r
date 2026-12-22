@@ -18,6 +18,21 @@ A cell shows its plots together when it ends, after the text it writes and
 before its value. To animate a plot, call ``hera::clear_output(wait = TRUE)``
 before drawing each frame: it shows the previous one until the next is ready.
 
+These options set the size and look of plots, with ``options()``, or with
+``hera::cell_options()`` for one cell:
+
+- ``jupyter.plot_width`` and ``jupyter.plot_height``, in inches: 7 by default;
+- ``jupyter.plot_res``, in pixels per inch: 120;
+- ``jupyter.plot_pointsize``, the size of text: 12;
+- ``jupyter.plot_bg``, the background: ``"white"``;
+- ``jupyter.plot_mimetypes``, the formats: ``c("text/plain", "image/png")``.
+  ``"image/svg+xml"``, ``"image/jpeg"`` and ``"application/pdf"`` are the
+  others.
+
+For example, ``options(jupyter.plot_width = 10, jupyter.plot_height = 4)``. The
+``repr.plot.*`` options of IRkernel and earlier versions of xeus-r, such as
+``repr.plot.width``, are deprecated: they still work, with a warning.
+
 A plot ends with its cell: ``lines()`` or ``abline()`` in another cell have no
 plot to add to, and ``par()`` settings are back to their defaults. To continue
 a plot in another cell, record it at the end of the first one:

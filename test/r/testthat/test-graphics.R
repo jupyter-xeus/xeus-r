@@ -117,6 +117,28 @@ test_that("repr.plot.* options are used, with a deprecation warning", {
   expect_identical(width, 3)
 })
 
+test_that("the repr.plot.* options in use are named in one warning", {
+  withr::local_options(
+    jupyter.plot_width = NULL,
+    jupyter.plot_height = NULL,
+    jupyter.plot_res = NULL,
+    repr.plot.width = 3,
+    repr.plot.height = 4,
+    repr.plot.res = 50,
+    lifecycle_verbosity = "warning"
+  )
+
+  expect_snapshot(opts <- plot_options())
+  expect_identical(
+    opts[c("width", "height", "res")],
+    list(
+      width = 3,
+      height = 4,
+      res = 50
+    )
+  )
+})
+
 test_that("repr.plot.* options apply only to jupyter.plot_* defaults", {
   withr::local_options(
     jupyter.plot_width = 7,
