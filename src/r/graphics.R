@@ -345,64 +345,98 @@ plot_title <- function(plot) {
   NULL
 }
 
+# The devices whose plots the cell shows are in cell$graphics_devices, by
+# device number: the one the cell starts with, and those R opens when it
+# needs a device, as dev.new() does, or plot() after dev.off(). Each has an
+# id, as R gives the number of a closed device to the next one, and a
+# snapshot, the display list of its last capture.
 graphics_begin <- function() {
-  grDevices::pdf(file = NULL)
-  device <- grDevices::dev.cur()
-
-  the$cell$graphics_device <- device
-  the$cell$graphics_snapshot <- NULL
+  the$cell$graphics_devices <- list()
   the$cell$graphics_pending <- NULL
 
-  cell_defer(function() {
-    if (device %in% grDevices::dev.list()) {
-      grDevices::dev.off(device)
-    }
-  })
-
-  grDevices::dev.control(displaylist = "enable")
+  device <- graphics_open()
 
   graphics_register_hooks()
   invisible(device)
 }
 
+# TRUE while a cell that shows its plots is running.
+graphics_active <- function() {
+  !is.null(the$cell$graphics_devices)
+}
+
+# Opens a device whose plots the cell shows, closed with the cell.
+graphics_open <- function() {
+  # The plot on the current device comes before those of the new one.
+  graphics_capture()
+
+  grDevices::pdf(file = NULL)
+  device <- grDevices::dev.cur()
+  grDevices::dev.control(displaylist = "enable")
+
+  cell <- the$cell
+  cell$graphics_devices[[as.character(device)]] <- list(
+    id = new.env(parent = emptyenv()),
+    snapshot = NULL
+  )
+
+  cell_defer(function() {
+    if (graphics_is_null_device(device)) {
+      grDevices::dev.off(device)
+    }
+  })
+
+  invisible(device)
+}
+
+# TRUE if `device` is open and writes no file. The code may have closed the
+# cell's device, and opened one of its own that has the same number and that
+# must outlive the cell, as png("plot.png").
+graphics_is_null_device <- function(device) {
+  device %in%
+    grDevices::dev.list() &&
+    is.null(attr(.Devices[[device]], "filepath"))
+}
+
 graphics_capture <- function() {
   cell <- the$cell
 
-  if (is.null(cell) || is.null(cell$graphics_device)) {
-    return(invisible(NULL))
-  }
+  number <- as.character(grDevices::dev.cur())
+  device <- cell$graphics_devices[[number]]
 
-  if (grDevices::dev.cur() != cell$graphics_device) {
+  if (is.null(device) || !graphics_is_null_device(as.integer(number))) {
     return(invisible(NULL))
   }
 
   plot <- grDevices::recordPlot()
   snapshot <- plot[[1L]]
 
-  if (!graphics_snapshot_changed(cell$graphics_snapshot, snapshot)) {
+  if (!graphics_snapshot_changed(device$snapshot, snapshot)) {
     return(invisible(NULL))
   }
 
-  cell$graphics_snapshot <- snapshot
-  graphics_hold(cell, graphics_annotate(plot))
+  cell$graphics_devices[[number]]$snapshot <- snapshot
+  graphics_hold(cell, graphics_annotate(plot), device$id)
 
   invisible(NULL)
 }
 
 # Holds the cell's latest plot until it is complete: a later capture
-# that extends it (more drawing on the same page) replaces it, any
-# other capture publishes it first.
-graphics_hold <- function(cell, plot) {
+# that extends it (more drawing on the same page of the same device, which
+# `id` identifies) replaces it, any other capture publishes it first.
+graphics_hold <- function(cell, plot, id = NULL) {
   pending <- cell$graphics_pending
 
   if (
     !is.null(pending) &&
-      !graphics_snapshot_extends(pending[[1L]], plot[[1L]])
+      !(identical(cell$graphics_pending_id, id) &&
+        graphics_snapshot_extends(pending[[1L]], plot[[1L]]))
   ) {
     send_plot(pending)
   }
 
   cell$graphics_pending <- plot
+  cell$graphics_pending_id <- id
 
   invisible(NULL)
 }

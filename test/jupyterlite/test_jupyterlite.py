@@ -61,6 +61,20 @@ def test_plot(kernel):
     assert_idle(kernel, messages)
 
 
+def test_plot_after_closing_the_device(kernel):
+    # R opens a device for the second plot.
+    reply, messages = kernel.execute("""
+        plot(1:3)
+        invisible(dev.off())
+        plot(1:3)
+    """)
+
+    assert reply["status"] == "ok", reply
+    displays = of_type(messages, "display_data")
+    assert len(displays) == 2, messages
+    assert_idle(kernel, messages)
+
+
 def test_error(kernel):
     reply, messages = kernel.execute("""
         xeusr_failing <- function() stop("boom")
