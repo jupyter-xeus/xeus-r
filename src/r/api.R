@@ -32,7 +32,8 @@ api_capabilities <- c(
   "frontend_capabilities",
   "uncaught_error",
   "error_data",
-  "log"
+  "log",
+  "parent_header"
 )
 
 api <- list(
@@ -122,6 +123,22 @@ api <- list(
   # so that a caller can skip building a message that would not be.
   log_enabled = function(level) {
     log_enabled(level)
+  },
+
+  # The header of the request the kernel is handling, a named list with its
+  # msg_id and msg_type: an execute_request in a cell, a comm_msg or a
+  # comm_open in a comm's handler. What is published meanwhile has it as
+  # parent, so that a frontend can route it, as output widgets do. An empty
+  # list before the first request.
+  parent_header = function() {
+    parent_header()
+  },
+
+  # Evaluates code with header, one that parent_header() gave earlier, as
+  # the parent of what is published, and returns its value. A comm's handler
+  # shows its output in a cell this way: no cell sent the comm message.
+  with_parent_header = function(header, code) {
+    with_parent_header(header, code)
   }
 )
 
