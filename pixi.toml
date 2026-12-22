@@ -14,7 +14,7 @@ ninja = "*"
 xeus = ">=7.0.0"
 xeus-zmq = ">=5.0.0,<6.0"
 nlohmann_json = "*"
-r-base = ">=4.5"
+r-base = ">=4.6"
 r-cpp11 = "*"
 r-cli = "*"
 r-jsonlite = "*"
@@ -30,7 +30,6 @@ r-ggplot2 = "*"
 r-htmltools = "*"
 r-testthat = "*"
 r-withr = "*"
-r-usethis = "*"
 air = "=0.13.0"
 jupyterlab = "*"
 nodejs = ">=22.23.5,<26.15"
@@ -65,7 +64,7 @@ xz = "*"
 libbzip2-static = "*"
 libiconv-static = "*"
 libflang-rt-static = "*"
-r-base = "*"
+r-base = ">=4.6"
 r-cpp11 = "*"
 r-rlang = "*"
 r-r6 = "*"
@@ -78,13 +77,12 @@ r-ggplot2 = "*"
 r-munsell = "*"
 r-colorspace = "*"
 
-# The oldest R that xeus-r supports, tested in CI. conda-forge has no
-# build of R 4.5.0.
+# The oldest R that xeus-r supports, tested in CI.
 [feature.oldest-r]
 platforms = ["linux-64", "osx-arm64"]
 
 [feature.oldest-r.dependencies]
-r-base = "=4.5.1"
+r-base = "=4.6.0"
 
 [feature.oldest-r.activation.env]
 XEUS_R_BUILD_DIR = "build-oldest-r"

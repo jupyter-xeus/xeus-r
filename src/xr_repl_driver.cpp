@@ -5,8 +5,6 @@
 
 #include <stdexcept>
 
-#include <Rversion.h>
-
 namespace xeus_r::r
 {
     void repl_driver::initialize()
@@ -96,7 +94,6 @@ namespace xeus_r::r
             m_state->data()
         );
 
-#if R_VERSION >= R_Version(4, 6, 0)
         // The completion callback binds a value. Anything else, such as a
         // promise or an active binding, which reading would run, is code
         // that replaced the flag: the delivery failed.
@@ -105,10 +102,7 @@ namespace xeus_r::r
         {
             return iteration_status::failed;
         }
-#endif
 
-        // Not Rf_findVarInFrame(), which R 4.6 no longer declares. Unbound,
-        // it is NULL. Before R 4.6, it forces a promise, which can fail.
         SEXP completed = R_getVarEx(
             m_completed_symbol,
             m_state->data(),
