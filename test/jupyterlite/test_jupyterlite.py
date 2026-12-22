@@ -1,0 +1,139 @@
+"""The WebAssembly kernel in JupyterLite, in a headless browser.
+
+See conftest.py. Each test checks what the frontend receives, and that the
+kernel's worker returns to idle and runs the next request.
+"""
+
+import base64
+import math
+
+
+def of_type(messages, msg_type):
+    return [msg["content"] for msg in messages if msg["msg_type"] == msg_type]
+
+
+def stream_text(messages, name):
+    return "".join(
+        content["text"]
+        for content in of_type(messages, "stream")
+        if content["name"] == name
+    )
+
+
+def assert_idle(kernel, messages):
+    # The request ends with the kernel idle, and the next one runs.
+    states = [content["execution_state"] for content in of_type(messages, "status")]
+    assert states and states[-1] == "idle", states
+
+    reply, messages = kernel.execute("6L * 7L")
+    assert reply["status"] == "ok", reply
+    assert of_type(messages, "execute_result")[0]["data"]["text/plain"] == "[1] 42"
+
+
+def test_result(kernel):
+    reply, messages = kernel.execute("1 + 1")
+
+    assert reply["status"] == "ok", reply
+    results = of_type(messages, "execute_result")
+    assert [result["data"]["text/plain"] for result in results] == ["[1] 2"]
+    assert_idle(kernel, messages)
+
+
+def test_streams(kernel):
+    reply, messages = kernel.execute('cat("out\\n"); message("err")')
+
+    assert reply["status"] == "ok", reply
+    assert stream_text(messages, "stdout") == "out\n"
+    assert stream_text(messages, "stderr") == "err\n"
+    assert_idle(kernel, messages)
+
+
+def test_plot(kernel):
+    reply, messages = kernel.execute('plot(1:3, main = "browser plot")')
+
+    assert reply["status"] == "ok", reply
+    displays = of_type(messages, "display_data")
+    assert len(displays) == 1, messages
+
+    data = displays[0]["data"]
+    assert "browser plot" in data["text/plain"]
+    assert base64.b64decode(data["image/png"])[1:4] == b"PNG"
+    assert_idle(kernel, messages)
+
+
+def test_error(kernel):
+    reply, messages = kernel.execute("""
+        xeusr_failing <- function() stop("boom")
+        xeusr_failing()
+    """)
+
+    assert reply["status"] == "error", reply
+    assert (reply["ename"], reply["evalue"]) == ("simpleError", "boom")
+
+    errors = of_type(messages, "error")
+    assert len(errors) == 1, messages
+    assert errors[0]["traceback"][0] == "Error in xeusr_failing() : boom"
+    assert_idle(kernel, messages)
+
+
+def test_readline(kernel):
+    reply, messages = kernel.execute(
+        'readline("Name? ")', allow_stdin=True, answers=["lite"]
+    )
+
+    assert reply["status"] == "ok", reply
+    prompts = [content["prompt"] for content in of_type(messages, "input_request")]
+    assert prompts == ["Name? "]
+    results = of_type(messages, "execute_result")
+    assert results[0]["data"]["text/plain"] == '[1] "lite"'
+    assert_idle(kernel, messages)
+
+
+def test_browser(kernel):
+    # A nested console: step once, then continue.
+    reply, messages = kernel.execute(
+        """
+        xeusr_browsed <- function() {
+            browser()
+            x <- "stepped"
+            paste(x, "and continued")
+        }
+        xeusr_browsed()
+        """,
+        allow_stdin=True,
+        answers=["n", "c"],
+    )
+
+    assert reply["status"] == "ok", reply
+    prompts = [content["prompt"] for content in of_type(messages, "input_request")]
+    assert prompts == ["Browse[1]> ", "Browse[1]> "]
+    results = of_type(messages, "execute_result")
+    assert results[0]["data"]["text/plain"] == '[1] "stepped and continued"'
+    assert_idle(kernel, messages)
+
+
+def test_input_without_stdin(kernel):
+    # As when nbclient runs the notebook: input fails at once (#41).
+    reply, messages = kernel.execute('readline("Name? ")', allow_stdin=False)
+
+    assert reply["status"] == "error", reply
+    assert reply["ename"] == "xeusr_input_unavailable"
+    assert of_type(messages, "input_request") == []
+    assert_idle(kernel, messages)
+
+
+def test_comm(kernel):
+    reply, messages = kernel.execute("""
+        xeusr_comm <- .xr.api.comm_manager()$new_comm("xeusr_browser_test")
+        xeusr_comm$open(data = list(x = pi))
+        xeusr_comm$close()
+        rm(xeusr_comm)
+    """)
+
+    assert reply["status"] == "ok", reply
+    opened = of_type(messages, "comm_open")
+    assert len(opened) == 1, messages
+    assert opened[0]["target_name"] == "xeusr_browser_test"
+    assert math.isclose(opened[0]["data"]["x"], math.pi, rel_tol=1e-12)
+    assert len(of_type(messages, "comm_close")) == 1, messages
+    assert_idle(kernel, messages)

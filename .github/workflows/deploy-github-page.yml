@@ -50,6 +50,13 @@ jobs:
               --contents notebooks/xeus-r.ipynb \
               --output-dir dist
 
+      # Chromium's system libraries. dev/test-browser.sh installs Chromium.
+      - name: Install the browser's dependencies
+        run: python -m playwright install-deps chromium
+
+      - name: Test the site in a browser
+        run: XEUS_R_LITE_SITE=dist bash dev/test-browser.sh
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:

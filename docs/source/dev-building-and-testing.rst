@@ -48,12 +48,14 @@ WebAssembly
 
    pixi run build-wasm
    pixi run test-wasm
+   pixi run test-browser
    pixi run open-jupyterlite-test-notebook
 
 The test task builds the WebAssembly kernel and runs its C++ tests under
-Node.js. The notebook command opens a local JupyterLite session for manual
-checks. The native Python kernel and R runtime test layers do not currently
-run on the WebAssembly target.
+Node.js. The browser tests, in ``test/jupyterlite/``, run cells in JupyterLite in
+headless Chromium. The notebook command opens a local JupyterLite session for
+manual checks. The native Python kernel and R runtime test layers do not
+currently run on the WebAssembly target.
 
 Formatting and CI
 -----------------
