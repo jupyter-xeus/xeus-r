@@ -36,7 +36,7 @@ jupyter lab
 ## Use xeus-r
 
 Create a notebook and select the xr kernel, which is listed with your R
-version, for example **R 4.5 (xr)**. To try xeus-r without a
+version, for example **R 4.6 (xr)**. To try xeus-r without a
 local install, open [JupyterLite](https://jupyter-xeus.github.io/xeus-r/)
 or use the Binder badge above.
 

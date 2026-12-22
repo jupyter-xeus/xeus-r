@@ -735,6 +735,152 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertEqual(lines[4], "  second line")
         self.assertRegex(lines[5], r"^\[xeus-r \S+ INFO\] some info$")
 
+    def test_protocol_user_expressions(self):
+        code = "user_expressions_x <- 6L"
+        expressions = {
+            "value": "user_expressions_x * 7L",
+            "invisible": "invisible(user_expressions_x)",
+            "several": "a <- 1L; a + 1L",
+            "error": 'stop("expression failed")',
+            "parse": "1 +",
+            "quiet": """
+                cat("out")
+                cat("err", file = stderr())
+                message("message")
+                warning("warning")
+                .xr.api.display_data(list("text/plain" = "display"))
+                .xr.api.clear_output()
+                plot(1)
+                "quiet"
+            """,
+        }
+
+        reply, messages = self.execute_request_helper(
+            code, user_expressions=expressions
+        )
+        self.assert_execution_lifecycle(reply, messages)
+
+        # Nothing the expressions print, display or plot is published.
+        self.assertEqual(
+            [msg["msg_type"] for msg in messages],
+            ["status", "execute_input", "status"],
+        )
+
+        content = reply["content"]
+        self.assertEqual(content["status"], "ok")
+
+        results = content["user_expressions"]
+        self.assertEqual(set(results), set(expressions))
+
+        for name, text in (
+            ("value", "[1] 42"),
+            ("invisible", "[1] 6"),
+            ("several", "[1] 2"),
+            ("quiet", '[1] "quiet"'),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(results[name]["status"], "ok")
+                self.assertEqual(results[name]["data"]["text/plain"], text)
+                self.assertIsInstance(results[name]["metadata"], dict)
+
+        for name in ("error", "parse"):
+            with self.subTest(name=name):
+                result = results[name]
+                self.assertEqual(result["status"], "error")
+                self.assertIsInstance(result["ename"], str)
+                self.assertIsInstance(result["evalue"], str)
+                self.assertIsInstance(result["traceback"], list)
+                for line in result["traceback"]:
+                    self.assertIsInstance(line, str)
+
+        self.assertEqual(results["error"]["ename"], "simpleError")
+        self.assertEqual(results["error"]["evalue"], "expression failed")
+
+        # The plot does not show up in the next cell either.
+        reply, messages = self.execute_request_helper("invisible(NULL)")
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertEqual(self.message_contents(messages, "display_data"), [])
+
+    def test_protocol_user_expressions_keys(self):
+        # Any string is a key: R's names would not keep these.
+        expressions = {"": "1L", "1": "2L", "a b": "3L", "1.1": "4L"}
+
+        reply, messages = self.execute_request_helper(
+            "invisible(NULL)", user_expressions=expressions
+        )
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        results = reply["content"]["user_expressions"]
+        self.assertEqual(
+            {name: result["data"]["text/plain"] for name, result in results.items()},
+            {"": "[1] 1", "1": "[1] 2", "a b": "[1] 3", "1.1": "[1] 4"},
+        )
+
+    def test_protocol_user_expressions_invalid_utf8(self):
+        # The reply is sent, although an error's message is not UTF-8.
+        reply, _ = self.execute_request_helper(
+            "invisible(NULL)",
+            user_expressions={
+                "error": "stop(errorCondition(rawToChar(as.raw(255))))",
+                "value": "42L",
+            },
+            timeout=15,
+        )
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        results = reply["content"]["user_expressions"]
+        self.assertEqual(results["error"]["status"], "error")
+        self.assertEqual(results["error"]["evalue"], "\ufffd")
+        self.assertEqual(results["value"]["data"]["text/plain"], "[1] 42")
+
+    def test_protocol_user_expressions_without_input(self):
+        # Even when the request allows input, an expression can't ask for
+        # it: it gets an error, and the others are evaluated.
+        reply, messages = self.execute_request_helper(
+            "invisible(NULL)",
+            allow_stdin=True,
+            user_expressions={"input": 'readline("? ")', "value": "1L"},
+            timeout=15,
+        )
+        self.assertEqual(reply["content"]["status"], "ok")
+        self.assertEqual(
+            [msg["msg_type"] for msg in messages],
+            ["status", "execute_input", "status"],
+        )
+
+        results = reply["content"]["user_expressions"]
+        self.assertEqual(results["input"]["status"], "error")
+        self.assertEqual(results["input"]["ename"], "xeusr_input_unavailable")
+        self.assertEqual(results["value"]["data"]["text/plain"], "[1] 1")
+
+    def test_protocol_user_expressions_after_error(self):
+        reply, messages = self.execute_request_helper(
+            'stop("cell failed")',
+            user_expressions={"ran": "user_expressions_ran <- TRUE"},
+        )
+        self.assert_execution_lifecycle(reply, messages)
+        self.assertEqual(reply["content"]["status"], "error")
+
+        # The expressions of a cell that failed are not evaluated.
+        self.assert_text_result(
+            'exists("user_expressions_ran")', "[1] FALSE"
+        )
+
+    def test_protocol_user_expressions_silent(self):
+        reply, messages = self.execute_request_helper(
+            "",
+            silent=True,
+            user_expressions={"value": "6L * 7L"},
+        )
+        self.assert_execution_lifecycle(reply, messages)
+        self.assertEqual(
+            [msg["msg_type"] for msg in messages], ["status", "status"]
+        )
+
+        result = reply["content"]["user_expressions"]["value"]
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["data"]["text/plain"], "[1] 42")
+
     def test_completion_empty_matches(self):
         self.flush_channels()
 

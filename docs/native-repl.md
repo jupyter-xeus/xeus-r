@@ -111,6 +111,6 @@ The second review found two less likely ways to break the kernel, both now track
 
 - **Browser validation of the WebAssembly REPL** in JupyterLite ([#248](https://github.com/jupyter-xeus/xeus-r/issues/248)).
 - **Rich display of every visible value** in a cell, not only the last ([#239](https://github.com/jupyter-xeus/xeus-r/issues/239)), and cleaner tracebacks ([#242](https://github.com/jupyter-xeus/xeus-r/issues/242)).
-- **Protocol features** deferred until after the merge: `user_expressions` ([#40](https://github.com/jupyter-xeus/xeus-r/issues/40)) and `allow_stdin` ([#41](https://github.com/jupyter-xeus/xeus-r/issues/41)), as well as interrupting while waiting for input ([#217](https://github.com/jupyter-xeus/xeus-r/issues/217)).
+- **Protocol features** deferred until after the merge: `user_expressions` ([#40](https://github.com/jupyter-xeus/xeus-r/issues/40), supported since 1.0.0) and `allow_stdin` ([#41](https://github.com/jupyter-xeus/xeus-r/issues/41)), as well as interrupting while waiting for input ([#217](https://github.com/jupyter-xeus/xeus-r/issues/217)).
 - **Longer-term design**: graphics capture ([#216](https://github.com/jupyter-xeus/xeus-r/issues/216)), and hera as a package that is useful on its own ([#218](https://github.com/jupyter-xeus/xeus-r/issues/218)).
 - **Older issues**, many of which predate the native REPL, are to be reviewed again now that the kernel behaves differently.

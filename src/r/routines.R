@@ -1,4 +1,9 @@
+# Displays of user expressions are not published (user_expressions.R).
 display_data <- function(data = NULL, metadata = NULL) {
+  if (user_expression_active()) {
+    return(invisible(NULL))
+  }
+
   invisible(kernel_call(
     "xeusr_display_data",
     json_object(data),
@@ -12,6 +17,10 @@ kernel_info_request <- function() {
 
 
 clear_output <- function(wait = FALSE) {
+  if (user_expression_active()) {
+    return(invisible(NULL))
+  }
+
   invisible(kernel_call("xeusr_clear_output", isTRUE(wait)))
 }
 

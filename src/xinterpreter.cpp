@@ -127,7 +127,7 @@ void WriteConsoleEx(
     int otype
 ) noexcept
 {
-    if (buf == nullptr || buflen <= 0) {
+    if (buf == nullptr || buflen <= 0 || r::console_detached()) {
         return;
     }
 
@@ -568,7 +568,7 @@ void interpreter::execute_request_impl(
     int execution_count,
     const std::string& code,
     xeus::execute_request_config config,
-    nl::json /*user_expressions*/
+    nl::json user_expressions
 )
 {
     const silent_execution_scope silent_scope{
@@ -637,7 +637,10 @@ void interpreter::execute_request_impl(
             );
         }
 
-        reply(xeus::create_successful_reply());
+        reply(xeus::create_successful_reply(
+            nl::json::array(),
+            evaluate_user_expressions(user_expressions)
+        ));
     };
 
     try {
@@ -667,6 +670,104 @@ void interpreter::execute_request_impl(
             nl::json::array()
         ));
     }
+}
+
+// The results of the user_expressions of a request whose code ran without
+// error, by name (src/r/user_expressions.R). R returns them in order, and
+// the names stay here: any string is a name in JSON. The console is
+// detached meanwhile: no input, and no output. An expression that is not a
+// string, that no R string can hold, or that R could not evaluate at all,
+// gets an error result.
+nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
+{
+    nl::json results = nl::json::object();
+
+    if (!expressions.is_object() || expressions.empty()) {
+        return results;
+    }
+
+    // A message can have bytes that are not UTF-8, which would keep the
+    // whole reply from being sent: they are replaced.
+    auto error_result = [](const std::string& text) {
+        const auto message = nl::json::parse(nl::json(text).dump(
+            -1, ' ', false, nl::json::error_handler_t::replace
+        ));
+
+        return nl::json{
+            {"status", "error"},
+            {"ename", "REvaluationError"},
+            {"evalue", message},
+            {"traceback", nl::json::array({message})}
+        };
+    };
+
+    std::vector<std::string> names;
+    std::vector<std::string> codes;
+
+    for (const auto& item : expressions.items()) {
+        if (!item.value().is_string()) {
+            results[item.key()] = error_result(
+                "A user expression must be a string."
+            );
+            continue;
+        }
+
+        auto code = item.value().get<std::string>();
+
+        // R's strings cannot hold one: building the vector of codes would
+        // fail, and every expression with it.
+        if (code.find('\0') != std::string::npos) {
+            results[item.key()] = error_result(
+                "A user expression can't contain a NUL character."
+            );
+            continue;
+        }
+
+        names.push_back(item.key());
+        codes.push_back(std::move(code));
+    }
+
+    if (names.empty()) {
+        return results;
+    }
+
+    try {
+        const auto evaluated = invoke_r([&]() {
+            const r::detached_console_scope detached;
+
+            cpp11::writable::strings codes_(codes.size());
+
+            for (std::size_t i = 0; i < codes.size(); ++i) {
+                codes_[i] = codes[i];
+            }
+
+            return cpp11::as_cpp<std::vector<std::string>>(
+                r::invoke_runtime_fn("user_expressions", codes_)
+            );
+        });
+
+        if (evaluated.size() != names.size()) {
+            throw std::runtime_error(
+                "The user expressions gave an unexpected number of results."
+            );
+        }
+
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            auto result = nl::json::parse(evaluated[i], nullptr, false);
+
+            results[names[i]] = result.is_discarded()
+                ? error_result("The expression's result is not valid JSON.")
+                : std::move(result);
+        }
+    } catch (...) {
+        const std::string message = current_exception_message();
+
+        for (const auto& name : names) {
+            results[name] = error_result(message);
+        }
+    }
+
+    return results;
 }
 
 void interpreter::configure_impl()
