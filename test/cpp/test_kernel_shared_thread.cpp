@@ -460,6 +460,20 @@ void test_user_expressions_nul(kernel& k)
     );
 }
 
+// An error's message can have bytes that are not UTF-8: the reply can still
+// be sent, which serializes it, and the other expressions have their value.
+void test_user_expressions_invalid_utf8(kernel& k)
+{
+    const auto results = user_expressions(k, {
+        {"error", "stop(errorCondition(rawToChar(as.raw(255))))"},
+        {"value", "42L"}
+    });
+    results.dump();
+
+    check(results["error"]["status"] == "error", "Expected an error");
+    check_value(results["value"], "[1] 42");
+}
+
 #ifdef __EMSCRIPTEN__
 // download.file(), url() and file() call this routine on WebAssembly
 // (#147). It is registered only when the toolchain's macro is tested.
@@ -500,6 +514,7 @@ int main()
         xeus_r::test::run_test("test_user_expressions_sinks", [&] { test_user_expressions_sinks(k); });
         xeus_r::test::run_test("test_user_expressions_warnings", [&] { test_user_expressions_warnings(k); });
         xeus_r::test::run_test("test_user_expressions_nul", [&] { test_user_expressions_nul(k); });
+        xeus_r::test::run_test("test_user_expressions_invalid_utf8", [&] { test_user_expressions_invalid_utf8(k); });
 #ifdef __EMSCRIPTEN__
         xeus_r::test::run_test("test_download_routine", [&] { test_download_routine(k); });
 #endif

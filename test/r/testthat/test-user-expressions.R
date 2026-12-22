@@ -1,6 +1,6 @@
 # The results, named as the kernel names them.
 parse_user_expressions <- function(json, names) {
-  results <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+  results <- lapply(json, jsonlite::fromJSON, simplifyVector = FALSE)
   expect_length(results, length(names))
   setNames(results, names)
 }
@@ -103,8 +103,8 @@ test_that("nothing is published, and graphics devices are restored", {
   expect_false(user_expression_active())
 })
 
-test_that("an empty request gives an empty array", {
-  expect_identical(as.character(user_expressions(character())), "[]")
+test_that("an empty request gives no results", {
+  expect_identical(user_expressions(character()), character())
 })
 
 test_that("a failure around the evaluation only fails its expression", {
@@ -222,4 +222,38 @@ test_that("an expression can remove the sinks it runs with", {
   expect_identical(results[["next"]]$data[["text/plain"]], "[1] 2")
   expect_identical(sink.number(), outputs)
   expect_identical(sink.number(type = "message"), messages)
+})
+
+test_that("devices opened while formatting a device error are closed", {
+  local_runtime_bindings(
+    hera_namespace = function() NULL,
+    user_expression_device = function() stop("no device"),
+    conditions_format_error = function(cnd) {
+      grDevices::pdf(file = NULL)
+      "formatted"
+    }
+  )
+  devices <- grDevices::dev.list()
+
+  results <- parse_user_expressions(user_expressions("1L"), "value")
+
+  expect_identical(results$value$evalue, "no device")
+  expect_identical(results$value$traceback, list("formatted"))
+  expect_identical(grDevices::dev.list(), devices)
+})
+
+test_that("bytes that are not UTF-8 only change their own result", {
+  local_runtime_bindings(hera_namespace = function() NULL)
+
+  json <- user_expressions(c(
+    "stop(errorCondition(rawToChar(as.raw(c(0x61, 0xff, 0x62)))))",
+    '"\\u00e9"'
+  ))
+  expect_true(all(validUTF8(json)))
+
+  results <- parse_user_expressions(json, c("error", "value"))
+  expect_identical(results$error$status, "error")
+  expect_identical(results$error$ename, "error")
+  expect_identical(results$error$evalue, "a\ufffdb")
+  expect_identical(results$value$data[["text/plain"]], '[1] "\u00e9"')
 })

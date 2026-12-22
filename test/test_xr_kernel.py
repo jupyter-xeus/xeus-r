@@ -782,6 +782,23 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             {"": "[1] 1", "1": "[1] 2", "a b": "[1] 3", "1.1": "[1] 4"},
         )
 
+    def test_protocol_user_expressions_invalid_utf8(self):
+        # The reply is sent, although an error's message is not UTF-8.
+        reply, _ = self.execute_request_helper(
+            "invisible(NULL)",
+            user_expressions={
+                "error": "stop(errorCondition(rawToChar(as.raw(255))))",
+                "value": "42L",
+            },
+            timeout=15,
+        )
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        results = reply["content"]["user_expressions"]
+        self.assertEqual(results["error"]["status"], "error")
+        self.assertEqual(results["error"]["evalue"], "\ufffd")
+        self.assertEqual(results["value"]["data"]["text/plain"], "[1] 42")
+
     def test_protocol_user_expressions_without_input(self):
         # Even when the request allows input, an expression can't ask for
         # it: it gets an error, and the others are evaluated.

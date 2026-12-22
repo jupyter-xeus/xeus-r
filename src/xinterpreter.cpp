@@ -686,7 +686,13 @@ nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
         return results;
     }
 
-    auto error_result = [](const std::string& message) {
+    // A message can have bytes that are not UTF-8, which would keep the
+    // whole reply from being sent: they are replaced.
+    auto error_result = [](const std::string& text) {
+        const auto message = nl::json::parse(nl::json(text).dump(
+            -1, ' ', false, nl::json::error_handler_t::replace
+        ));
+
         return nl::json{
             {"status", "error"},
             {"ename", "REvaluationError"},
@@ -726,7 +732,7 @@ nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
     }
 
     try {
-        auto evaluated = nl::json::parse(invoke_r([&]() {
+        const auto evaluated = invoke_r([&]() {
             const r::detached_console_scope detached;
 
             cpp11::writable::strings codes_(codes.size());
@@ -735,19 +741,23 @@ nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
                 codes_[i] = codes[i];
             }
 
-            return cpp11::as_cpp<std::string>(
+            return cpp11::as_cpp<std::vector<std::string>>(
                 r::invoke_runtime_fn("user_expressions", codes_)
             );
-        }));
+        });
 
-        if (!evaluated.is_array() || evaluated.size() != names.size()) {
+        if (evaluated.size() != names.size()) {
             throw std::runtime_error(
                 "The user expressions gave an unexpected number of results."
             );
         }
 
         for (std::size_t i = 0; i < names.size(); ++i) {
-            results[names[i]] = std::move(evaluated[i]);
+            auto result = nl::json::parse(evaluated[i], nullptr, false);
+
+            results[names[i]] = result.is_discarded()
+                ? error_result("The expression's result is not valid JSON.")
+                : std::move(result);
         }
     } catch (...) {
         const std::string message = current_exception_message();

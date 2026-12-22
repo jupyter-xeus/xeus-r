@@ -11,14 +11,32 @@
 # console meanwhile (detached_console_scope): input is unavailable, and
 # output is dropped even if an expression removes the sinks set here.
 #
-# Returns the results as a JSON array, in the order of `codes`: the kernel
-# gives each its expression's name, which can be any string, even one that
-# R names would not keep.
+# Returns the results as JSON documents, one for each of `codes`, in order:
+# the kernel gives each its expression's name, which can be any string, even
+# one that R names would not keep.
 user_expressions <- function(codes) {
-  results <- lapply(codes, user_expression)
+  vapply(
+    codes,
+    function(code) user_expression_json(user_expression(code)),
+    character(1L),
+    USE.NAMES = FALSE
+  )
+}
 
-  # The data and metadata of each result are already JSON (render.R).
-  to_json(unname(results), json_verbatim = TRUE)
+# The data and metadata of a result are already JSON (render.R). R's strings
+# can have bytes that are not UTF-8, as an error's message can, which JSON
+# does not accept: each is replaced with U+FFFD.
+user_expression_json <- function(result) {
+  json <- as.character(tryCatch(
+    to_json(result, json_verbatim = TRUE),
+    error = function(cnd) to_json(user_expression_failure())
+  ))
+
+  if (!validUTF8(json)) {
+    json <- iconv(json, "UTF-8", "UTF-8", sub = "\ufffd")
+  }
+
+  json
 }
 
 # Warnings and messages are muffled around everything, setup and cleanup
@@ -35,15 +53,18 @@ user_expression <- function(code) {
   )
 }
 
-# The inner handler describes the errors of the expression, with its
-# graphics devices still isolated, since formatting an error can run its
-# class's methods. The outer one is for the devices themselves.
+# Errors are described with the graphics devices still isolated, that of
+# opening the expression's own device included: formatting an error can run
+# its class's methods, which can open devices too.
 user_expression_result <- function(code) {
-  tryCatch(
-    user_expression_graphics(
-      tryCatch(user_expression_value(code), error = user_expression_error)
-    ),
-    error = user_expression_error
+  user_expression_graphics(
+    tryCatch(
+      {
+        user_expression_device()
+        user_expression_value(code)
+      },
+      error = user_expression_error
+    )
   )
 }
 
@@ -57,10 +78,9 @@ user_expression_value <- function(code) {
   )
 }
 
-# Evaluates expr with a graphics device of its own, rather than the device
-# of a cell or a default device that would open a window or a file. Every
-# device opened meanwhile is closed afterwards, including those that expr
-# opened and left open, as when it fails: R has a limited number of them.
+# Evaluates expr, then closes every graphics device opened meanwhile,
+# including those that it left open, as when it fails: R has a limited
+# number of them. The device that was current is current again.
 user_expression_graphics <- function(expr) {
   previous <- grDevices::dev.cur()
   devices <- grDevices::dev.list()
@@ -77,11 +97,11 @@ user_expression_graphics <- function(expr) {
     add = TRUE
   )
 
-  user_expression_device()
-
   expr
 }
 
+# A device for the expression's plots, rather than the device of a cell or
+# a default device that would open a window or a file.
 user_expression_device <- function() {
   grDevices::pdf(file = NULL)
 }
