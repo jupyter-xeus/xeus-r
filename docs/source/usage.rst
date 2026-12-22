@@ -61,6 +61,19 @@ Rich display
 .. image:: rich_disp.gif
    :alt: rich display
 
+Inline expressions
+------------------
+
+A frontend can ask the kernel to evaluate expressions after a cell, with the
+``user_expressions`` of an execute request, and get each value in the reply
+rather than in the notebook. `MyST's inline expressions
+<https://mystmd.org/guide/quickstart-jupyter-lab-myst#inline-expressions>`_ use
+them, as in ``The mean is {eval}`mean(x)`.`` in a Markdown cell. Each
+expression is evaluated in the global environment, after the cell and only
+if it succeeded, and its value is represented as that of a cell, including
+with hera's methods. What it prints, displays or plots is not published, and
+an error is reported in its own result only.
+
 And of course widgets
 ---------------------
 

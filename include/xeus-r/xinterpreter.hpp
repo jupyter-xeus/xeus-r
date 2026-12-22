@@ -88,6 +88,8 @@ namespace xeus_r
         template <class F>
         auto invoke_r(F&& f) -> std::invoke_result_t<F>;
 
+        nl::json evaluate_user_expressions(const nl::json& expressions);
+
         bool m_r_shutdown = false;
         bool m_silent_execution = false;
 
