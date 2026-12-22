@@ -31,7 +31,8 @@ api_capabilities <- c(
   "cell_options",
   "frontend_capabilities",
   "uncaught_error",
-  "error_data"
+  "error_data",
+  "log"
 )
 
 api <- list(
@@ -102,6 +103,25 @@ api <- list(
   # markup.
   error_data = function(cnd) {
     error_data_api(cnd)
+  },
+
+  # Writes message, a character vector of lines, to the kernel's log, at
+  # level: one of "error", "warning", "info" or "debug". The kernel's log
+  # is its stderr, which the Jupyter server shows, and the file the
+  # XEUS_R_LOG_FILE environment variable names; never the notebook. The
+  # message is written if the log level, options(xeusr.log_level =), or
+  # else the XEUS_R_LOG_LEVEL environment variable, or else "warning",
+  # lets it through. Returns, invisibly, whether it was written, to at least
+  # one of the two: FALSE if the level stops it, or if neither can be
+  # written to (log.R).
+  log = function(level, message) {
+    log_write(level, message)
+  },
+
+  # Whether the log level lets a message at level through now,
+  # so that a caller can skip building a message that would not be.
+  log_enabled = function(level) {
+    log_enabled(level)
   }
 )
 
