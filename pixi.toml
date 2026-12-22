@@ -81,6 +81,8 @@ r-codetools = "*"
 r-ggplot2 = "*"
 r-munsell = "*"
 r-colorspace = "*"
+# The demo notebook gives its classes rich representations.
+r-hera = ">=1.0.0"
 
 # The oldest R that xeus-r supports, tested in CI.
 [feature.oldest-r]
