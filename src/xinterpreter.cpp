@@ -127,7 +127,7 @@ void WriteConsoleEx(
     int otype
 ) noexcept
 {
-    if (buf == nullptr || buflen <= 0) {
+    if (buf == nullptr || buflen <= 0 || r::console_detached()) {
         return;
     }
 
@@ -674,9 +674,10 @@ void interpreter::execute_request_impl(
 
 // The results of the user_expressions of a request whose code ran without
 // error, by name (src/r/user_expressions.R). R returns them in order, and
-// the names stay here: any string is a name in JSON. Console input is
-// unavailable meanwhile. An expression that is not a string, or that R
-// could not evaluate at all, gets an error result.
+// the names stay here: any string is a name in JSON. The console is
+// detached meanwhile: no input, and no output. An expression that is not a
+// string, that no R string can hold, or that R could not evaluate at all,
+// gets an error result.
 nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
 {
     nl::json results = nl::json::object();
@@ -698,14 +699,26 @@ nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
     std::vector<std::string> codes;
 
     for (const auto& item : expressions.items()) {
-        if (item.value().is_string()) {
-            names.push_back(item.key());
-            codes.push_back(item.value().get<std::string>());
-        } else {
+        if (!item.value().is_string()) {
             results[item.key()] = error_result(
                 "A user expression must be a string."
             );
+            continue;
         }
+
+        auto code = item.value().get<std::string>();
+
+        // R's strings cannot hold one: building the vector of codes would
+        // fail, and every expression with it.
+        if (code.find('\0') != std::string::npos) {
+            results[item.key()] = error_result(
+                "A user expression can't contain a NUL character."
+            );
+            continue;
+        }
+
+        names.push_back(item.key());
+        codes.push_back(std::move(code));
     }
 
     if (names.empty()) {
@@ -714,7 +727,7 @@ nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
 
     try {
         auto evaluated = nl::json::parse(invoke_r([&]() {
-            const r::input_unavailable_scope no_input;
+            const r::detached_console_scope detached;
 
             cpp11::writable::strings codes_(codes.size());
 

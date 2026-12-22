@@ -29,21 +29,25 @@ namespace xeus_r
         // line at a time until each request completes.
         void start_stepping_repl(session& session);
 
-        // While one is alive, console input is unavailable, as in a
-        // request whose allow_stdin is false: R code that asks for input,
-        // with readline() for example, gets an error instead of sending an
-        // input request. The kernel evaluates user expressions in one. On
-        // the R thread.
-        class input_unavailable_scope
+        // While one is alive, R's console is detached from the frontend.
+        // What R writes to it is dropped, whatever the code did to R's
+        // sinks. Input is unavailable, as in a request whose allow_stdin is
+        // false: R code that asks for it, with readline() for example, gets
+        // an error instead of sending an input request. The kernel
+        // evaluates user expressions in one. On the R thread.
+        class detached_console_scope
         {
         public:
 
-            input_unavailable_scope();
-            ~input_unavailable_scope();
+            detached_console_scope();
+            ~detached_console_scope();
 
-            input_unavailable_scope(const input_unavailable_scope&) = delete;
-            input_unavailable_scope& operator=(const input_unavailable_scope&) = delete;
+            detached_console_scope(const detached_console_scope&) = delete;
+            detached_console_scope& operator=(const detached_console_scope&) = delete;
         };
+
+        // Whether a detached_console_scope is alive. On the R thread.
+        bool console_detached() noexcept;
 
         execution_outcome execute_native(
             session& session,

@@ -81,7 +81,11 @@ struct kernel
 
     // Returns the reply. Messages published for the request are in
     // `published`, including deferred ones, such as streams.
-    nl::json execute(const std::string& code, bool silent = false)
+    nl::json execute(
+        const std::string& code,
+        bool silent = false,
+        nl::json user_expressions = nl::json::object()
+    )
     {
         published.clear();
 
@@ -101,7 +105,7 @@ struct kernel
             },
             code,
             config,
-            nl::json::object()
+            std::move(user_expressions)
         );
 
         // What the WebAssembly kernel does after each message.
@@ -379,6 +383,83 @@ void test_completion_flag_replaced(kernel& k)
 }
 
 
+// Evaluates user expressions after a cell that publishes nothing, and
+// returns their results: they publish nothing either.
+nl::json user_expressions(kernel& k, nl::json expressions)
+{
+    const auto reply = k.execute(
+        "invisible(NULL)", false, std::move(expressions)
+    );
+    check_ok(reply);
+
+    for (const char* type : {"stream", "display_data", "error"})
+    {
+        check(
+            k.of_type(type).empty(),
+            "User expressions published messages"
+        );
+    }
+
+    return reply["user_expressions"];
+}
+
+void check_value(const nl::json& result, const std::string& text)
+{
+    check(result["status"] == "ok", "Expected a value");
+    check_equal(result["data"]["text/plain"], text, "text/plain");
+}
+
+// Output is not published even when an expression removes the sinks it
+// runs with, and the console works again in the next cell.
+void test_user_expressions_sinks(kernel& k)
+{
+    const auto results = user_expressions(k, {{
+        "value",
+        "sink()\n"
+        "cat('XEUSR_OUT')\n"
+        "sink(type = 'message')\n"
+        "cat('XEUSR_ERR', file = stderr())\n"
+        "42L"
+    }});
+    check_value(results["value"], "[1] 42");
+
+    check_ok(k.execute("cat('out')\nmessage('err')"));
+    check_equal(k.stream("stdout"), "out", "stdout");
+    check_equal(k.stream("stderr"), "err\n", "stderr");
+}
+
+// A device warns when it opens after these options: the warning must not
+// be deferred to the next cell.
+void test_user_expressions_warnings(kernel& k)
+{
+    const auto results = user_expressions(k, {
+        {"a", "pdf.options(version = '1.1'); 1L"},
+        {"b", "pdf.options(version = '1.4'); 2L"}
+    });
+    check_value(results["a"], "[1] 1");
+    check_value(results["b"], "[1] 2");
+
+    check_ok(k.execute("invisible(NULL)"));
+    check_equal(k.stream("stderr"), "", "stderr");
+}
+
+// R's strings can't hold a NUL: only that expression fails.
+void test_user_expressions_nul(kernel& k)
+{
+    const auto results = user_expressions(k, {
+        {"first", "1L"},
+        {"nul", std::string("2L\0+ 3L", 7)},
+        {"third", "3L"}
+    });
+    check_value(results["first"], "[1] 1");
+    check_value(results["third"], "[1] 3");
+    check(results["nul"]["status"] == "error", "Expected an error");
+    check(
+        contains(results["nul"]["evalue"].get<std::string>(), "NUL"),
+        "Unexpected error value"
+    );
+}
+
 #ifdef __EMSCRIPTEN__
 // download.file(), url() and file() call this routine on WebAssembly
 // (#147). It is registered only when the toolchain's macro is tested.
@@ -416,6 +497,9 @@ int main()
         xeus_r::test::run_test("test_silent", [&] { test_silent(k); });
         xeus_r::test::run_test("test_last_value", [&] { test_last_value(k); });
         xeus_r::test::run_test("test_completion_flag_replaced", [&] { test_completion_flag_replaced(k); });
+        xeus_r::test::run_test("test_user_expressions_sinks", [&] { test_user_expressions_sinks(k); });
+        xeus_r::test::run_test("test_user_expressions_warnings", [&] { test_user_expressions_warnings(k); });
+        xeus_r::test::run_test("test_user_expressions_nul", [&] { test_user_expressions_nul(k); });
 #ifdef __EMSCRIPTEN__
         xeus_r::test::run_test("test_download_routine", [&] { test_download_routine(k); });
 #endif

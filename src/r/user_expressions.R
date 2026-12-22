@@ -7,8 +7,9 @@
 # the value of a cell is (render.R), visible or not. Nothing it prints or
 # writes to stderr, displays or plots is published, its warnings and
 # messages are muffled, and an error in one expression, wherever it
-# happens, only makes that one's result an error. The kernel makes console
-# input unavailable meanwhile (input_unavailable_scope).
+# happens, only makes that one's result an error. The kernel detaches its
+# console meanwhile (detached_console_scope): input is unavailable, and
+# output is dropped even if an expression removes the sinks set here.
 #
 # Returns the results as a JSON array, in the order of `codes`: the kernel
 # gives each its expression's name, which can be any string, even one that
@@ -20,39 +21,34 @@ user_expressions <- function(codes) {
   to_json(unname(results), json_verbatim = TRUE)
 }
 
+# Warnings and messages are muffled around everything, setup and cleanup
+# included: R would show a deferred warning in the next cell.
 user_expression <- function(code) {
   the$user_expression <- TRUE
   on.exit(the$user_expression <- NULL, add = TRUE)
 
   tryCatch(
-    user_expression_quietly(
-      tryCatch(user_expression_value(code), error = user_expression_error)
-    ),
+    suppressWarnings(suppressMessages(
+      user_expression_quietly(user_expression_result(code))
+    )),
     error = function(cnd) user_expression_failure()
   )
 }
 
-# The expression's value as a cell's, with its plots on a device of their
-# own, closed afterwards, rather than the device of a cell or a default
-# device that would open a window or a file.
-user_expression_value <- function(code) {
-  previous <- grDevices::dev.cur()
-  device <- user_expression_device()
-  on.exit(
-    {
-      if (device %in% grDevices::dev.list()) {
-        grDevices::dev.off(device)
-      }
-      if (previous %in% grDevices::dev.list()) {
-        grDevices::dev.set(previous)
-      }
-    },
-    add = TRUE
+# The inner handler describes the errors of the expression, with its
+# graphics devices still isolated, since formatting an error can run its
+# class's methods. The outer one is for the devices themselves.
+user_expression_result <- function(code) {
+  tryCatch(
+    user_expression_graphics(
+      tryCatch(user_expression_value(code), error = user_expression_error)
+    ),
+    error = user_expression_error
   )
+}
 
-  result <- suppressWarnings(suppressMessages(
-    render_value(user_expression_eval(code))
-  ))
+user_expression_value <- function(code) {
+  result <- render_value(user_expression_eval(code))
 
   list(
     status = "ok",
@@ -61,9 +57,33 @@ user_expression_value <- function(code) {
   )
 }
 
+# Evaluates expr with a graphics device of its own, rather than the device
+# of a cell or a default device that would open a window or a file. Every
+# device opened meanwhile is closed afterwards, including those that expr
+# opened and left open, as when it fails: R has a limited number of them.
+user_expression_graphics <- function(expr) {
+  previous <- grDevices::dev.cur()
+  devices <- grDevices::dev.list()
+
+  on.exit(
+    {
+      for (device in setdiff(grDevices::dev.list(), devices)) {
+        try(grDevices::dev.off(device), silent = TRUE)
+      }
+      if (previous %in% grDevices::dev.list()) {
+        grDevices::dev.set(previous)
+      }
+    },
+    add = TRUE
+  )
+
+  user_expression_device()
+
+  expr
+}
+
 user_expression_device <- function() {
   grDevices::pdf(file = NULL)
-  grDevices::dev.cur()
 }
 
 user_expression_error <- function(cnd) {
@@ -100,7 +120,9 @@ user_expression_failure <- function() {
 
 # Evaluates expr with both of R's output streams going nowhere: what is
 # printed and what is written to stderr, including by cat(file = stderr()).
-# The sinks of the session are restored afterwards, whatever expr did.
+# The sinks that expr adds are removed afterwards. Those it removes itself,
+# beyond the one set here, are not restored: like a cell, it can end the
+# session's sinks, and R gives no way to put them back.
 user_expression_quietly <- function(expr) {
   con <- file(nullfile(), open = "w")
   outputs <- sink.number()
@@ -116,7 +138,8 @@ user_expression_quietly <- function(expr) {
       } else {
         try(sink(getConnection(messages), type = "message"), silent = TRUE)
       }
-      close(con)
+      # closeAllConnections() may have closed it.
+      try(close(con), silent = TRUE)
     },
     add = TRUE
   )

@@ -138,3 +138,88 @@ test_that("an error that can't be formatted still gives an error result", {
   expect_identical(results$error$ename, "REvaluationError")
   expect_identical(results$value$data[["text/plain"]], "[1] 1")
 })
+
+test_that("devices that expressions leave open are closed", {
+  local_runtime_bindings(hera_namespace = function() NULL)
+
+  grDevices::pdf(file = NULL)
+  device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(device))
+  devices <- grDevices::dev.list()
+
+  # More than R's limit of 63 devices.
+  results <- parse_user_expressions(
+    user_expressions(c(
+      rep('pdf(NULL); stop("failed before closing")', 70L),
+      "pdf(NULL); pdf(NULL); 1L"
+    )),
+    c(sprintf("error%d", 1:70), "value")
+  )
+
+  evalues <- vapply(results[1:70], function(x) x$evalue, character(1L))
+  expect_identical(unique(unname(evalues)), "failed before closing")
+  expect_identical(results$value$data[["text/plain"]], "[1] 1")
+  expect_identical(grDevices::dev.list(), devices)
+  expect_identical(grDevices::dev.cur(), device)
+})
+
+test_that("devices opened while formatting an error are closed", {
+  local_runtime_bindings(
+    hera_namespace = function() NULL,
+    conditions_format_error = function(cnd) {
+      grDevices::pdf(file = NULL)
+      "formatted"
+    }
+  )
+  devices <- grDevices::dev.list()
+
+  results <- parse_user_expressions(
+    user_expressions('stop("failed")'),
+    "error"
+  )
+
+  expect_identical(results$error$traceback, list("formatted"))
+  expect_identical(grDevices::dev.list(), devices)
+})
+
+test_that("warnings and messages around the evaluation are muffled", {
+  local_runtime_bindings(
+    hera_namespace = function() NULL,
+    user_expression_device = function() {
+      warning("device warning")
+      message("device message")
+      grDevices::pdf(file = NULL)
+    },
+    conditions_format_error = function(cnd) {
+      warning("format warning")
+      "formatted"
+    }
+  )
+
+  expect_silent(
+    results <- parse_user_expressions(
+      user_expressions(c("1L", 'stop("failed")')),
+      c("value", "error")
+    )
+  )
+
+  expect_identical(results$value$data[["text/plain"]], "[1] 1")
+  expect_identical(results$error$traceback, list("formatted"))
+})
+
+test_that("an expression can remove the sinks it runs with", {
+  local_runtime_bindings(hera_namespace = function() NULL)
+
+  messages <- sink.number(type = "message")
+  outputs <- sink.number()
+
+  results <- parse_user_expressions(
+    user_expressions(c('sink(); sink(type = "message"); 1L', "2L")),
+    c("removed", "next")
+  )
+
+  expect_identical(results$removed$data[["text/plain"]], "[1] 1")
+  expect_identical(results[["next"]]$data[["text/plain"]], "[1] 2")
+  expect_identical(sink.number(), outputs)
+  expect_identical(sink.number(type = "message"), messages)
+})
