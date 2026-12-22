@@ -99,13 +99,14 @@ else()
     set(xeus_REQUIRED_VERSION 6.2.0)
 endif()
 set(xeus_zmq_REQUIRED_VERSION 4.1.2)
+set(R_REQUIRED_VERSION 4.6.0)
 
 if(NOT TARGET xeus AND NOT TARGET xeus-static)
     find_package(xeus ${xeus_REQUIRED_VERSION} REQUIRED QUIET)
     message(STATUS "Found xeus: ${xeus_VERSION}")
 endif()
 
-find_package(R REQUIRED QUIET)
+find_package(R ${R_REQUIRED_VERSION} REQUIRED QUIET)
 message(STATUS "Found R: ${R_VERSION}")
 
 find_package(cpp11 REQUIRED QUIET)

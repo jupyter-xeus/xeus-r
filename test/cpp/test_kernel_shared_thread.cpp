@@ -347,9 +347,8 @@ void test_last_value(kernel& k)
 }
 // A task callback that replaces the completion flag of the kernel's REPL
 // with a promise that fails (#356): the completion check fails, the
-// request ends with an error, and no delivered value is left behind. With
-// R 4.6, the kernel refuses the promise without forcing it; before, it
-// forces it, and the promise leaves a mark.
+// request ends with an error, and no delivered value is left behind. The
+// kernel refuses the promise without forcing it, which would leave a mark.
 void test_completion_flag_replaced(kernel& k)
 {
     check_ok(k.execute("xeusr_forced <- FALSE"));
@@ -372,7 +371,7 @@ void test_completion_flag_replaced(kernel& k)
     check_ok(k.execute(
         "stopifnot(\n"
         "  is.null(.xr.runtime$the$repl$value),\n"
-        "  identical(xeusr_forced, getRversion() < \"4.6.0\")\n"
+        "  !xeusr_forced\n"
         ")"
     ));
     check_ok(k.execute("rm(xeusr_forced)"));
