@@ -71,7 +71,7 @@ There are three kinds of tests. Each has its own command, and
 | Tests | Native | WebAssembly |
 | --- | --- | --- |
 | C++ tests, in `test/cpp/` | `pixi run test-cpp` | `pixi run test-wasm` |
-| Kernel tests, in Python, in `test/` | `pixi run test-kernel` | Not available yet ([#303](https://github.com/jupyter-xeus/xeus-r/issues/303)) |
+| Kernel tests, in Python, in `test/` | `pixi run test-kernel` | `pixi run test-browser`, in `test/jupyterlite/` |
 | Tests of the kernel's R code, in `test/r/` | `pixi run test-r` | Not available yet |
 
 The kernel tests start the installed kernel and talk to it as Jupyter
@@ -80,7 +80,8 @@ and part of a test name to `test-kernel`, as in
 `pixi run test-kernel -k comm`, or `-R` and part of a test name to
 `test-cpp` and `test-wasm`, or part of a file name to `test-r`, as in
 `pixi run test-r graphics`. On WebAssembly, the C++ tests run under
-Node.js, and some of them run R code there.
+Node.js, and some of them run R code there. The browser tests run cells in
+JupyterLite, in headless Chromium, and also accept `-k`.
 
 ### WebAssembly
 
@@ -90,6 +91,7 @@ The WebAssembly commands run on Linux x86-64 and Apple Silicon macOS.
 | --- | --- |
 | `pixi run build-wasm` | Build the WebAssembly kernel. |
 | `pixi run test-wasm` | Build the WebAssembly kernel and run its C++ tests. |
+| `pixi run test-browser` | Build the WebAssembly kernel and test it in JupyterLite, in a headless browser. The first run downloads Chromium. |
 | `pixi run open-jupyterlite-test-notebook` | Build the WebAssembly kernel and open the manual-testing notebook in JupyterLite. Add `--no-browser` to print the notebook's address instead. Press Ctrl+C to stop the server. |
 
 In JupyterLite, run the cells one at a time and skip the infinite loop,

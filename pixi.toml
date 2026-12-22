@@ -46,6 +46,8 @@ emscripten_emscripten-wasm32 = "*"
 jupyter_server = "*"
 jupyterlite-core = "*"
 jupyterlite-xeus = "*"
+playwright-python = "*"
+pytest = "*"
 air = "=0.13.0"
 python = "*"
 
@@ -122,6 +124,11 @@ env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }
 [feature.wasm-build.tasks.test-wasm]
 cmd = "bash dev/test.sh --platform wasm"
 depends-on = ["build-wasm"]
+
+[feature.wasm-build.tasks.test-browser]
+cmd = "bash dev/test-browser.sh"
+depends-on = ["build-wasm"]
+env = { XEUS_R_WASM_HOST_PREFIX = "$PIXI_PROJECT_ROOT/.pixi/envs/wasm-host" }
 
 [feature.wasm-build.tasks.open-jupyterlite-test-notebook]
 cmd = "bash dev/open-jupyterlite-test-notebook.sh"

@@ -67,7 +67,8 @@ validate_wasm() {
         pixi run build-wasm || return $?
     fi
 
-    pixi run test-wasm
+    pixi run test-wasm || return $?
+    pixi run test-browser
 }
 
 section() {

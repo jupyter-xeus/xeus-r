@@ -30,6 +30,7 @@ Changes should preserve compatibility with both execution targets unless explici
 | `src/xr_runtime.cpp` | Loading the kernel's R runtime |
 | `src/r/` | The kernel's R runtime |
 | `test/` | Python kernel integration tests |
+| `test/jupyterlite/` | Browser tests of the WebAssembly kernel in JupyterLite |
 | `test/cpp/` | C++ unit tests |
 | `test/r/` | Tests of the kernel's R runtime |
 | `dev/` | Local development and validation scripts |
@@ -82,9 +83,10 @@ pixi run test-kernel  # Python kernel tests
 pixi run test-r       # tests of the kernel's R runtime (test/r/)
 pixi run build-wasm
 pixi run test-wasm    # WebAssembly C++ tests under Node.js
+pixi run test-browser # WebAssembly kernel in JupyterLite, in headless Chromium
 ```
 
-Additional arguments to `build` and `build-wasm` are passed to CMake, to `test-cpp` and `test-wasm` to CTest, to `test-kernel` to pytest, and to `test-r` as a filter on test file names. `test` takes no arguments. `test-wasm` builds the WebAssembly kernel first. WebAssembly has no kernel or R runtime tests yet.
+Additional arguments to `build` and `build-wasm` are passed to CMake, to `test-cpp` and `test-wasm` to CTest, to `test-kernel` and `test-browser` to pytest, and to `test-r` as a filter on test file names. `test` takes no arguments. `test-wasm` and `test-browser` build the WebAssembly kernel first. WebAssembly has no R runtime tests yet.
 
 For example:
 
@@ -257,7 +259,7 @@ The `add_r_test()` helper supports native and WebAssembly execution. Prefer exte
 
 Tests requiring native threading must be excluded from WebAssembly builds.
 
-WebAssembly C++ tests run through Node.js. Passing these tests does not establish browser-level or JupyterLite integration correctness.
+WebAssembly C++ tests run through Node.js. Passing these tests does not establish browser-level or JupyterLite integration correctness: `test/jupyterlite/` covers what the frontend receives there.
 
 Do not weaken assertions, introduce arbitrary delays, or skip failing tests merely to obtain a successful validation.
 

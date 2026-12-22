@@ -5,7 +5,8 @@
 # Native runs the C++, kernel and R runtime tests, or one of them.
 # Arguments after --cpp go to CTest, after --kernel to pytest, after --r
 # to the R runtime tests, as a filter on their file names.
-# WebAssembly has only C++ tests, and its arguments go to CTest.
+# WebAssembly has only C++ tests here, and its arguments go to CTest. Its
+# tests in a browser are run by dev/test-browser.sh.
 
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
@@ -43,6 +44,7 @@ cpp_tests() {
 
 kernel_tests() {
     python -u -m pytest test/ \
+        --ignore=test/jupyterlite \
         -q \
         --tb=short \
         -o faulthandler_timeout=30 \
