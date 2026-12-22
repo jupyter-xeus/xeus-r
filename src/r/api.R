@@ -108,15 +108,17 @@ api <- list(
   # Writes message, a character vector of lines, to the kernel's log, at
   # level: one of "error", "warning", "info" or "debug". The kernel's log
   # is its stderr, which the Jupyter server shows, and the file the
-  # JUPYTER_LOGFILE environment variable names; never the notebook. The
+  # XEUS_R_LOG_FILE environment variable names; never the notebook. The
   # message is written if the log level, options(xeusr.log_level =), or
   # else the XEUS_R_LOG_LEVEL environment variable, or else "warning",
-  # lets it through. Returns, invisibly, whether it was written (log.R).
+  # lets it through. Returns, invisibly, whether it was written, to at least
+  # one of the two: FALSE if the level stops it, or if neither can be
+  # written to (log.R).
   log = function(level, message) {
     log_write(level, message)
   },
 
-  # Whether a message at level would be written to the kernel's log now,
+  # Whether the log level lets a message at level through now,
   # so that a caller can skip building a message that would not be.
   log_enabled = function(level) {
     log_enabled(level)

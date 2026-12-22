@@ -330,13 +330,14 @@ SEXP xeusr_is_complete_request(SEXP code_)
 }
 
 // Writes a line to the kernel's log (src/xr_log.hpp). The level is
-// checked in R (src/r/log.R).
+// checked in R (src/r/log.R). Returns whether it was written.
 SEXP xeusr_log(SEXP level_, SEXP msg_) {
     std::string level = cpp11::as_cpp<std::string>(level_);
     std::string msg = cpp11::as_cpp<std::string>(msg_);
 
-    xeus_r::log::write(level, msg);
-    return R_NilValue;
+    const bool written = xeus_r::log::write(level, msg);
+
+    return Rf_ScalarLogical(written ? TRUE : FALSE);
 }
 
 // Calls `fn`, an R function without arguments, so that it can only return:

@@ -702,12 +702,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertEqual(results[0]["data"]["text/plain"], "[1] 2")
 
     def test_kernel_log(self):
-        # The kernel reads JUPYTER_LOGFILE at each line, so a cell can send
+        # The kernel reads XEUS_R_LOG_FILE at each line, so a cell can send
         # the log to a file of its own.
         code = """
             log_file <- tempfile(fileext = ".log")
-            old <- Sys.getenv("JUPYTER_LOGFILE", NA)
-            Sys.setenv(JUPYTER_LOGFILE = log_file)
+            old <- Sys.getenv("XEUS_R_LOG_FILE", NA)
+            Sys.setenv(XEUS_R_LOG_FILE = log_file)
             options(xeusr.log_level = "info")
             written <- c(
                 .xr.api.log("warning", c("first line", "second line")),
@@ -715,7 +715,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 .xr.api.log("debug", "not written")
             )
             options(xeusr.log_level = NULL)
-            if (is.na(old)) Sys.unsetenv("JUPYTER_LOGFILE") else Sys.setenv(JUPYTER_LOGFILE = old)
+            if (is.na(old)) Sys.unsetenv("XEUS_R_LOG_FILE") else Sys.setenv(XEUS_R_LOG_FILE = old)
             cat(c(written, readLines(log_file)), sep = "\n")
         """
 

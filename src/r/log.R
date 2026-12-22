@@ -1,5 +1,5 @@
 # The kernel's log: lines with a level, written to the kernel's stderr,
-# which the Jupyter server shows, and to the file JUPYTER_LOGFILE names
+# which the Jupyter server shows, and to the file XEUS_R_LOG_FILE names
 # (src/xr_log.cpp). It is not the notebook's output.
 #
 # The level is options(xeusr.log_level =), or else the environment
@@ -48,14 +48,15 @@ log_check_level <- function(level) {
   level
 }
 
-# Whether a message at `level` would be written now.
+# Whether the log level lets a message at `level` through now.
 log_enabled <- function(level) {
   log_levels[[log_check_level(level)]] <= log_threshold()
 }
 
 # Writes `message`, lines of text, at `level` if the log level lets it
-# through. Returns, invisibly, whether it did. Logging never fails its
-# caller, and does nothing outside a kernel, as in the runtime's tests.
+# through. Returns, invisibly, whether it was written, to stderr or to the
+# file. Logging never fails its caller, and does nothing outside a kernel,
+# as in the runtime's tests.
 log_write <- function(level, message) {
   if (!log_enabled(level) || !is_xeusr()) {
     return(invisible(FALSE))
@@ -63,10 +64,7 @@ log_write <- function(level, message) {
 
   message <- paste(as.character(message), collapse = "\n")
   written <- tryCatch(
-    {
-      kernel_call("xeusr_log", toupper(level), message)
-      TRUE
-    },
+    isTRUE(kernel_call("xeusr_log", toupper(level), message)),
     error = function(cnd) FALSE
   )
 

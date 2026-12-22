@@ -54,11 +54,11 @@ Logging
 
 The kernel keeps a log of its own events, separate from the notebook: its
 standard error, which the terminal of the Jupyter server shows, and the file
-the ``JUPYTER_LOGFILE`` environment variable names, if any, next to xeus's
-log of Jupyter messages. In JupyterLite, it is the browser's console. Each
-line has a level: ``error``, ``warning``, ``info`` or ``debug``. For
-example, an error in a handler that a package registered is logged as an
-error.
+the ``XEUS_R_LOG_FILE`` environment variable names, if any. In JupyterLite, it
+is the browser's console. The log of Jupyter messages is another one, in the
+file ``JUPYTER_LOGFILE`` names. Each line of the kernel's log has a level:
+``error``, ``warning``, ``info`` or ``debug``. For example, an error in a
+handler that a package registered is logged as an error.
 
 Messages are logged up to the level ``options(xeusr.log_level = )`` gives,
 or else the ``XEUS_R_LOG_LEVEL`` environment variable, which a kernelspec

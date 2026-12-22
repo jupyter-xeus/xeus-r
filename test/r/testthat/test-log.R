@@ -5,7 +5,7 @@ local_log_calls <- function(.env = parent.frame()) {
     is_xeusr = function() TRUE,
     kernel_call = function(fn, level, message) {
       calls$sent[[length(calls$sent) + 1L]] <- c(fn, level, message)
-      invisible(NULL)
+      TRUE
     },
     .env = .env
   )
@@ -65,6 +65,17 @@ test_that("the API writes lines at a level and says whether it did", {
     calls$sent,
     list(c("xeusr_log", "ERROR", "first\nsecond"))
   )
+})
+
+test_that("a message that the kernel could not write is not written", {
+  withr::local_options(xeusr.log_level = "warning")
+  local_runtime_bindings(
+    is_xeusr = function() TRUE,
+    kernel_call = function(...) FALSE
+  )
+
+  expect_false(api$log("error", "lost"))
+  expect_true(api$log_enabled("error"))
 })
 
 test_that("logging does nothing outside a kernel, and never fails", {
