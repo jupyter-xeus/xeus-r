@@ -2921,8 +2921,11 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             for content in self.message_contents(messages, "stream")
             if content["name"] == "stderr"
         )
-        self.assertIn("`repr.plot.width` option was deprecated", stderr)
-        self.assertIn("jupyter.plot_width", stderr)
+        # One warning, for all the options in use.
+        self.assertEqual(stderr.count("deprecated"), 1, stderr)
+        for name in ("width", "height", "res"):
+            self.assertIn(f"`repr.plot.{name}`", stderr)
+            self.assertIn(f"`jupyter.plot_{name}`", stderr)
 
     def test_graphics_render_error(self):
         # A plot that cannot be rendered as the cell ends fails the cell

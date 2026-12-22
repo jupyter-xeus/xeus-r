@@ -16,51 +16,71 @@ plot_option_defaults <- list(
 )
 
 # The plot options in effect now, without their jupyter.plot_ prefix.
+#
+# Warns about the repr.plot.* options that are used (plot_option()), all in
+# one warning.
 plot_options <- function() {
-  opts <- lapply(names(plot_option_defaults), plot_option)
-  names(opts) <- sub("^jupyter[.]plot_", "", names(plot_option_defaults))
+  names <- names(plot_option_defaults)
+  deprecated <- Filter(plot_option_is_repr, names)
+
+  if (length(deprecated)) {
+    # Plots are often rendered as the cell ends, after R has printed its
+    # deferred warnings: print this one at once, in the cell's output.
+    rlang::local_options(warn = 1)
+    deprecate_options(plot_option_repr_name(deprecated), deprecated)
+  }
+
+  opts <- lapply(names, plot_option)
+  names(opts) <- sub("^jupyter[.]plot_", "", names)
   opts
 }
 
 # The value of plot option `name`, for example jupyter.plot_width.
 #
 # Notebooks written for IRkernel, and for earlier versions of xeus-r, set
-# repr's repr.plot.* options instead. Their value is used, with a
-# deprecation warning, as long as the jupyter.plot_* option keeps its
-# default value. `warn = FALSE` reads it without the warning.
-plot_option <- function(name, warn = TRUE) {
-  default <- plot_option_defaults[[name]]
-  value <- getOption(name, default)
-
-  repr_name <- plot_option_repr_name(name)
-  repr_value <- getOption(repr_name)
-
-  if (is.null(repr_value) || !identical(value, default)) {
-    return(value)
+# repr's repr.plot.* options instead. Their value is used as long as the
+# jupyter.plot_* option keeps its default value.
+plot_option <- function(name) {
+  if (plot_option_is_repr(name)) {
+    getOption(plot_option_repr_name(name))
+  } else {
+    getOption(name, plot_option_defaults[[name]])
   }
-
-  if (!warn) {
-    return(repr_value)
-  }
-
-  # Plots are often rendered as the cell ends, after R has printed its
-  # deferred warnings: print this one at once, in the cell's output.
-  rlang::local_options(warn = 1)
-
-  deprecate_option(repr_name, name)
-
-  repr_value
 }
 
-# Warns that option `old` is deprecated in favour of `new`, as
+# TRUE if plot option `name` takes its value from repr's option.
+plot_option_is_repr <- function(name) {
+  default <- plot_option_defaults[[name]]
+
+  !is.null(getOption(plot_option_repr_name(name))) &&
+    identical(getOption(name, default), default)
+}
+
+# Warns that the options `old` are deprecated in favour of `new`, as
 # lifecycle::deprecate_warn() does, following the lifecycle_verbosity
 # option: lifecycle attributes deprecations to an R package, and the
 # runtime is none.
-deprecate_option <- function(old, new) {
+deprecate_options <- function(old, new) {
+  enumerate <- function(x) {
+    x <- sprintf("`%s`", x)
+    last <- length(x)
+    if (last == 1L) {
+      return(x)
+    }
+    paste(paste(x[-last], collapse = ", "), "and", x[[last]])
+  }
+
   message <- c(
-    sprintf("The `%s` option was deprecated in xeus-r 1.0.0.", old),
-    i = sprintf("Please use `%s` instead.", new),
-    i = "Set it with `options()` or `hera::cell_options()`."
+    sprintf(
+      "The %s %s deprecated in xeus-r 1.0.0.",
+      enumerate(old),
+      if (length(old) == 1L) "option was" else "options were"
+    ),
+    i = sprintf("Please use %s instead.", enumerate(new)),
+    i = sprintf(
+      "Set %s with `options()` or `hera::cell_options()`.",
+      if (length(old) == 1L) "it" else "them"
+    )
   )
   class <- c("lifecycle_warning_deprecated", "deprecatedWarning")
 
@@ -73,7 +93,7 @@ deprecate_option <- function(old, new) {
       message,
       class = class,
       .frequency = "regularly",
-      .frequency_id = paste0("xeusr_", old)
+      .frequency_id = paste(c("xeusr", old), collapse = "_")
     )
   )
 
@@ -416,7 +436,7 @@ graphics_device_size <- function() {
     c(width = "width", height = "height", pointsize = "pointsize"),
     function(name) {
       name <- paste0("jupyter.plot_", name)
-      value <- plot_option(name, warn = FALSE)
+      value <- plot_option(name)
       valid <- is.numeric(value) &&
         length(value) == 1L &&
         is.finite(value) &&
