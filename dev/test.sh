@@ -5,6 +5,8 @@
 # Native runs the C++, kernel and R runtime tests, or one of them.
 # Arguments after --cpp go to CTest, after --kernel to pytest, after --r
 # to the R runtime tests, as a filter on their file names.
+# The C++ and kernel tests stop if what they test wasn't built from the
+# current sources. The R runtime tests read src/r/ themselves.
 # WebAssembly has only C++ tests here, and its arguments go to CTest. Its
 # tests in a browser are run by dev/test-browser.sh.
 
@@ -69,9 +71,11 @@ fi
 
 case "$suite" in
     cpp)
+        check_build --cpp
         cpp_tests "${XEUS_R_BUILD_DIR:-build}" "$@"
         ;;
     kernel)
+        check_build
         step_stream "Running kernel tests" "Kernel tests passed" kernel_tests "$@"
         ;;
     r)
@@ -82,6 +86,7 @@ case "$suite" in
             echo "To pass arguments, run one kind of test: pixi run test-cpp, test-kernel or test-r" >&2
             exit 2
         fi
+        check_build --cpp
         cpp_tests "${XEUS_R_BUILD_DIR:-build}"
         step_stream "Running kernel tests" "Kernel tests passed" kernel_tests
         step_stream "Running R runtime tests" "R runtime tests passed" r_tests

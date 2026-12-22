@@ -8,7 +8,7 @@
 # Notebooks of notebooks/ are saved without outputs: see
 # dev/jupyter/jupyter_server_config.py.
 
-set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -21,6 +21,11 @@ if ! jupyter kernelspec list 2>/dev/null | grep -qE '^\s+xr\s'; then
     echo "The xr kernel is not installed: run pixi run build first." >&2
     exit 1
 fi
+
+check_build
+
+# exec doesn't run the trap that removes it.
+rm -f "$log"
 
 export JUPYTER_CONFIG_PATH="$PWD/dev/jupyter${JUPYTER_CONFIG_PATH:+:$JUPYTER_CONFIG_PATH}"
 

@@ -47,11 +47,24 @@ if [[ "$platform" == "wasm" ]]; then
     configure_wasm "$@"
 else
     build_dir="${XEUS_R_BUILD_DIR:-build}"
+    check_build_dir "$build_dir" "$@"
+    # Before building: a file changed meanwhile may not be in the build. Empty
+    # outside a Git checkout, where nothing is recorded.
+    fingerprints=$(build_fingerprints 2>/dev/null) || fingerprints=
     cmake -B "$build_dir" "$@"
 fi
 
 step "Building xeus-r" "Built xeus-r" \
     cmake --build "$build_dir" --parallel 8
 
+if [[ "$platform" == "native" ]]; then
+    rm -f "$(build_record)"
+fi
+
 step "Installing xeus-r" "Installed xeus-r" \
     cmake --install "$build_dir"
+
+if [[ "$platform" == "native" && -n "$fingerprints" ]]; then
+    mkdir -p "$(dirname "$(build_record)")"
+    printf '%s\n' "$fingerprints" >"$(build_record)"
+fi

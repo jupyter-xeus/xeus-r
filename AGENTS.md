@@ -99,6 +99,8 @@ Desktop builds run the continuous R main loop. WebAssembly steps the R
 REPL a line at a time (`src/xr_repl_step.hpp`) so it can yield to the
 browser. The stepping driver has dedicated C++ tests.
 
+`test-cpp`, `test-kernel` and `lab` stop when what they use wasn't built from the current sources (`check_build()` in `dev/common.sh`). `test-r` reads `src/r/` itself and needs no build.
+
 Validation builds and installs the kernel before running tests. Do not assume that running pytest alone exercises the latest implementation.
 
 CI fails when building changes the working tree, for example when Air reformats the R sources. Build before committing and include the resulting changes.
