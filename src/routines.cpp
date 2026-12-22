@@ -1,6 +1,7 @@
 #define R_NO_REMAP
 #define STRICT_R_HEADERS
 
+#include <limits>
 #include <cpp11.hpp>
 
 #include "R.h"
@@ -245,6 +246,28 @@ SEXP xeusr_kernel_info_request()
     );
 
     return to_r_json(info);
+}
+
+// The code of the cells in the history that xeus keeps, oldest first.
+SEXP xeusr_history()
+{
+    auto* interpreter = get_interpreter();
+
+    auto cells = interpreter->get_session().invoke_kernel(
+        [interpreter]() {
+            auto history = interpreter->get_history_manager().get_tail(
+                std::numeric_limits<int>::max(), true, false
+            );
+
+            auto code = nl::json::array();
+            for (const auto& entry : history.at("history")) {
+                code.push_back(entry.at(2));
+            }
+            return code;
+        }
+    );
+
+    return to_r_json(cells);
 }
 
 // The header of the request being handled: that of the cell, or of the comm
@@ -1111,6 +1134,7 @@ void register_r_routines()
 
     static const R_CallMethodDef callMethods[]  = {
         XEUSR_CALL_METHOD(xeusr_kernel_info_request),
+        XEUSR_CALL_METHOD(xeusr_history),
         XEUSR_CALL_METHOD(xeusr_parent_header),
         XEUSR_CALL_METHOD(xeusr_exchange_parent_header),
         XEUSR_CALL_METHOD(xeusr_display_data),

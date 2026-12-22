@@ -151,3 +151,10 @@ def test_comm(kernel):
     assert math.isclose(opened[0]["data"]["x"], math.pi, rel_tol=1e-12)
     assert len(of_type(messages, "comm_close")) == 1, messages
     assert_idle(kernel, messages)
+
+
+def test_history(kernel):
+    kernel.execute("1 + 1 # browser history")
+    _, messages = kernel.execute('history(pattern = "browser history")')
+
+    assert stream_text(messages, "stdout") == "1 + 1 # browser history\n"

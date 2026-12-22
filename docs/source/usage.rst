@@ -55,6 +55,13 @@ the plots of the next cells instead of the notebook, until ``dev.off()``.
 ggplot2 plots are objects, and need none of this: ``p + geom_smooth()`` works in
 any cell.
 
+History
+-------
+
+``history()`` shows the code of the cells run so far, and ``savehistory()``
+writes it to a file. The history starts empty with each kernel, and isn't saved
+when the kernel stops.
+
 Error handling
 --------------
 

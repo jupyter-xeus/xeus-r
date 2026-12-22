@@ -60,6 +60,7 @@ runtime_init <- function() {
 
   init_options()
   view_install()
+  history_install()
   api_attach()
 
   if (R.version$platform == "wasm32-unknown-emscripten") {

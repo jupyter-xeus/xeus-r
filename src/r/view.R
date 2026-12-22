@@ -5,18 +5,7 @@
 # function that never opens the viewer, and says what to do instead.
 
 view_install <- function() {
-  envs <- list(asNamespace("utils"))
-  if ("package:utils" %in% search()) {
-    envs <- c(envs, list(as.environment("package:utils")))
-  }
-
-  for (env in envs) {
-    get("unlockBinding", envir = baseenv())("View", env)
-    assign("View", xeus_view, envir = env)
-    get("lockBinding", envir = baseenv())("View", env)
-  }
-
-  invisible(NULL)
+  utils_replace("View", xeus_view)
 }
 
 # The arguments are those of utils::View().

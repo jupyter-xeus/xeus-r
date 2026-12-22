@@ -1096,6 +1096,32 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         return reply["content"]["history"]
 
+    def test_r_history(self):
+        # R's history has the cells of Jupyter's, and what timestamp() adds.
+        self.execute_helper(code="xeusr_h <- 1 # HISTORY_R\nxeusr_h # HISTORY_R")
+        self.execute_helper(code="2 # HISTORY_R disabled", store_history=False)
+        self.execute_helper(code='timestamp("HISTORY_R stamp", quiet = TRUE)')
+        self.execute_helper(code="3 # HISTORY_R")
+        self.flush_channels()
+
+        _, messages = self.execute_helper(code='history(pattern = "HISTORY_R")')
+        text = "".join(
+            content["text"]
+            for content in self.message_contents(messages, "stream")
+        )
+        self.assertEqual(
+            text.strip().splitlines(),
+            [
+                "xeusr_h <- 1 # HISTORY_R",
+                "xeusr_h # HISTORY_R",
+                "##------ HISTORY_R stamp ------##",
+                'timestamp("HISTORY_R stamp", quiet = TRUE)',
+                "3 # HISTORY_R",
+            ],
+        )
+
+        self.execute_comm_helper(code="rm(xeusr_h)")
+
     def test_protocol_history(self):
         cases = [
             ("42L # HISTORY_SUCCESS", False, True, "ok"),
