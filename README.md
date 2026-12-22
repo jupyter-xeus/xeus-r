@@ -63,6 +63,10 @@ example after changing
 dependencies or when `build/` was configured outside Pixi.
 `pixi run validate --fresh` does the same for every kernel.
 
+`pixi run test` and `pixi run lab` stop when the installed kernel wasn't
+built from the current sources, for example after switching branches: run
+`pixi run build` again. Set `XEUS_R_SKIP_BUILD_CHECK=1` to use it as it is.
+
 ### Tests
 
 There are three kinds of tests. Each has its own command, and
