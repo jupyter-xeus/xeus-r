@@ -11,6 +11,28 @@ Start JupyterLab with ``jupyter lab``, or Jupyter Notebook with ``jupyter
 notebook``, and create a notebook with the **xr** kernel, which is listed with
 your R version, for example **R 4.6 (xr)**.
 
+Plots
+-----
+
+A plot ends with its cell: ``lines()`` or ``abline()`` in another cell have no
+plot to add to, and ``par()`` settings are back to their defaults. To continue
+a plot in another cell, record it at the end of the first one:
+
+.. code-block:: r
+
+   plot(1:3)
+   p <- recordPlot()
+
+and replay it in the other, which shows the whole plot:
+
+.. code-block:: r
+
+   replayPlot(p)
+   lines(3:1)
+
+ggplot2 plots are objects, and need none of this: ``p + geom_smooth()`` works in
+any cell.
+
 Error handling
 --------------
 
