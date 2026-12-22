@@ -150,8 +150,10 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         {"code": "identical(View, utils::View)", "result": "[1] TRUE"},
     ]
 
-    supported_history_operations = ("tail",)
-    code_history_pattern = "6*7"
+    supported_history_operations = ("tail", "range", "search")
+    # Matches one cell only, run several times: a pattern matches anywhere in a
+    # cell, and other tests run cells that contain 6 then 7.
+    code_history_pattern = "identical(View, utils*"
     code_display_data = [
         {"code": "plot(0)", "mime": "image/png"}, 
         {"code": "ggplot2::ggplot(iris, ggplot2::aes(Sepal.Length, Sepal.Width)) + ggplot2::geom_point()", "mime": "image/png"}, 
