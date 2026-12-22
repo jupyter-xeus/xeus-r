@@ -71,6 +71,10 @@ Browser limitations
 
 - The WebAssembly kernel runs R on a single thread. Do not rely on
   code that starts native worker threads or forks R processes.
+- A running cell cannot be interrupted: the interrupt button only cancels
+  the cells that are waiting to run. To stop a cell, restart the kernel,
+  which loses the variables of the session. See `issue #281
+  <https://github.com/jupyter-xeus/xeus-r/issues/281>`_.
 - ``download.file()`` and ``url()`` use browser networking. A server
   must allow the request under the browser's cross-origin rules. A URL
   that works in desktop R may not work in JupyterLite.
