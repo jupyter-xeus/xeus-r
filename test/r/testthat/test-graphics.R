@@ -165,3 +165,44 @@ test_that("a plot that cannot be rendered is an error naming the plot size", {
   expect_match(conditionMessage(cnd), "2 x 1 in at 100 ppi", fixed = TRUE)
   expect_s3_class(cnd$parent, "error")
 })
+
+test_that("the recording device has the size of the options", {
+  withr::local_options(
+    jupyter.plot_width = 14,
+    jupyter.plot_height = 4,
+    jupyter.plot_pointsize = 10
+  )
+  expect_identical(
+    graphics_device_size(),
+    list(width = 14, height = 4, pointsize = 10)
+  )
+
+  # Not a size: the default.
+  withr::local_options(jupyter.plot_width = "wide", jupyter.plot_height = NA)
+  expect_identical(
+    graphics_device_size(),
+    list(width = 7, height = 7, pointsize = 10)
+  )
+
+  # Too small for R's margins.
+  withr::local_options(
+    jupyter.plot_width = 2,
+    jupyter.plot_height = 1,
+    jupyter.plot_pointsize = 12
+  )
+  expect_identical(
+    graphics_device_size(),
+    list(width = 7, height = 7, pointsize = 12)
+  )
+})
+
+test_that("the recording device uses repr.plot.* options without a warning", {
+  withr::local_options(
+    jupyter.plot_width = NULL,
+    repr.plot.width = 5,
+    lifecycle_verbosity = "warning"
+  )
+
+  expect_no_warning(size <- graphics_device_size())
+  expect_identical(size$width, 5)
+})
