@@ -88,6 +88,18 @@ namespace xeus_r
             xeus::xrequest_context m_previous;
         };
 
+        // Kernel thread: makes `header` that of the request being handled,
+        // for what is published from then on, and returns the previous one.
+        nl::json exchange_parent_header(nl::json header)
+        {
+            nl::json previous = m_request_context.header();
+            m_request_context = xeus::xrequest_context(
+                std::move(header),
+                m_request_context.id()
+            );
+            return previous;
+        }
+
     protected:
 
         void configure_impl() override;

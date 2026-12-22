@@ -1435,6 +1435,43 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             self.assertEqual(text, f"{msg_type} {msg_id}")
         self.assertIn("display_data", [m["msg_type"] for m in messages])
 
+        # A handler can publish as the output of a cell that ran, and what it
+        # publishes before and after stays its own, also after an error.
+        self.flush_channels()
+        cell_id = self.kc.execute("""
+            cell <- .xr.api.parent_header()
+            cm$register_comm_target("xeusr_with_parent", function(comm, request) {
+                cat("before")
+                try(.xr.api.with_parent_header(cell, {
+                    cat("inside")
+                    stop("boom")
+                }), silent = TRUE)
+                cat("after")
+            })
+            invisible()
+        """)
+        self.get_non_kernel_info_reply()
+        self.iopub_messages_until_idle(cell_id)
+        msg = self.kc.session.msg("comm_open", {
+            "comm_id": uuid4().hex,
+            "target_name": "xeusr_with_parent",
+            "data": {},
+        })
+        open_id = msg["header"]["msg_id"]
+        self.kc.shell_channel.send(msg)
+        texts = {cell_id: "", open_id: ""}
+        while True:
+            m = self.kc.get_iopub_msg(timeout=30)
+            parent = m["parent_header"].get("msg_id")
+            if m["msg_type"] == "stream":
+                texts[parent] += m["content"]["text"]
+            if (
+                parent == open_id
+                and m["content"].get("execution_state") == "idle"
+            ):
+                break
+        self.assertEqual(texts, {cell_id: "inside", open_id: "beforeafter"})
+
         # The next cell is its own request again.
         self.flush_channels()
         msg_id = self.kc.execute(

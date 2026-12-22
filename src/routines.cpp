@@ -262,6 +262,23 @@ SEXP xeusr_parent_header()
     return to_r_json(header);
 }
 
+// Makes a header that of the request being handled, and returns the previous
+// one. Queued as what is published is, so that what R published before keeps
+// its parent.
+SEXP xeusr_exchange_parent_header(SEXP js_header)
+{
+    auto header = nl::json::parse(cpp11::as_cpp<std::string>(js_header));
+    auto* interpreter = get_interpreter();
+
+    auto previous = interpreter->get_session().invoke_kernel(
+        [interpreter, header = std::move(header)]() mutable {
+            return interpreter->exchange_parent_header(std::move(header));
+        }
+    );
+
+    return to_r_json(previous);
+}
+
 SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
 {
     auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
@@ -1095,6 +1112,7 @@ void register_r_routines()
     static const R_CallMethodDef callMethods[]  = {
         XEUSR_CALL_METHOD(xeusr_kernel_info_request),
         XEUSR_CALL_METHOD(xeusr_parent_header),
+        XEUSR_CALL_METHOD(xeusr_exchange_parent_header),
         XEUSR_CALL_METHOD(xeusr_display_data),
         XEUSR_CALL_METHOD(xeusr_update_display_data),
         XEUSR_CALL_METHOD(xeusr_clear_output),

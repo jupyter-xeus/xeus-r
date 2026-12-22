@@ -15,6 +15,13 @@ parent_header <- function() {
   fromJSON(kernel_call("xeusr_parent_header"))
 }
 
+# The kernel's JSON of the previous header is given back as it is.
+with_parent_header <- function(header, code) {
+  previous <- kernel_call("xeusr_exchange_parent_header", json_object(header))
+  on.exit(kernel_call("xeusr_exchange_parent_header", previous))
+  force(code)
+}
+
 kernel_info_request <- function() {
   kernel_call("xeusr_kernel_info_request")
 }

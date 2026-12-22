@@ -132,6 +132,13 @@ api <- list(
   # list before the first request.
   parent_header = function() {
     parent_header()
+  },
+
+  # Evaluates code with header, one that parent_header() gave earlier, as
+  # the parent of what is published, and returns its value. A comm's handler
+  # shows its output in a cell this way: no cell sent the comm message.
+  with_parent_header = function(header, code) {
+    with_parent_header(header, code)
   }
 )
 
