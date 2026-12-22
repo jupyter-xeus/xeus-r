@@ -31,10 +31,12 @@ test_that("display lists extend when they start with the previous one", {
   expect_false(extends(list("a"), list("b", "a")))
 })
 
-test_that("a pending plot is replaced by its extensions and published otherwise", {
-  sent <- list()
+test_that("a pending plot is replaced by its extensions and finished otherwise", {
+  finished <- list()
   local_runtime_bindings(
-    send_plot = function(plot) sent[[length(sent) + 1L]] <<- plot
+    graphics_finish = function(cell, plot) {
+      finished[[length(finished) + 1L]] <<- plot
+    }
   )
 
   cell <- new.env(parent = emptyenv())
@@ -44,11 +46,11 @@ test_that("a pending plot is replaced by its extensions and published otherwise"
 
   graphics_hold(cell, first)
   graphics_hold(cell, extended)
-  expect_length(sent, 0L)
+  expect_length(finished, 0L)
   expect_identical(cell$graphics_pending, extended)
 
   graphics_hold(cell, other)
-  expect_identical(sent, list(extended))
+  expect_identical(finished, list(extended))
   expect_identical(cell$graphics_pending, other)
 })
 

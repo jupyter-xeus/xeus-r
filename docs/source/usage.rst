@@ -14,6 +14,10 @@ your R version, for example **R 4.6 (xr)**.
 Plots
 -----
 
+A cell shows its plots together when it ends, after the text it writes and
+before its value. To animate a plot, call ``hera::clear_output(wait = TRUE)``
+before drawing each frame: it shows the previous one until the next is ready.
+
 A plot ends with its cell: ``lines()`` or ``abline()`` in another cell have no
 plot to add to, and ``par()`` settings are back to their defaults. To continue
 a plot in another cell, record it at the end of the first one:

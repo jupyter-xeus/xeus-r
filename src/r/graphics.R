@@ -92,7 +92,8 @@ graphics_annotate <- function(plot) {
   plot
 }
 
-send_plot <- function(plot) {
+# The data and metadata that display_data() takes to show `plot`.
+plot_bundle <- function(plot) {
   opts <- attr(plot, "xeusr_plot_options")
   if (is.null(opts)) {
     opts <- plot_options()
@@ -129,7 +130,7 @@ send_plot <- function(plot) {
       metadata[[mime]]$isolated <- TRUE
     }
   }
-  display_data(data, metadata)
+  list(data = data, metadata = metadata)
 }
 
 # Renders a recorded plot as `mime`: a string for text formats, a raw vector
@@ -362,6 +363,7 @@ plot_title <- function(plot) {
 graphics_begin <- function() {
   the$cell$graphics_devices <- list()
   the$cell$graphics_pending <- NULL
+  the$cell$graphics_finished <- list()
 
   if (!isTRUE(the$graphics_continue) || !graphics_is_user_device()) {
     graphics_open()
@@ -504,7 +506,7 @@ graphics_capture <- function() {
 
 # Holds the cell's latest plot until it is complete: a later capture
 # that extends it (more drawing on the same page of the same device, which
-# `id` identifies) replaces it, any other capture publishes it first.
+# `id` identifies) replaces it, any other capture finishes it first.
 graphics_hold <- function(cell, plot, id = NULL) {
   pending <- cell$graphics_pending
 
@@ -513,7 +515,7 @@ graphics_hold <- function(cell, plot, id = NULL) {
       !(identical(cell$graphics_pending_id, id) &&
         graphics_snapshot_extends(pending[[1L]], plot[[1L]]))
   ) {
-    send_plot(pending)
+    graphics_finish(cell, pending)
   }
 
   cell$graphics_pending <- plot
@@ -522,11 +524,54 @@ graphics_hold <- function(cell, plot, id = NULL) {
   invisible(NULL)
 }
 
-graphics_end <- function() {
-  cell <- the$cell
+# A cell shows its plots together when it ends, after what it writes: text
+# written after a plot can't be placed after it, as the plot may still
+# change (#390). A finished plot is rendered at once, with the options in
+# effect and its errors where they happen, and kept until then.
+graphics_finish <- function(cell, plot) {
+  cell$graphics_finished[[length(cell$graphics_finished) + 1L]] <-
+    plot_bundle(plot)
 
+  invisible(NULL)
+}
+
+# Before the cell's output is cleared: what was drawn so far goes with it.
+# With `wait`, it is cleared when the next output comes, and is shown until
+# then, as the last frame of an animation.
+graphics_clear <- function(wait = FALSE) {
+  if (!graphics_active()) {
+    return(invisible(NULL))
+  }
+
+  if (wait) {
+    return(graphics_flush())
+  }
+
+  graphics_capture()
+  the$cell$graphics_pending <- NULL
+  the$cell$graphics_finished <- list()
+
+  invisible(NULL)
+}
+
+graphics_end <- function() {
   # Before the cell's devices are closed, which makes another one current.
   the$graphics_continue <- graphics_is_user_device()
+
+  graphics_flush()
+}
+
+# Shows the plots drawn so far.
+graphics_flush <- function() {
+  cell <- the$cell
+
+  # Finished plots are shown even when the last one can't be rendered.
+  on.exit({
+    for (plot in cell$graphics_finished) {
+      display_data(plot$data, plot$metadata)
+    }
+    cell$graphics_finished <- list()
+  })
 
   graphics_capture()
 
@@ -534,7 +579,7 @@ graphics_end <- function() {
 
   if (!is.null(pending)) {
     cell$graphics_pending <- NULL
-    send_plot(pending)
+    graphics_finish(cell, pending)
   }
 
   invisible(NULL)
