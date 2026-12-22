@@ -3013,6 +3013,76 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             plot(3:1)
         """, 1)
 
+    def test_graphics_after_closing_the_device(self):
+        # R opens a new device for the second plot, with the same number.
+        # Both are shown, even when they are the same.
+        self.assert_plot_count("""
+            plot(1:3)
+            invisible(dev.off())
+            plot(1:3)
+        """, 2)
+
+    def test_graphics_new_devices(self):
+        self.assert_plot_count("""
+            plot(1:3)
+            dev.new()
+            plot(1:3)
+            abline(h = 2)
+            dev.new()
+            plot(3:1)
+        """, 3)
+
+    def test_graphics_new_devices_in_one_expression(self):
+        self.assert_plot_count("""
+            for (i in 1:3) {
+                dev.new()
+                plot(1:3)
+            }
+        """, 3)
+
+    def test_graphics_back_to_a_device(self):
+        # The first device's plot is shown again, with what was added.
+        self.assert_plot_count("""
+            plot(1:3)
+            first <- dev.cur()
+            dev.new()
+            plot(3:1)
+            invisible(dev.set(first))
+            abline(h = 2)
+        """, 3)
+
+    def test_graphics_new_devices_are_closed(self):
+        self.execute_comm_helper(code="""
+            xeusr_devices <- length(dev.list())
+        """)
+        self.assert_plot_count("dev.new(); plot(1:3); dev.new()", 1)
+        self.execute_comm_helper(code="""
+            stopifnot(identical(length(dev.list()), xeusr_devices))
+            rm(xeusr_devices)
+        """)
+
+    def test_graphics_file_device_across_cells(self):
+        # The file's device takes the number of the cell's, closed first, and
+        # stays open after the cell. Its plots are the file's only.
+        self.assert_plot_count("""
+            invisible(dev.off())
+            xeusr_file <- tempfile(fileext = ".pdf")
+            pdf(xeusr_file)
+            plot(1:3)
+        """, 0)
+        self.execute_comm_helper(code="""
+            xeusr_device <- which(vapply(
+                .Devices,
+                function(d) identical(attr(d, "filepath"), xeusr_file),
+                logical(1)
+            ))
+            stopifnot(length(xeusr_device) == 1L)
+            invisible(dev.off(xeusr_device))
+            stopifnot(file.size(xeusr_file) > 0)
+            unlink(xeusr_file)
+            rm(xeusr_file, xeusr_device)
+        """)
+
     def test_graphics_before_error(self):
         # Graphics produced before an error are published before the
         # error, as R's console shows them.

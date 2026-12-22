@@ -93,7 +93,7 @@ cell_abort_execution <- function() {
   # delivery, which attaches it again (repl.R).
   api_attach()
 
-  if (!is.null(the$cell$graphics_device)) {
+  if (graphics_active()) {
     # The cell already failed: a failure to publish its graphics must
     # not replace that error.
     tryCatch(graphics_end(), error = function(e) NULL)
@@ -108,7 +108,7 @@ cell_abort_execution <- function() {
 cell_finish_execution <- function() {
   on.exit(cell_end())
 
-  if (is.null(the$cell$graphics_device)) {
+  if (!graphics_active()) {
     return(NULL)
   }
 

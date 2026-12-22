@@ -63,7 +63,7 @@ test_that("aborting a cell publishes its graphics, then ends it", {
   )
 
   cell_begin(1L)
-  the$cell$graphics_device <- 2L
+  the$cell$graphics_devices <- list()
 
   cell_abort_execution()
 
@@ -81,7 +81,7 @@ test_that("a failure to publish graphics does not stop the cell from ending", {
   )
 
   cell_begin(1L)
-  the$cell$graphics_device <- 2L
+  the$cell$graphics_devices <- list()
 
   expect_no_error(cell_abort_execution())
   expect_null(the$cell)

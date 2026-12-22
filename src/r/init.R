@@ -185,7 +185,12 @@ get_null_device <- function() {
     wasm = '/tmp/null'
   )
 
+  # R opens it when it needs a device: in a cell that shows its plots, one
+  # whose plots the cell shows (graphics.R).
   null_device <- function(filename = null_filename, ...) {
+    if (missing(filename) && graphics_active()) {
+      return(graphics_open())
+    }
     ok_device(filename, ...)
   }
   null_device
