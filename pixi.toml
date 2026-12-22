@@ -32,7 +32,10 @@ r-testthat = "*"
 r-withr = "*"
 air = "=0.13.0"
 jupyterlab = "*"
-nodejs = ">=22.23.5,<26.15"
+# JupyterLab runs Node.js, from the machine when the environment has none. The
+# minimum is that of JupyterLab's builder. The kernel doesn't use it, so
+# platforms can have different versions.
+nodejs = ">=22"
 python = "*"
 
 [feature.wasm-build]
