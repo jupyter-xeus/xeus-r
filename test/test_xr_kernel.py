@@ -3083,6 +3083,57 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             rm(xeusr_file, xeusr_device)
         """)
 
+    def test_graphics_file_over_several_cells(self):
+        # The file stays the current device until the code closes it.
+        self.assert_plot_count("""
+            xeusr_file <- tempfile(fileext = ".pdf")
+            pdf(xeusr_file, compress = FALSE)
+            plot(1:3)
+        """, 0)
+        self.assert_plot_count("plot(3:1)", 0)
+        self.assert_plot_count("""
+            invisible(dev.off())
+            plot(1:3)
+        """, 1)
+        self.assert_plot_count("plot(1:3)", 1)
+        self.execute_comm_helper(code="""
+            xeusr_lines <- readLines(xeusr_file, warn = FALSE)
+            stopifnot(sum(grepl("^<< /Type /Page /", xeusr_lines, useBytes = TRUE)) == 2L)
+            unlink(xeusr_file)
+            rm(xeusr_file, xeusr_lines)
+        """)
+
+    def test_graphics_file_continues_after_an_error(self):
+        self.execute_helper(code="""
+            xeusr_file <- tempfile(fileext = ".pdf")
+            pdf(xeusr_file)
+            stop("xeusr")
+        """)
+        self.assert_plot_count("plot(1:3)", 0)
+        self.assert_plot_count("""
+            invisible(dev.off())
+            stopifnot(file.size(xeusr_file) > 0)
+            unlink(xeusr_file)
+            rm(xeusr_file)
+        """, 0)
+
+    def test_graphics_back_to_the_notebook_from_a_file(self):
+        # The cell ends on its own device, not on the file's.
+        self.assert_plot_count("""
+            xeusr_notebook <- dev.cur()
+            xeusr_file <- tempfile(fileext = ".pdf")
+            pdf(xeusr_file)
+            xeusr_device <- dev.cur()
+            plot(1:3)
+            invisible(dev.set(xeusr_notebook))
+        """, 0)
+        self.assert_plot_count("plot(3:1)", 1)
+        self.assert_plot_count("""
+            invisible(dev.off(xeusr_device))
+            unlink(xeusr_file)
+            rm(xeusr_file, xeusr_device, xeusr_notebook)
+        """, 0)
+
     def test_graphics_device_size(self):
         # The cell's device has the size of the plots, so that R measures
         # text and lays out legends right (#389). It follows options set in

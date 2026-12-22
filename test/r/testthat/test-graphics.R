@@ -206,3 +206,29 @@ test_that("the recording device uses repr.plot.* options without a warning", {
   expect_no_warning(size <- graphics_device_size())
   expect_identical(size$width, 5)
 })
+
+test_that("only the kernel's own devices are taken for null devices", {
+  graphics_null_device(list(width = 7, height = 7, pointsize = 12))
+  device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(device))
+  expect_true(graphics_is_null_device(device))
+  expect_false(graphics_is_user_device())
+
+  file <- withr::local_tempfile(fileext = ".pdf")
+  grDevices::pdf(file)
+  file_device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(file_device))
+  expect_false(graphics_is_null_device(file_device))
+  expect_true(graphics_is_user_device())
+})
+
+test_that("a device that does not tell its file is the code's", {
+  skip_if_not_installed("ragg")
+
+  ragg::agg_png(withr::local_tempfile(fileext = ".png"))
+  device <- grDevices::dev.cur()
+  withr::defer(grDevices::dev.off(device))
+
+  expect_false(graphics_is_null_device(device))
+  expect_true(graphics_is_user_device())
+})
