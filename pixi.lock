@@ -2012,6 +2012,7 @@ environments:
       - conda: https://prefix.dev/conda-forge/noarch/r-generics-0.1.4-r46hacb3a79_2.conda
       - conda: https://prefix.dev/conda-forge/noarch/r-ggplot2-4.0.5-r46h9cad52b_1.conda
       - conda: https://prefix.dev/conda-forge/noarch/r-gtable-0.3.6-r46hacb3a79_2.conda
+      - conda: https://prefix.dev/conda-forge/noarch/r-hera-1.0.0-hc364b38_0.conda
       - conda: https://prefix.dev/conda-forge/noarch/r-labeling-0.4.3-r46hacb3a79_3.conda
       - conda: https://prefix.dev/conda-forge/noarch/r-lifecycle-1.0.5-r46hacb3a79_1.conda
       - conda: https://prefix.dev/conda-forge/noarch/r-munsell-0.5.1-r46hacb3a79_3.conda
@@ -15369,6 +15370,22 @@ packages:
   run_exports: {}
   size: 233696
   timestamp: 1796767498578
+- conda: https://prefix.dev/conda-forge/noarch/r-hera-1.0.0-hc364b38_0.conda
+  sha256: df94affbfcbce4ddbddaa58b33dd65f857015d3b8584eb4a004610b7b624b0d0
+  md5: 21c9335ae26a9647a3ff101330c982fe
+  depends:
+  - r-base >=4.6
+  - r-cli
+  - r-rlang
+  - r-withr >=3.0.0
+  - r-base >=4.6,<4.7.0a0
+  constrains:
+  - xeus-r >=1.0.0
+  license: MIT
+  license_family: MIT
+  run_exports: {}
+  size: 179473
+  timestamp: 1798038473740
 - conda: https://prefix.dev/conda-forge/noarch/r-labeling-0.4.3-r46hacb3a79_3.conda
   sha256: 8361f138067ce9a95a7de320812a4e078927745bee9dc018e86e63ffa3ff9c5f
   md5: 375a7aaef38fba320953222e1cb4541c

@@ -5,7 +5,11 @@ kernel's worker returns to idle and runs the next request.
 """
 
 import base64
+import json
 import math
+from pathlib import Path
+
+DEMO_NOTEBOOK = Path(__file__).parents[2] / "notebooks" / "xeus-r.ipynb"
 
 
 def of_type(messages, msg_type):
@@ -158,3 +162,20 @@ def test_history(kernel):
     _, messages = kernel.execute('history(pattern = "browser history")')
 
     assert stream_text(messages, "stdout") == "1 + 1 # browser history\n"
+
+
+def test_demo_classes(kernel):
+    # The demo notebook's own cells: hera, which the site has, gives their
+    # classes rich representations.
+    notebook = json.loads(DEMO_NOTEBOOK.read_text(encoding="utf-8"))
+    sources = ["".join(cell["source"]) for cell in notebook["cells"]]
+
+    for name, mime_type in [("MyObj", "text/html"), ("MyShape", "image/svg+xml")]:
+        [source] = [source for source in sources if f"mime_bundle.{name} <-" in source]
+        reply, messages = kernel.execute(source)
+
+        assert reply["status"] == "ok", reply
+        results = of_type(messages, "execute_result")
+        assert len(results) == 1, messages
+        assert set(results[0]["data"]) == {"text/plain", mime_type}
+        assert_idle(kernel, messages)
