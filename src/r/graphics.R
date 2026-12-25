@@ -357,17 +357,49 @@ plot_text <- function(plot) {
 }
 
 # The main title of a base graphics plot, from the last title() call in its
-# display list.
+# display list that has one, as a string, or NULL.
 plot_title <- function(plot) {
   for (entry in rev(plot[[1L]])) {
     args <- entry[[2L]]
 
-    if (isTRUE(args[[1L]]$name == "C_title") && !is.null(args[[2L]])) {
-      return(args[[2L]])
+    if (isTRUE(args[[1L]]$name == "C_title")) {
+      title <- plot_title_text(args[[2L]])
+      if (!is.null(title)) {
+        return(title)
+      }
     }
   }
 
   NULL
+}
+
+# The text of a title as title() takes it: a vector with an element for each
+# line, a call or an expression for mathematical notation, shown as its code,
+# or a list with one of these first, then graphical parameters. NULL when
+# there is nothing to show.
+plot_title_text <- function(title) {
+  if (is.list(title)) {
+    title <- if (length(title)) title[[1L]]
+  }
+  lines <- if (is.expression(title)) {
+    as.list(title)
+  } else if (is.language(title)) {
+    list(title)
+  } else {
+    as.list(as.character(title))
+  }
+  lines <- vapply(
+    lines,
+    function(line) {
+      if (is.language(line)) deparse1(line) else as.character(line)
+    },
+    character(1)
+  )
+  lines <- lines[!is.na(lines) & nzchar(lines)]
+
+  if (length(lines)) {
+    paste(lines, collapse = " ")
+  }
 }
 
 # The devices whose plots the cell shows are in cell$graphics_devices, by
