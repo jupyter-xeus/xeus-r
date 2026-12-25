@@ -57,6 +57,66 @@ test_that("text/plain describes the plot by its title", {
   )
 })
 
+test_that("text/plain is a string for every kind of title (#403)", {
+  title <- function(main) {
+    plot_render(record_plot(plot(1:3, main = main)), "text/plain")
+  }
+  with_title <- function(text) sprintf("Plot with title %s", dQuote(text))
+
+  expect_identical(title(c("Line 1", "Line 2")), with_title("Line 1 Line 2"))
+  expect_identical(
+    title(list("Title", cex = 1.5, col = "red")),
+    with_title("Title")
+  )
+  expect_identical(title(expression(alpha + beta)), with_title("alpha + beta"))
+  expect_identical(title(quote(x^2)), with_title("x^2"))
+  expect_identical(
+    title(list(expression(alpha, "text"), cex = 2)),
+    with_title("alpha text")
+  )
+  expect_identical(title(3), with_title("3"))
+
+  for (empty in list(character(), "", NA, list())) {
+    expect_identical(title(empty), "plot without title")
+  }
+})
+
+test_that("a title() without a main title keeps the plot's", {
+  plot <- record_plot({
+    plot(1:3, main = "Main")
+    title(sub = "Sub")
+    title(main = "")
+  })
+  expect_identical(
+    plot_render(plot, "text/plain"),
+    sprintf("Plot with title %s", dQuote("Main"))
+  )
+})
+
+test_that("any kind of title is one the PDF devices take (#403)", {
+  titles <- list(
+    c("Line 1", "Line 2"),
+    list("Title", cex = 1.5),
+    expression(alpha + beta),
+    character()
+  )
+  for (main in titles) {
+    plot <- record_plot(plot(1:3, main = main))
+    pdf <- plot_render(plot, "application/pdf")
+    expect_identical(rawToChar(pdf[1:5]), "%PDF-")
+
+    # plot_render() uses the first PDF device available. pdf() and quartz()
+    # warn about a title that isn't a string, and ignore it; cairo_pdf()
+    # takes none.
+    pdf <- expect_no_warning(
+      plot_replay(plot, ".pdf", binary = TRUE, function(file) {
+        grDevices::pdf(file, title = plot_title(plot) %||% "Untitled plot")
+      })
+    )
+    expect_identical(rawToChar(pdf[1:5]), "%PDF-")
+  }
+})
+
 test_that("rendering a plot keeps the current device", {
   plot <- record_plot(plot(1:3))
 
