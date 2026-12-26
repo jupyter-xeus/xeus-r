@@ -1,7 +1,6 @@
 # What the frontends connected to the kernel support, as they announce it.
 #
-# A frontend extension, such as the JupyterLab plugin
-# @r-jupyter/jupyterlab-frontend-capabilities, opens a comm to the
+# A frontend extension, such as those of r-jupyter for JupyterLab, opens a comm to the
 # r-jupyter.frontend-capabilities target when it connects to the kernel,
 # including after a restart, with the protocols the frontend implements:
 #
@@ -10,7 +9,7 @@
 # and sends {"method": "update", "capabilities": {...}} on the same comm
 # when they change. Closing the comm withdraws what it announced. Each
 # connection announces on its own comm: a notebook and a console on the same
-# kernel are two.
+# kernel are two, and so are two extensions of the same page.
 #
 # The kernel registers the target at startup, before any package is loaded,
 # so that an announcement made as soon as a frontend connects is received.
