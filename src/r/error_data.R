@@ -1,4 +1,4 @@
-# The structure of uncaught errors, for frontend extensions.
+# The structure of errors, for frontend extensions.
 #
 # The kernel shows an uncaught error as R's console prints it
 # (conditions.R). A frontend extension, such as
@@ -241,10 +241,18 @@ error_data_bundle <- function(cnd, cell = the$cell) {
   )
 }
 
-# The data of a condition for the API. From a handler of uncaught errors,
-# for its condition, the trace of the calls that led to the error is
-# captured then, while the stack is in place, unless it already was, for an
-# extension. Otherwise there is no captured trace, only the condition's own.
+# The data of a condition for the API. While the condition is signalled, its
+# text and the trace of the calls that led to it are captured from the
+# stack, which is still in place:
+#
+# - From a handler of uncaught errors, for its condition, in the cell, unless
+#   they already were, for an extension.
+# - From a calling handler, such as those of withCallingHandlers() and
+#   rlang::try_fetch(), apart from the cell, whose record is that of the
+#   error that ends it.
+#
+# Otherwise, as in a handler of tryCatch(), there is only what the condition
+# holds.
 error_data_api <- function(cnd) {
   if (!inherits(cnd, "condition")) {
     cli::cli_abort(
@@ -255,13 +263,148 @@ error_data_api <- function(cnd) {
   uncaught <- the$uncaught_error
   cell <- the$cell
   if (is.null(uncaught) || is.null(cell) || !identical(uncaught$cnd, cnd)) {
-    return(error_data(cnd, cell = NULL))
+    return(error_data(cnd, cell = error_data_capture_signalled(cnd)))
   }
 
   if (!identical(cell$error_cnd, cnd)) {
     error_data_capture(cnd, uncaught$frame, cell)
   }
   error_data(cnd, cell)
+}
+
+# What error_data_capture() records for a condition that a calling handler
+# is handling, in an environment of its own, with the frames of the code that
+# established the handler. NULL when no calling handler is.
+error_data_capture_signalled <- function(cnd) {
+  tryCatch(
+    {
+      handler <- error_data_find_handler(cnd)
+
+      if (!is.null(handler)) {
+        capture <- new.env(parent = emptyenv())
+        error_data_capture(cnd, handler$frame, capture)
+        capture$error_catching <- error_data_catching(handler$established)
+        capture
+      }
+    },
+    error = function(e) NULL
+  )
+}
+
+# The calling handler that R called for `cnd`, as a list: `frame`, that of
+# the handler, just after the frame that signals `cnd`, and `established`,
+# that of the call to withCallingHandlers() that established it, or 0 for a
+# global one. NULL when there is none.
+#
+# A condition signalled again, from a handler, has several: the first one is
+# next to the call that made the condition.
+error_data_find_handler <- function(cnd) {
+  found <- NULL
+
+  for (i in rev(seq_len(sys.nframe() - 1L))) {
+    # R makes the condition of stop("message"), and of most of its own
+    # errors, when it calls the handler: it was not signalled before.
+    new <- i > 1L && identical(sys.function(i - 1L), base::.handleSimpleError)
+
+    signalled <- if (new) {
+      signal <- sys.frame(i - 1L)
+      identical(conditionMessage(cnd), signal$msg) &&
+        identical(conditionCall(cnd), signal$call)
+    } else {
+      # Otherwise R calls the handler with the condition itself.
+      call <- sys.call(i)
+      length(call) == 2L &&
+        is.function(call[[1L]]) &&
+        identical(call[[2L]], cnd)
+    }
+    if (!signalled) {
+      next
+    }
+
+    # do.call(handler, list(cnd)) makes the same call, without a signal.
+    established <- error_data_established(sys.function(i), i)
+    if (is.null(established)) {
+      next
+    }
+
+    found <- list(frame = i, established = established)
+    if (new) {
+      break
+    }
+  }
+
+  found
+}
+
+# The frame before `frame` of the call to withCallingHandlers() that
+# established `handler`, 0 for a global calling handler, or NULL.
+error_data_established <- function(handler, frame) {
+  is_handler <- function(fn) identical(fn, handler)
+
+  for (i in rev(seq_len(frame - 1L))) {
+    if (
+      identical(sys.function(i), base::withCallingHandlers) &&
+        any(vapply(sys.frame(i)$handlers, is_handler, logical(1L)))
+    ) {
+      return(i)
+    }
+  }
+
+  if (any(vapply(globalCallingHandlers(), is_handler, logical(1L)))) 0L
+}
+
+# The frames of the code that catches: the call to withCallingHandlers() in
+# frame `frame`, and those directly around it, such as rlang::try_fetch() and
+# tryCatch(), as a list of their calls named by their row in the traces that
+# rlang captures now. None for a global handler, whose `frame` is 0.
+error_data_catching <- function(frame) {
+  if (frame == 0L) {
+    return(list())
+  }
+
+  first <- frame
+  while (first >= 1L && error_data_is_catching(first)) {
+    first <- first - 1L
+  }
+
+  frames <- seq_len(frame - first) + first
+  calls <- lapply(frames, sys.call)
+  names(calls) <- frames - error_data_trace_offset(frame)
+  calls
+}
+
+# The number of frames, before frame `frame`, that rlang leaves out at the
+# top of its traces: those down to the environment that the
+# rlang_trace_top_env option gives, which testthat sets for example.
+error_data_trace_offset <- function(frame) {
+  top <- getOption("rlang_trace_top_env")
+
+  for (i in rev(seq_len(frame - 1L))) {
+    if (identical(sys.frame(i), top)) {
+      return(i)
+    }
+  }
+
+  0L
+}
+
+error_data_is_catching <- function(i) {
+  fn <- sys.function(i)
+
+  if (
+    identical(fn, base::withCallingHandlers) ||
+      identical(fn, base::tryCatch) ||
+      identical(fn, base::try) ||
+      identical(fn, rlang::try_fetch)
+  ) {
+    return(TRUE)
+  }
+
+  # The functions that tryCatch() defines.
+  name <- sys.call(i)[[1L]]
+  is.symbol(name) &&
+    as.character(name) %in% c("tryCatchList", "tryCatchOne", "doTryCatch") &&
+    error_data_is_base(fn)
 }
 
 error_data <- function(cnd, cell = the$cell) {
@@ -635,12 +778,14 @@ error_data_frames <- function(cnd, cell = the$cell) {
   }
 
   rows <- seq.int(top + 1L, n)
-  parent <- trace$parent[rows] - top
-  parent[parent < 0L] <- 0L
+  rows <- rows[!error_data_is_caught_by(trace$call[rows], rows, cell)]
+  if (!length(rows)) {
+    return(none)
+  }
 
   frames <- list(
     call = trace$call[rows],
-    parent = parent,
+    parent = error_data_reparent(trace$parent, rows),
     visible = trace$visible[rows] %||% rep(TRUE, length(rows)),
     error = trace$error_frame[rows],
     namespace = trace$namespace[rows] %||% rep(NA_character_, length(rows)),
@@ -667,6 +812,22 @@ error_data_frames <- function(cnd, cell = the$cell) {
       )
     }),
     omitted = length(rows) - length(kept)
+  )
+}
+
+# TRUE for the calls, in rows `rows` of a trace, that are those of the code
+# that catches the error. A condition can carry a trace of another stack,
+# such as that of another process: its rows are then other calls.
+error_data_is_caught_by <- function(calls, rows, cell) {
+  catching <- cell$error_catching[as.character(rows)]
+
+  vapply(
+    seq_along(rows),
+    function(i) {
+      !is.null(catching[[i]]) &&
+        identical(calls[[i]][[1L]], catching[[i]][[1L]])
+    },
+    logical(1L)
   )
 }
 

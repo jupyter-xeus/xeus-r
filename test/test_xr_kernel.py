@@ -4806,6 +4806,93 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 code="xeusr_eh_stop(); rm(xeusr_eh_stop)"
             )
 
+    def test_error_data_from_a_calling_handler(self):
+        self.execute_comm_helper(code="""
+            xeusr_ch_show <- function(cnd) {
+                data <- .xr.api.error_data(cnd)
+                calls <- vapply(data$frames, `[[`, character(1L), "call")
+                lines <- vapply(
+                    data$frames,
+                    function(frame) frame$location$line %||% NA_integer_,
+                    integer(1L)
+                )
+                classes <- unlist(lapply(
+                    data$conditions[[1L]]$message, `[[`, "classes"
+                ))
+                .xr.api.display_data(list("text/plain" = paste(
+                    c(paste0(calls, "@", lines), classes),
+                    collapse = " "
+                )))
+            }
+        """)
+
+        try:
+            # The handler gets the calls that led to the error, where each is
+            # in the cell, and cli's markup, and not the code that catches.
+            for error, expected in [
+                ('stop("XEUSR_CH")', 'xeusr_ch_f()@5 stop("XEUSR_CH")@2'),
+                ('cli::cli_abort("{.file a}")', "xeusr_ch_f()@5 file"),
+            ]:
+                with self.subTest(error=error):
+                    self.flush_channels()
+                    reply, messages = self.execute_helper(
+                        code=f"""xeusr_ch_f <- function() {{
+                            {error}
+                        }}
+                        rlang::try_fetch({{
+                            xeusr_ch_f()
+                        }}, error = xeusr_ch_show)
+                        invisible()"""
+                    )
+                    self.assertEqual(reply["content"]["status"], "ok")
+                    self.assertEqual(
+                        [
+                            msg["content"]["data"]["text/plain"]
+                            for msg in messages
+                            if msg["msg_type"] == "display_data"
+                        ],
+                        [expected],
+                    )
+
+            # A handler that returns leaves the error to end the cell. R
+            # keeps no location for a call that is an argument, without
+            # braces.
+            outputs = self.error_outputs("""
+                withCallingHandlers(xeusr_ch_f(), error = xeusr_ch_show)
+            """)
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["display_data", "error"],
+            )
+            self.assertEqual(
+                outputs[0]["content"]["data"]["text/plain"],
+                "xeusr_ch_f()@NA file",
+            )
+
+            # So does a global calling handler.
+            self.execute_comm_helper(
+                code="globalCallingHandlers(error = xeusr_ch_show)"
+            )
+            outputs = self.error_outputs("xeusr_ch_f()")
+            self.assertEqual(
+                [msg["msg_type"] for msg in outputs],
+                ["display_data", "error"],
+            )
+            self.assertEqual(
+                outputs[0]["content"]["data"]["text/plain"],
+                "xeusr_ch_f()@1 file",
+            )
+        finally:
+            # Removes the test's global handler, and keeps the kernel's.
+            self.execute_comm_helper(code="""
+                xeusr_ch_handlers <- globalCallingHandlers(NULL)
+                globalCallingHandlers(Filter(
+                    function(h) !identical(h, xeusr_ch_show),
+                    xeusr_ch_handlers
+                ))
+                rm(xeusr_ch_show, xeusr_ch_f, xeusr_ch_handlers)
+            """)
+
     def test_uncaught_error_handlers_only_observe(self):
         self.execute_comm_helper(code="""
             xeusr_uo_stops <- list(

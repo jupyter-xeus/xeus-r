@@ -548,6 +548,224 @@ test_that("a handler gets what was captured for an extension", {
   expect_identical(data$evalue, "boom")
 })
 
+data_calls <- function(data) {
+  vapply(data$frames, `[[`, character(1L), "call")
+}
+
+# The data that a calling handler gets for the error of `expr`, established
+# by withCallingHandlers() or by rlang::try_fetch().
+data_from_calling <- function(expr) {
+  data <- NULL
+  tryCatch(
+    withCallingHandlers(
+      expr,
+      error = function(cnd) data <<- .xr.api.error_data(cnd)
+    ),
+    error = function(cnd) NULL
+  )
+  data
+}
+data_from_try_fetch <- function(expr) {
+  rlang::try_fetch(expr, error = function(cnd) .xr.api.error_data(cnd))
+}
+calling <- list(
+  withCallingHandlers = data_from_calling,
+  try_fetch = data_from_try_fetch
+)
+
+test_that("a calling handler gets cli's markup", {
+  f <- function(file) cli::cli_abort("Can't find {.file {file}}.")
+
+  for (name in names(calling)) {
+    data <- calling[[name]](f("a.csv"))
+    expect_identical(
+      data$conditions[[1L]]$message,
+      list(
+        list(text = "Can't find "),
+        list(text = "a.csv", classes = I("file")),
+        list(text = ".")
+      ),
+      info = name
+    )
+  }
+
+  # The handler itself, without a function around it.
+  data <- rlang::try_fetch(f("a.csv"), error = .xr.api.error_data)
+  expect_length(data$conditions[[1L]]$message, 3L)
+
+  # The stack is gone when a handler of tryCatch() runs.
+  data <- tryCatch(f("a.csv"), error = .xr.api.error_data)
+  expect_identical(
+    data$conditions[[1L]]$message,
+    list(list(text = "Can't find 'a.csv'."))
+  )
+})
+
+test_that("a calling handler gets the calls that led to the error", {
+  f <- function(x) g(x)
+  g <- function(x) stop("boom")
+  internal <- function(x) log(x)
+  # R signals these with a class, and calls the handler another way.
+  typed <- function(x) list(x)[[3L]]
+  object <- function(x) stop(simpleError("boom"))
+
+  for (name in names(calling)) {
+    last <- function(expr, n) {
+      data <- calling[[name]](expr)
+      error <- vapply(data$frames, `[[`, logical(1L), "error")
+      expect_identical(which(error), length(error), info = name)
+      utils::tail(data_calls(data), n)
+    }
+
+    expect_identical(
+      last(f(1), 3L),
+      c("f(1)", "g(x)", "stop(\"boom\")"),
+      info = name
+    )
+    expect_identical(last(internal("a"), 1L), "internal(\"a\")", info = name)
+    expect_identical(last(typed(1), 1L), "typed(1)", info = name)
+    expect_identical(
+      last(object(1), 2L),
+      c("object(1)", "stop(simpleError(\"boom\"))"),
+      info = name
+    )
+  }
+})
+
+test_that("the frames of the code that catches are left out", {
+  f <- function(fail) fail()
+  outer <- function(catch, fail) catch(f(fail))
+  fails <- list(
+    stop = function() stop("boom"),
+    cli = function() cli::cli_abort("boom")
+  )
+
+  for (name in names(calling)) {
+    for (fail in fails) {
+      data <- calling[[name]](f(fail))
+      calls <- data_calls(data)
+      expect_false(
+        any(grepl(
+          "^(rlang::)?(tryCatch|withCalling|doTry|try_fetch)",
+          utils::tail(calls, 4L)
+        )),
+        info = name
+      )
+
+      # The calls around it stay, and are the parents of those in it.
+      calls <- data_calls(calling[[name]](outer(identity, fail)))
+      expect_true("outer(identity, fail)" %in% calls, info = name)
+
+      parents <- vapply(data$frames, `[[`, integer(1L), "parent")
+      expect_true(all(parents < seq_along(parents)), info = name)
+    }
+  }
+})
+
+test_that("code that catches further out stays", {
+  f <- function() stop("boom")
+  inner <- function() data_from_try_fetch(f())
+  data <- withCallingHandlers(inner(), warning = function(cnd) NULL)
+  calls <- data_calls(data)
+
+  i <- match("inner()", calls)
+  expect_match(calls[seq_len(i)], "^withCallingHandlers", all = FALSE)
+  expect_identical(
+    calls[seq.int(i, length(calls))],
+    c("inner()", "data_from_try_fetch(f())", "f()", "stop(\"boom\")")
+  )
+})
+
+test_that("a condition signalled again keeps its first signal", {
+  f <- function(x) cli::cli_abort("Bad {.arg x}.")
+  g <- function(x) stop("boom")
+
+  for (again in list(rlang::cnd_signal, stop)) {
+    resignal <- function(expr) {
+      withCallingHandlers(expr, error = function(cnd) again(cnd))
+    }
+    data <- data_from_calling(resignal(f(1)))
+    expect_length(data$conditions[[1L]]$message, 3L)
+    expect_identical(utils::tail(data_calls(data), 1L), "f(1)")
+  }
+
+  data <- data_from_calling(
+    withCallingHandlers(g(1), error = function(cnd) stop(cnd))
+  )
+  expect_identical(
+    utils::tail(data_calls(data), 2L),
+    c("g(1)", "stop(\"boom\")")
+  )
+})
+
+test_that("each error of a chain has its own text", {
+  inner <- function() cli::cli_abort("Inner {.arg x}.")
+  parent <- NULL
+  outer <- function() {
+    rlang::try_fetch(inner(), error = function(e) {
+      cli::cli_abort("Outer {.fn f}.", parent = e)
+    })
+  }
+  data <- NULL
+  tryCatch(
+    withCallingHandlers(outer(), error = function(cnd) {
+      if (is.null(cnd$parent)) {
+        return()
+      }
+      data <<- .xr.api.error_data(cnd)
+      # Its parent is still being signalled too.
+      parent <<- .xr.api.error_data(cnd$parent)
+    }),
+    error = function(cnd) NULL
+  )
+
+  expect_length(data$conditions, 2L)
+  expect_identical(
+    data$conditions[[1L]]$message[[2L]],
+    list(text = "f", classes = I("fn"))
+  )
+  expect_identical(
+    data$conditions[[2L]]$message,
+    list(list(text = "Inner `x`."))
+  )
+  expect_identical(
+    parent$conditions[[1L]]$message[[2L]],
+    list(text = "x", classes = I("arg"))
+  )
+})
+
+test_that("a condition that is not being signalled has only what it holds", {
+  f <- function() stop("boom")
+  caught <- tryCatch(f(), error = identity)
+
+  # As R calls a handler, but without a signal.
+  data <- do.call(.xr.api.error_data, list(caught))
+  expect_identical(data$frames, list())
+  data <- rlang::exec(.xr.api.error_data, caught)
+  expect_identical(data$frames, list())
+
+  # In the handler of another error.
+  other <- NULL
+  tryCatch(
+    withCallingHandlers(
+      stop("other"),
+      error = function(cnd) other <<- .xr.api.error_data(caught)
+    ),
+    error = function(cnd) NULL
+  )
+  expect_identical(other$frames, list())
+})
+
+test_that("a calling handler leaves the cell's record alone", {
+  withr::local_options(xeusr.error_data = TRUE)
+  cell <- local_uncaught_cell()
+
+  data <- data_from_calling(stop("boom"))
+
+  expect_gt(length(data$frames), 0L)
+  expect_identical(ls(cell, all.names = TRUE), character())
+})
+
 test_that("parse errors are located where R's parser reports them", {
   location <- function(code, incomplete = FALSE) {
     cnd <- conditions_parse_error(code, "cell-7.R", incomplete)

@@ -77,8 +77,10 @@ and the calls that led to them. The kernel publishes it, as an output of type
 ``application/vnd.r-jupyter.error+json`` before the error, while an extension
 asks for it. ``options(xeusr.error_data = TRUE)`` publishes it always, for
 notebooks run without a frontend, and ``FALSE`` never. R packages get the
-same structure through the kernel's API: from a handler of uncaught errors,
-with the calls that led to the error.
+same structure through the kernel's API: with the calls that led to the error
+from a handler of uncaught errors, or from a calling handler, such as those of
+``withCallingHandlers()`` and ``rlang::try_fetch()``. A handler of
+``tryCatch()`` runs too late for them.
 
 Logging
 -------
