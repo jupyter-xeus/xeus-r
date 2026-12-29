@@ -2955,6 +2955,28 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             self.assertIn(f"`repr.plot.{name}`", stderr)
             self.assertIn(f"`jupyter.plot_{name}`", stderr)
 
+    def test_graphics_repr_plot_defaults(self):
+        # Loading repr sets its plot options to their defaults: a plot
+        # doesn't warn about options that the user didn't set (#414).
+        reply, messages = self.execute_helper(code="""
+            .xr.api.cell_options(
+                repr.plot.width = 7,
+                repr.plot.height = 7,
+                repr.plot.pointsize = 12,
+                repr.plot.bg = "white",
+                repr.plot.antialias = "gray",
+                repr.plot.res = 120,
+                repr.plot.quality = 90,
+                repr.plot.family = "sans",
+                lifecycle_verbosity = "warning"
+            )
+            plot(1:3)
+        """)
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        self.assertEqual(len(self.message_contents(messages, "display_data")), 1)
+        self.assertEqual(self.message_contents(messages, "stream"), [])
+
     def test_graphics_render_error(self):
         # A plot that cannot be rendered as the cell ends fails the cell
         # with R's error and the plot options, and the kernel stays usable.

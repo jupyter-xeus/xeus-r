@@ -49,11 +49,14 @@ plot_option <- function(name) {
 }
 
 # TRUE if plot option `name` takes its value from repr's option.
+#
+# repr sets its options to its defaults when it is loaded, by skimr for example:
+# they are the kernel's too, so an option that has its default is ignored.
 plot_option_is_repr <- function(name) {
   default <- plot_option_defaults[[name]]
+  repr <- getOption(plot_option_repr_name(name), default)
 
-  !is.null(getOption(plot_option_repr_name(name))) &&
-    identical(getOption(name, default), default)
+  !identical(repr, default) && identical(getOption(name, default), default)
 }
 
 # Warns that the options `old` are deprecated in favour of `new`, as
