@@ -43,7 +43,12 @@ namespace
         r::console::read_function nested_read_console;
 
         std::optional<r::execution_request> pending;
+
+        // The value to render once R's REPL has recorded it, and whether it
+        // is then displayed, as a cell's earlier values are, rather than
+        // kept as the cell's result.
         SEXP pending_render = nullptr;
+        bool pending_display = false;
 
         r::repl repl;
         r::repl_driver driver;
@@ -75,6 +80,7 @@ namespace
         void reset_cell()
         {
             pending_render = nullptr;
+            pending_display = false;
 
             renderer.clear();
             driver.abort_delivery();
@@ -433,40 +439,48 @@ namespace
 
                 r::cell_capture();
 
-                if (!repl.has_next())
+                if (pending_render != nullptr)
                 {
-                    if (pending_render != nullptr &&
-                        !renderer.has_result())
+                    r::conditions_reset();
+
+                    renderer.prepare(pending_render);
+
+                    driver.begin_evaluation();
+
+                    rendering_in_progress = true;
+
+                    // Native R rendering boundary.
+                    //
+                    // Representation methods may execute arbitrary R
+                    // code and perform a non-local exit.
+                    //
+                    // No nontrivially destructible automatic objects
+                    // may remain live across this call.
+                    renderer.evaluate();
+
+                    rendering_in_progress = false;
+
+                    pending_render = nullptr;
+
+                    if (pending_display)
                     {
-                        r::conditions_reset();
+                        pending_display = false;
 
-                        renderer.prepare(pending_render);
-
-                        driver.begin_evaluation();
-
-                        rendering_in_progress = true;
-
-                        // Native R rendering boundary.
-                        //
-                        // Representation methods may execute arbitrary R
-                        // code and perform a non-local exit.
-                        //
-                        // No nontrivially destructible automatic objects
-                        // may remain live across this call.
-                        renderer.evaluate();
-
-                        rendering_in_progress = false;
-
-                        pending_render = nullptr;
-
-                        if (driver.consume_nested_console())
-                        {
-                            // Allow the native console to reset its parser
-                            // before completing the cell.
-                            return " \n";
-                        }
+                        r::publish_display(renderer.result());
+                        renderer.clear();
                     }
 
+                    if (driver.consume_nested_console())
+                    {
+                        // Allow the native console to reset its parser
+                        // before the next expression, or the end of the
+                        // cell.
+                        return " \n";
+                    }
+                }
+
+                if (!repl.has_next())
+                {
                     complete(
                         r::execution_status::completed
                     );
@@ -505,8 +519,11 @@ namespace
                         result.visible = true;
                         break;
 
-                    case r::result_delivery::mime_bundle:
+                    case r::result_delivery::display_data:
+                    case r::result_delivery::execute_result:
                         pending_render = result.value;
+                        pending_display =
+                            delivery == r::result_delivery::display_data;
                         result.visible = false;
                         break;
                 }

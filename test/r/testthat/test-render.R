@@ -65,6 +65,29 @@ test_that("hera's default method is not used for other values", {
   )
 })
 
+test_that("warnings of a representation are not deferred", {
+  ns <- fake_hera()
+  assign(
+    "mime_bundle.xeusr_warns",
+    function(x, ...) {
+      list(data = list("text/plain" = as.character(getOption("warn"))))
+    },
+    envir = ns$.__S3MethodsTable__.
+  )
+  local_runtime_bindings(hera_namespace = function() ns)
+
+  warn_level <- function(warn) {
+    withr::local_options(warn = warn)
+    result <- parse_result(render_value(structure(1, class = "xeusr_warns")))
+    expect_identical(getOption("warn"), warn)
+    result$data[["text/plain"]]
+  }
+
+  expect_identical(warn_level(0L), "1")
+  expect_identical(warn_level(2L), "2")
+  expect_identical(warn_level(-1L), "-1")
+})
+
 test_that("a hera without mime_bundle() is not used", {
   ns <- new.env()
 
