@@ -31,10 +31,7 @@ These options set the size and look of plots, with ``options()``, or with
 
 For example, ``options(jupyter.plot_width = 10, jupyter.plot_height = 4)``. The
 ``repr.plot.*`` options of IRkernel and earlier versions of xeus-r, such as
-``repr.plot.width``, are deprecated: they still work, with a warning. To keep
-using them without the warning, in many notebooks for example, set
-``options(jupyter.plot_repr_options = TRUE)`` in your ``.Rprofile``. ``FALSE``
-ignores them.
+``repr.plot.width``, are deprecated: they still work, with a warning.
 
 A plot ends with its cell: ``lines()`` or ``abline()`` in another cell have no
 plot to add to, and ``par()`` settings are back to their defaults. To continue
