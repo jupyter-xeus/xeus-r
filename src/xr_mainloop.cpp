@@ -20,6 +20,7 @@
 #include "xr_safe.hpp"
 #include "xr_render.hpp"
 #include "xr_cell.hpp"
+#include "xr_browser_prompt.hpp"
 #include "xr_conditions.hpp"
 #include "xr_native_renderer.hpp"
 #include "xr_console.hpp"
@@ -65,6 +66,11 @@ namespace
         bool ended = false;
         bool rendering_in_progress = false;
         bool restore_failure_reported = false;
+        // Whether packages were told that R stopped at a browser prompt,
+        // and not yet that it went on.
+        bool browser_stopped = false;
+        // While they are told: they can't ask for input.
+        bool notifying_browser = false;
 
         native_console_state(
             xeus_r::session& session,
@@ -242,6 +248,29 @@ namespace
                         << std::endl;
                 }
             }
+        }
+
+        // Tells packages that R stops at a browser prompt.
+        void stop_at_browser() noexcept
+        {
+            browser_stopped = true;
+            notifying_browser = true;
+            r::browser_prompt_stopped();
+            notifying_browser = false;
+        }
+
+        // Tells packages that R goes on, if they know that it stopped.
+        void leave_browser() noexcept
+        {
+            if (!browser_stopped)
+            {
+                return;
+            }
+
+            browser_stopped = false;
+            notifying_browser = true;
+            r::browser_prompt_continued();
+            notifying_browser = false;
         }
 
         void start_cell()
@@ -732,6 +761,7 @@ namespace
             // R.
             if (
                 (state.pending && !state.pending->allow_stdin) ||
+                state.notifying_browser ||
                 r::console_detached()
             )
             {
@@ -740,13 +770,30 @@ namespace
                 return return_input("c\n", buffer, length);
             }
 
-            return state.nested_read_console(
+            const bool browser = r::is_browser_prompt(prompt);
+
+            if (browser)
+            {
+                state.stop_at_browser();
+            }
+
+            const int status = state.nested_read_console(
                 prompt,
                 buffer,
                 length,
                 add_to_history
             );
+
+            if (browser && status != 0 && r::leaves_browser(buffer))
+            {
+                state.leave_browser();
+            }
+
+            return status;
         }
+
+        // A step, an error or an interrupt also ends a browser.
+        state.leave_browser();
 
         for (;;)
         {

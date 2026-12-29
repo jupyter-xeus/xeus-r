@@ -33,7 +33,8 @@ api_capabilities <- c(
   "uncaught_error",
   "error_data",
   "log",
-  "parent_header"
+  "parent_header",
+  "browser_prompt"
 )
 
 api <- list(
@@ -142,6 +143,23 @@ api <- list(
   # shows its output in a cell this way: no cell sent the comm message.
   with_parent_header = function(header, code) {
     with_parent_header(header, code)
+  },
+
+  # Calls handler(frames) each time R stops at a browser prompt, in
+  # browser(), under debug(), at each step from there, or in recover(),
+  # before the frontend is asked for input: what the handler sends reaches
+  # the frontend while R waits. frames is a list of the calls that led there,
+  # innermost first, each a named list with `call` and `env`, the environment
+  # where it evaluates: elements are only ever added to it. It is empty at top
+  # level, and starts at the selected frame in recover(). When R goes on,
+  # calls handler(NULL): as soon as the user answers c, cont or Q, otherwise
+  # at the latest at the end of the top-level expression. Not called when the
+  # frontend doesn't answer input requests: browser() doesn't stop. The
+  # handler only observes: an error or a jump in it is logged, and stops
+  # there, and it can't ask for input (browser_prompt.R). Returns, invisibly,
+  # a function without arguments that stops it.
+  on_browser_prompt = function(handler) {
+    on_browser_prompt(handler)
   }
 )
 
