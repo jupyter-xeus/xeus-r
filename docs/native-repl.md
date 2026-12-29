@@ -55,7 +55,7 @@ With the threads in place, R's REPL could become the driver ([#219](https://gith
 
 1. The cell is parsed, with source references, so that errors point to `cell-N.R`.
 2. The kernel evaluates each top-level expression itself, in the global environment.
-3. Each value is handed back to R's REPL as a tiny expression that reads it, so that R prints it, sets `.Last.value` and runs task callbacks, exactly as for code typed at a console.
+3. Each value is handed back to R's REPL as a tiny expression that reads it, so that R prints it, sets `.Last.value` and runs task callbacks, exactly as for code typed at a console. The callbacks receive the expression of the cell, not the tiny one ([#305](https://github.com/jupyter-xeus/xeus-r/issues/305), since 1.1.0).
 4. The last visible value is rendered as a rich MIME bundle (HTML, images, and so on) rather than printed ([#221](https://github.com/jupyter-xeus/xeus-r/pull/221)).
 
 Errors were the hardest part ([#222](https://github.com/jupyter-xeus/xeus-r/pull/222), [#225](https://github.com/jupyter-xeus/xeus-r/pull/225), [#228](https://github.com/jupyter-xeus/xeus-r/pull/228)). The principle is that **R owns the semantics and the kernel owns the presentation**. R's default error handler still runs unchanged: it updates `geterrmessage()`, runs `options(error)`, prints deferred warnings and records `.Traceback`. hera only watches conditions through global calling handlers, and turns an uncaught error into a single Jupyter error reply, with the condition class as `ename`.

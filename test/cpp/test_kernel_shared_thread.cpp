@@ -15,6 +15,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <Rinternals.h>
+#include <R_ext/Callbacks.h>
+
 #ifndef _WIN32
 #define R_INTERFACE_PTRS
 #include <Rinterface.h>
@@ -349,39 +352,77 @@ void test_last_value(kernel& k)
     check_ok(k.execute("identical(.Last.value, 42L)"));
     check(contains(k.result_text(), "TRUE"), ".Last.value not set");
 }
-// A task callback that replaces the completion flag of the kernel's REPL
-// with a promise that fails (#356): the completion check fails, the
-// request ends with an error, and no delivered value is left behind. The
-// kernel refuses the promise without forcing it, which would leave a mark.
-void test_completion_flag_replaced(kernel& k)
+
+// What a package's C task callback received.
+struct
 {
-    check_ok(k.execute("xeusr_forced <- FALSE"));
+    bool is_call = false;
+    bool visible = false;
+    int calls = 0;
+} native_callback;
+
+Rboolean record_native_callback(
+    SEXP expression,
+    SEXP,
+    Rboolean,
+    Rboolean visible,
+    void* data
+)
+{
+    native_callback.is_call = TYPEOF(expression) == LANGSXP &&
+        CAR(expression) == Rf_install("+");
+    native_callback.visible = visible == TRUE;
+    ++native_callback.calls;
+
+    // Its own data, and its removal by R.
+    return data == &native_callback && native_callback.calls < 2
+        ? TRUE
+        : FALSE;
+}
+
+void finalize_native_callback(void* data)
+{
+    check(data == &native_callback, "Finalizer called with other data");
+    native_callback.calls = -1;
+}
+
+// C callbacks receive the expression of the cell too (#305).
+void test_native_task_callback(kernel& k)
+{
+    Rf_addTaskCallback(
+        record_native_callback,
+        &native_callback,
+        finalize_native_callback,
+        "native",
+        nullptr
+    );
+
+    check_ok(k.execute("1L + 2L"));
+    check(native_callback.calls == 1, "C callback not called once");
+    check(native_callback.is_call, "Expected the expression of the cell");
+    check(native_callback.visible, "Expected a visible value");
+
+    check_ok(k.execute("invisible(3L)"));
+    check(native_callback.calls == -1, "C callback not finalized");
+}
+
+// The delivery of a value whose print() method fails leaves no value
+// behind (#356).
+void test_failed_delivery(kernel& k)
+{
+    check_ok(k.execute(
+        "print.xeusr_unprintable <- function(x, ...) stop('XEUSR_PRINT')"
+    ));
 
     const auto reply = k.execute(
-        "addTaskCallback(function(...) {\n"
-        "  delayedAssign(\n"
-        "    \"completed\",\n"
-        "    {\n"
-        "      assign(\"xeusr_forced\", TRUE, envir = globalenv())\n"
-        "      stop(\"XEUSR_FLAG\")\n"
-        "    },\n"
-        "    assign.env = .xr.runtime$the$repl\n"
-        "  )\n"
-        "  FALSE\n"
-        "})"
+        "structure(1, class = 'xeusr_unprintable')\n"
+        "2"
     );
     check(reply["status"] == "error", "Expected an error reply");
 
-    check_ok(k.execute(
-        "stopifnot(\n"
-        "  is.null(.xr.runtime$the$repl$value),\n"
-        "  !xeusr_forced\n"
-        ")"
-    ));
-    check_ok(k.execute("rm(xeusr_forced)"));
-    check_ok(k.execute("x"));
+    check_ok(k.execute("stopifnot(is.null(.xr.runtime$the$repl$value))"));
+    check_ok(k.execute("rm(print.xeusr_unprintable)"));
 }
-
 
 // Evaluates user expressions after a cell that publishes nothing, and
 // returns their results: they publish nothing either.
@@ -510,7 +551,8 @@ int main()
         xeus_r::test::run_test("test_several_values", [&] { test_several_values(k); });
         xeus_r::test::run_test("test_silent", [&] { test_silent(k); });
         xeus_r::test::run_test("test_last_value", [&] { test_last_value(k); });
-        xeus_r::test::run_test("test_completion_flag_replaced", [&] { test_completion_flag_replaced(k); });
+        xeus_r::test::run_test("test_native_task_callback", [&] { test_native_task_callback(k); });
+        xeus_r::test::run_test("test_failed_delivery", [&] { test_failed_delivery(k); });
         xeus_r::test::run_test("test_user_expressions_sinks", [&] { test_user_expressions_sinks(k); });
         xeus_r::test::run_test("test_user_expressions_warnings", [&] { test_user_expressions_warnings(k); });
         xeus_r::test::run_test("test_user_expressions_nul", [&] { test_user_expressions_nul(k); });

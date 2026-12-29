@@ -159,6 +159,7 @@ set(XEUS_R_SRC
     src/xr_native_eval.cpp
     src/xr_native_renderer.cpp
     src/xr_repl_driver.cpp
+    src/xr_task_callbacks.cpp
     src/xr_mainloop.cpp
     src/xr_log.cpp
 )

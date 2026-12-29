@@ -2,6 +2,7 @@
 #include "xr_safe.hpp"
 #include "xr_internals.hpp"
 #include "rtools.hpp"
+#include "xr_task_callbacks.hpp"
 
 #include <stdexcept>
 
@@ -26,15 +27,6 @@ namespace xeus_r::r
             );
 
             m_value_symbol = Rf_install("value");
-            m_completed_symbol = Rf_install("completed");
-
-            m_false.emplace(
-                cpp11::safe[Rf_ScalarLogical](FALSE)
-            );
-
-            m_true.emplace(
-                cpp11::safe[Rf_ScalarLogical](TRUE)
-            );
 
             cpp11::safe[Rf_defineVar](
                 m_value_symbol,
@@ -42,15 +34,8 @@ namespace xeus_r::r
                 m_state->data()
             );
 
-            cpp11::safe[Rf_defineVar](
-                m_completed_symbol,
-                m_false->data(),
-                m_state->data()
-            );
-
             // The runtime keeps the state, out of the user's
-            // workspace, and registers the completion callback
-            // (src/r/repl.R).
+            // workspace (src/r/repl.R).
             invoke_runtime_fn("repl_attach", m_state->data());
         });
     }
@@ -67,11 +52,10 @@ namespace xeus_r::r
         });
 
         abort_delivery();
+        task_callbacks::detach();
         m_outer_context = nullptr;
 
         m_state.reset();
-        m_false.reset();
-        m_true.reset();
     }
 
 
@@ -83,9 +67,6 @@ namespace xeus_r::r
             return iteration_status::idle;
         }
 
-        // The delivery ends here, before the flag is read: if reading it
-        // fails, nothing of it is left, neither the state nor the value
-        // (#356).
         m_delivery_state = delivery_state::idle;
 
         Rf_defineVar(
@@ -94,28 +75,7 @@ namespace xeus_r::r
             m_state->data()
         );
 
-        // The completion callback binds a value. Anything else, such as a
-        // promise or an active binding, which reading would run, is code
-        // that replaced the flag: the delivery failed.
-        if (R_GetBindingType(m_completed_symbol, m_state->data()) !=
-            R_BindingTypeValue)
-        {
-            return iteration_status::failed;
-        }
-
-        SEXP completed = R_getVarEx(
-            m_completed_symbol,
-            m_state->data(),
-            FALSE,
-            R_NilValue
-        );
-
-        const bool success =
-            TYPEOF(completed) == LGLSXP &&
-            Rf_xlength(completed) == 1 &&
-            LOGICAL_ELT(completed, 0) == TRUE;
-
-        return success
+        return task_callbacks::end()
             ? iteration_status::completed
             : iteration_status::failed;
     }
@@ -156,7 +116,9 @@ namespace xeus_r::r
     }
 
     const char* repl_driver::deliver(
-        repl::evaluation_result result
+        const repl::evaluation_result& result,
+        bool print,
+        bool shown
     )
     {
         if (!m_state)
@@ -173,38 +135,26 @@ namespace xeus_r::r
             );
         }
 
-        // User code may have removed the completion callback.
-        invoke_runtime_fn("repl_ensure_completion");
-
         Rf_defineVar(
             m_value_symbol,
             result.value,
             m_state->data()
         );
 
-        Rf_defineVar(
-            m_completed_symbol,
-            m_false->data(),
-            m_state->data()
-        );
-
-        const char* code = result.visible
+        m_code = print
             ? "base::as.environment(\"tools:xeus-r\")$.xr.runtime$the$repl$value\n"
             : "base::invisible(base::as.environment(\"tools:xeus-r\")$.xr.runtime$the$repl$value)\n";
+        m_expression = result.expression;
+        m_shown = shown;
 
         if (consume_nested_console())
         {
-            m_nested_console_returned = false;
-            m_deferred_code = code;
             m_delivery_state = delivery_state::deferred;
 
             return " \n";
         }
 
-        m_delivery_state =
-            delivery_state::awaiting_completion;
-
-        return code;
+        return start_delivery();
     }
 
     const char* repl_driver::resume_delivery()
@@ -216,28 +166,32 @@ namespace xeus_r::r
             );
         }
 
-        invoke_runtime_fn("repl_ensure_completion");
+        return start_delivery();
+    }
 
-        Rf_defineVar(
-            m_completed_symbol,
-            m_false->data(),
-            m_state->data()
-        );
+    const char* repl_driver::start_delivery()
+    {
+        // User code may have detached tools:xeus-r, which the expression
+        // reads, or removed the completion callback.
+        invoke_runtime_fn("repl_ensure_api");
+        task_callbacks::attach();
 
-        const char* code = m_deferred_code;
-
-        m_deferred_code = nullptr;
+        task_callbacks::begin(m_expression, m_shown, m_outer_context);
 
         m_delivery_state =
             delivery_state::awaiting_completion;
 
-        return code;
+        return m_code;
     }
 
     void repl_driver::abort_delivery() noexcept
     {
+        task_callbacks::end();
+
         m_delivery_state = delivery_state::idle;
-        m_deferred_code = nullptr;
+        m_code = nullptr;
+        m_expression = nullptr;
+        m_shown = false;
         m_nested_console_returned = false;
     }
 

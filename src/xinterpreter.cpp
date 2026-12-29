@@ -62,6 +62,7 @@
 #include "xr_mainloop.hpp"
 #include "xr_console.hpp"
 #include "xr_windows.hpp"
+#include "xr_task_callbacks.hpp"
 
 namespace xeus_r {
 
@@ -368,6 +369,9 @@ interpreter::interpreter(int argc, char* argv[], session& session)
         setenv("R_CLI_HIDE_CURSOR", "false", 0);
 #endif
     }
+
+    // Before the user's profile, which may register task callbacks.
+    r::task_callbacks::attach();
 
     // When building with Emscripten, pass --no-readline to disable
     // readline support, as r-base is not compiled with readline
