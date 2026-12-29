@@ -98,10 +98,13 @@ api <- list(
   # The structure of a condition, as the kernel publishes that of uncaught
   # errors for frontend extensions (error_data.R): a named list, in version
   # 1 of the format. Its frames are those of the trace the condition
-  # carries, such as rlang's. From a handler of on_uncaught_error(), for
-  # its condition, they are those of the calls that led to the error, with
-  # where each is in the notebook, and the text is its author's, with cli's
-  # markup.
+  # carries, such as rlang's. For an error being signalled, from a handler
+  # of on_uncaught_error() or a calling handler, such as those of
+  # withCallingHandlers() and rlang::try_fetch(), they are those of the
+  # calls that led to the error, with where each is in the notebook, and the
+  # text is its author's, with cli's markup. Those of the code that
+  # established the calling handler are left out. A handler of tryCatch()
+  # runs too late for it.
   error_data = function(cnd) {
     error_data_api(cnd)
   },
