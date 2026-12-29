@@ -179,3 +179,22 @@ def test_demo_classes(kernel):
         assert len(results) == 1, messages
         assert set(results[0]["data"]) == {"text/plain", mime_type}
         assert_idle(kernel, messages)
+
+
+def test_earlier_values(kernel):
+    # A value that is not the cell's last one is rich too, where it is.
+    reply, messages = kernel.execute(
+        'mime_bundle.Earlier <- function(x, ...) list(\n'
+        '  data = list("text/plain" = "earlier", "text/html" = "<b>earlier</b>"),\n'
+        '  metadata = list()\n'
+        ')\n'
+        'structure(1, class = "Earlier")\n'
+        '42L'
+    )
+
+    assert reply["status"] == "ok", reply
+    [display] = of_type(messages, "display_data")
+    assert set(display["data"]) == {"text/plain", "text/html"}
+    [result] = of_type(messages, "execute_result")
+    assert result["data"]["text/plain"] == "[1] 42"
+    assert_idle(kernel, messages)

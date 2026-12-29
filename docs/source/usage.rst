@@ -11,12 +11,25 @@ Start JupyterLab with ``jupyter lab``, or Jupyter Notebook with ``jupyter
 notebook``, and create a notebook with the **xr** kernel, which is listed with
 your R version, for example **R 4.6 (xr)**.
 
+Values
+------
+
+A cell shows the value of each of its expressions, as R's console does, unless
+it is invisible. A package can give a class a rich representation, such as a
+table in HTML, with a method for ``mime_bundle()`` of the `hera
+<https://github.com/r-jupyter/hera>`_ package: `jupyter.display
+<https://github.com/r-jupyter/jupyter.display>`_ does, for data frames and other
+everyday values. Values of these classes are shown richly wherever they are in
+the cell, and the others as ``print()`` shows them. ``print(x)`` always writes
+text.
+
 Plots
 -----
 
-A cell shows its plots together when it ends, after the text it writes and
-before its value. To animate a plot, call ``hera::clear_output(wait = TRUE)``
-before drawing each frame: it shows the previous one until the next is ready.
+A cell shows its plots together when it ends, after its text and its other
+values, and before its last value. To animate a plot, call
+``hera::clear_output(wait = TRUE)`` before drawing each frame: it shows the
+previous one until the next is ready.
 
 These options set the size and look of plots, with ``options()``, or with
 ``hera::cell_options()`` for one cell:

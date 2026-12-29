@@ -5902,6 +5902,254 @@ class KernelShutdownTests(unittest.TestCase):
 
 
 
+def install_hera(directory, version, namespace, code):
+    """Installs a package named hera, for a test, and returns its library, for
+    R_LIBS."""
+    source = os.path.join(directory, "hera")
+    library = os.path.join(directory, "library")
+    os.makedirs(os.path.join(source, "R"))
+    os.makedirs(library)
+
+    with open(os.path.join(source, "DESCRIPTION"), "w") as f:
+        f.write(
+            "Package: hera\n"
+            f"Version: {version}\n"
+            "Title: A hera for Tests\n"
+            "Description: A hera, for a test.\n"
+            "License: MIT\n"
+            "Authors@R: person('A', 'B', role = c('aut', 'cre'),"
+            " email = 'a@b.c')\n"
+        )
+    with open(os.path.join(source, "NAMESPACE"), "w") as f:
+        f.write(namespace)
+    with open(os.path.join(source, "R", "hera.R"), "w") as f:
+        f.write(code)
+
+    subprocess.run(
+        [shutil.which("R"), "CMD", "INSTALL", "-l", library, source],
+        check=True,
+        capture_output=True,
+    )
+
+    return library
+
+
+class VisibleValuesTests(unittest.TestCase):
+    """The visible values of a cell (#239): those whose class has a
+    mime_bundle() method are rich wherever they are in the cell, and the
+    others are printed, except the last one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+
+        library = install_hera(
+            cls.directory.name,
+            version="1.0.0",
+            namespace=(
+                "export(mime_bundle, rich)\n"
+                "S3method(mime_bundle, default)\n"
+                "S3method(mime_bundle, rich)\n"
+            ),
+            code="""
+                mime_bundle <- function(x, ...) UseMethod("mime_bundle")
+                mime_bundle.default <- function(x, ...) {
+                  list(data = list("text/plain" = "default"), metadata = list())
+                }
+                rich <- function(name, run = NULL) {
+                  structure(list(name = name, run = run), class = "rich")
+                }
+                mime_bundle.rich <- function(x, ...) {
+                  if (is.function(x$run)) x$run()
+                  list(
+                    data = list("text/plain" = x$name, "text/html" = "<b>rich</b>"),
+                    metadata = list("text/html" = list(isolated = TRUE))
+                  )
+                }
+            """,
+        )
+
+        cls.km, cls.kc = start_new_kernel(
+            kernel_name="xr", env=dict(os.environ, R_LIBS=library)
+        )
+        cls.addClassCleanup(cls.km.shutdown_kernel, now=True)
+        cls.addClassCleanup(cls.kc.stop_channels)
+
+    def outputs(self, code, status="ok", on_stream=None):
+        """The outputs of a cell, in order: the text of each stream, merged,
+        and the text/plain of each value."""
+        outputs = []
+
+        def hook(msg):
+            kind = msg["msg_type"]
+            content = msg["content"]
+            if kind == "stream":
+                if outputs and outputs[-1][0] == content["name"]:
+                    text = outputs.pop()[1] + content["text"]
+                else:
+                    text = content["text"]
+                outputs.append((content["name"], text))
+                if on_stream is not None:
+                    on_stream(content["text"])
+            elif kind in ("display_data", "execute_result"):
+                data = content["data"]
+                if "text/html" in data:
+                    self.assertEqual(
+                        content["metadata"], {"text/html": {"isolated": True}}
+                    )
+                    kind = f"rich {kind}"
+                if "image/png" in data:
+                    kind = "plot"
+                outputs.append((kind, data["text/plain"]))
+            elif kind == "error":
+                outputs.append((kind, content["evalue"]))
+
+        reply = self.kc.execute_interactive(code, timeout=30, output_hook=hook)
+        self.assertEqual(reply["content"]["status"], status, reply["content"])
+        return outputs
+
+    def test_values_in_order(self):
+        self.assertEqual(
+            self.outputs("""
+                rich("first")
+                42L
+                cat("text\\n")
+                rich("second")
+                invisible(rich("invisible"))
+                x <- rich("assigned")
+                rich("last")
+            """),
+            [
+                ("rich display_data", "first"),
+                ("stdout", "[1] 42\ntext\n"),
+                ("rich display_data", "second"),
+                ("rich execute_result", "last"),
+            ],
+        )
+
+    def test_value_before_invisible_or_printed(self):
+        self.assertEqual(
+            self.outputs('rich("first")\nx <- 1'),
+            [("rich display_data", "first")],
+        )
+        self.assertEqual(
+            self.outputs('rich("first")\n42L'),
+            [("rich display_data", "first"), ("execute_result", "[1] 42")],
+        )
+
+    def test_language_values_are_not_evaluated(self):
+        # Including the empty symbol, which no function can be given.
+        self.assertEqual(
+            self.outputs("""
+                quote(stop("evaluated"))
+                quote(undefined)
+                quote(expr = )
+                1L
+            """),
+            [
+                ("stdout", 'stop("evaluated")\nundefined\n\n'),
+                ("execute_result", "[1] 1"),
+            ],
+        )
+
+    def test_print_is_text(self):
+        [(kind, _)] = self.outputs('for (i in 1:2) print(unclass(rich("x"))$name)')
+        self.assertEqual(kind, "stdout")
+
+    def test_last_value(self):
+        self.assertEqual(
+            self.outputs('rich("first")\n.Last.value$name'),
+            [("rich display_data", "first"), ("execute_result", '[1] "first"')],
+        )
+
+    def test_plots_are_after_earlier_values(self):
+        self.assertEqual(
+            self.outputs('plot(1:3)\nrich("first")\nrich("last")'),
+            [
+                ("rich display_data", "first"),
+                ("plot", "plot without title"),
+                ("rich execute_result", "last"),
+            ],
+        )
+
+    def test_error_after_value(self):
+        self.assertEqual(
+            self.outputs('rich("first")\nstop("no")\nrich("last")', "error"),
+            [("rich display_data", "first"), ("error", "no")],
+        )
+
+    def test_error_in_method(self):
+        # The cell stops there, as when print() fails in R's console.
+        self.assertEqual(
+            self.outputs(
+                'rich("x", function() stop("method"))\ncat("not run")', "error"
+            ),
+            [("error", "method")],
+        )
+        self.assertEqual(self.outputs("42L"), [("execute_result", "[1] 42")])
+
+    def test_output_and_warnings_of_method(self):
+        # A warning shows with its value, not after what follows.
+        code = """
+            rich("x", function() {
+                cat("printed\\n")
+                warning("careful")
+            })
+        """
+        for last, kind in [
+            ("", "rich execute_result"),
+            ('cat("after\\n")', "rich display_data"),
+        ]:
+            with self.subTest(kind):
+                outputs = self.outputs(code + last)
+                self.assertEqual(outputs[0], ("stdout", "printed\n"))
+                self.assertEqual(outputs[1][0], "stderr")
+                self.assertIn("careful", outputs[1][1])
+                self.assertEqual(outputs[2], (kind, "x"))
+                self.assertEqual(
+                    outputs[3:], [("stdout", "after\n")] if last else []
+                )
+                self.assertEqual(self.outputs("invisible()"), [])
+
+    def test_warnings_as_errors_in_method(self):
+        self.outputs("old <- options(warn = 2)")
+        try:
+            [(kind, message)] = self.outputs(
+                'rich("x", function() warning("careful"))\n42L', "error"
+            )
+        finally:
+            self.outputs("options(old)")
+
+        self.assertEqual(kind, "error")
+        self.assertIn("careful", message)
+
+    def test_interrupt_in_method(self):
+        def interrupt(text):
+            if "ready" in text:
+                self.km.interrupt_kernel()
+
+        outputs = self.outputs(
+            """
+            rich("x", function() {
+                cat("ready\\n")
+                Sys.sleep(20)
+            })
+            cat("not run\\n")
+            """,
+            "error",
+            on_stream=interrupt,
+        )
+        # R's interrupt handler also ends the line on stderr.
+        outputs = [output for output in outputs if output != ("stderr", "\n")]
+        self.assertEqual(outputs, [("stdout", "ready\n"), ("error", "Interrupted")])
+        self.assertEqual(self.outputs("42L"), [("execute_result", "[1] 42")])
+
+    def test_silent(self):
+        self.kc.execute('rich("first")\nrich("last")', silent=True)
+        self.assertEqual(self.outputs("42L"), [("execute_result", "[1] 42")])
+
+
 class RuntimeTests(unittest.TestCase):
     """The kernel's R runtime belongs to the kernel: it works without
     hera, and detaching tools:xeus-r leaves the kernel usable. Each test runs its own
@@ -5946,37 +6194,17 @@ class RuntimeTests(unittest.TestCase):
         # A package named hera older than the kernel supports, such as the
         # one bundled with xeus-r 0.11, is ignored, with a warning.
         with tempfile.TemporaryDirectory() as tmp:
-            source = os.path.join(tmp, "hera")
-            library = os.path.join(tmp, "library")
-            os.makedirs(os.path.join(source, "R"))
-            os.makedirs(library)
-
-            with open(os.path.join(source, "DESCRIPTION"), "w") as f:
-                f.write(
-                    "Package: hera\n"
-                    "Version: 0.6.0.9010\n"
-                    "Title: An Old hera\n"
-                    "Description: An old hera, for a test.\n"
-                    "License: MIT\n"
-                    "Authors@R: person('A', 'B', role = c('aut', 'cre'),"
-                    " email = 'a@b.c')\n"
-                )
-            with open(os.path.join(source, "NAMESPACE"), "w") as f:
-                f.write("export(mime_bundle)\nS3method(mime_bundle, default)\n")
-            with open(os.path.join(source, "R", "hera.R"), "w") as f:
-                f.write(
-                    "mime_bundle <- function(x, ...) UseMethod('mime_bundle')\n"
-                    "mime_bundle.default <- function(x, ...) list(\n"
-                    "  data = list('text/plain' = 'old hera'),\n"
-                    "  metadata = list()\n"
-                    ")\n"
-                )
-
-            r = shutil.which("R")
-            subprocess.run(
-                [r, "CMD", "INSTALL", "-l", library, source],
-                check=True,
-                capture_output=True,
+            library = install_hera(
+                tmp,
+                version="0.6.0.9010",
+                namespace="export(mime_bundle)\nS3method(mime_bundle, default)\n",
+                code="""
+                    mime_bundle <- function(x, ...) UseMethod('mime_bundle')
+                    mime_bundle.default <- function(x, ...) list(
+                      data = list('text/plain' = 'old hera'),
+                      metadata = list()
+                    )
+                """,
             )
 
             env = dict(os.environ, R_LIBS=library)
