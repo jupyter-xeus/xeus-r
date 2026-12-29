@@ -5556,7 +5556,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 writeLines(
                     c(
                         'stop("XEUSR_SOURCED_ERROR")',
-                        'cat("XEUSR_CONTINUED\\\\n")',
+                        'cat("XEUSR_CONTINUED\\n")',
                         'invisible(try(stop("XEUSR_LATER_TRY")))'
                     ),
                     file
@@ -6510,6 +6510,98 @@ class TaskCallbackTests(unittest.TestCase):
             )[-2],
             "managed: 1 = 1 TRUE TRUE",
         )
+
+
+class QuitTests(unittest.TestCase):
+    """q() completes its cell, then ends the kernel (#412)."""
+
+    def quit(self, code, queued=()):
+        """Runs `code` in a new kernel. Returns its reply, its messages, and
+        the exit status of the kernel, None if it is still alive."""
+        km, kc = start_new_kernel(kernel_name="xr")
+
+        try:
+            msg_id = kc.execute(code)
+            queued_ids = [kc.execute(other) for other in queued]
+            messages = []
+
+            while True:
+                msg = kc.get_iopub_msg(timeout=30)
+                if msg["parent_header"].get("msg_id") != msg_id:
+                    continue
+                messages.append((msg["msg_type"], msg["content"]))
+                if msg["content"].get("execution_state") == "idle":
+                    break
+
+            reply = kc.get_shell_msg(timeout=30)
+            self.assertEqual(reply["parent_header"]["msg_id"], msg_id)
+
+            if reply["content"]["status"] == "error":
+                return reply["content"], messages, km.provisioner.process.poll()
+
+            status = km.provisioner.process.wait(timeout=30)
+
+            # The cells that follow don't run.
+            while queued_ids:
+                try:
+                    msg = kc.get_iopub_msg(timeout=0.5)
+                except Empty:
+                    break
+                self.assertNotIn(msg["parent_header"].get("msg_id"), queued_ids)
+
+            return reply["content"], messages, status
+        finally:
+            kc.stop_channels()
+            km.shutdown_kernel(now=True)
+
+    def streams(self, messages, name):
+        return "".join(
+            content["text"]
+            for kind, content in messages
+            if kind == "stream" and content["name"] == name
+        )
+
+    def test_quit(self):
+        # What R runs when it quits belongs to the cell, and so does its
+        # last plot.
+        reply, messages, status = self.quit(
+            """
+            .Last <- function() cat("last\\n")
+            local(reg.finalizer(
+              globalenv(), function(e) cat("finalizer\\n"), onexit = TRUE
+            ))
+            plot(1)
+            q()
+            cat("not run\\n")
+            """,
+            queued=["cat('not run either')"],
+        )
+
+        self.assertEqual(reply["status"], "ok", reply)
+        self.assertEqual(
+            reply["payload"], [{"source": "ask_exit", "keepkernel": False}]
+        )
+        self.assertEqual(status, 0)
+        self.assertIn("last\nfinalizer\n", self.streams(messages, "stdout"))
+        self.assertNotIn("not run", self.streams(messages, "stdout"))
+        self.assertEqual(
+            self.streams(messages, "stderr"),
+            "The R session has ended: its objects are gone.\n",
+        )
+        self.assertEqual([kind for kind, _ in messages].count("display_data"), 1)
+
+    def test_quit_status(self):
+        reply, _, status = self.quit("local(quit(status = 3, runLast = FALSE))")
+
+        self.assertEqual(reply["status"], "ok", reply)
+        self.assertEqual(status, 3)
+
+    def test_quit_cancelled(self):
+        # As in R, an error in .Last() cancels q().
+        reply, _, status = self.quit(".Last <- function() stop('stay')\nq()")
+
+        self.assertEqual((reply["status"], reply["evalue"]), ("error", "stay"))
+        self.assertIsNone(status)
 
 
 class StartupProfileTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):

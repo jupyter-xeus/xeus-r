@@ -111,6 +111,11 @@ namespace xeus_r::r
         return repl_step_status::completed;
     }
 
+    void repl_step_leave()
+    {
+        std::longjmp(step_jump, 1);
+    }
+
     void repl_step_end()
     {
         if (step_continuation == nullptr)

@@ -646,6 +646,22 @@ void interpreter::execute_request_impl(
             );
         }
 
+        if (outcome.quit)
+        {
+            m_session.request_end();
+
+            // Frontends that know this payload, such as jupyter_console,
+            // end too, instead of restarting the kernel.
+            reply(xeus::create_successful_reply(
+                nl::json::array({
+                    {{"source", "ask_exit"}, {"keepkernel", false}}
+                }),
+                nl::json::object()
+            ));
+
+            return;
+        }
+
         reply(xeus::create_successful_reply(
             nl::json::array(),
             evaluate_user_expressions(user_expressions)

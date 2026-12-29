@@ -25,6 +25,9 @@ namespace xeus_r::r
 
         std::optional<execution_error> error = std::nullopt;
         std::optional<rendered_value> result = std::nullopt;
+
+        // The code quit R, with q(): the session ends after the reply.
+        bool quit = false;
     };
 
     struct execution_request

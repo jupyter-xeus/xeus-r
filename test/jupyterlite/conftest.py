@@ -7,6 +7,7 @@ transport (the kernel's web worker, xeus-lite), unlike the C++ tests, which
 run the WebAssembly kernel under Node.js.
 """
 
+import contextlib
 import functools
 import http.server
 import io
@@ -158,8 +159,8 @@ class LiteKernel:
 TIMEZONE = "Asia/Tokyo"
 
 
-@pytest.fixture(scope="session")
-def kernel(browser, lite_url):
+@contextlib.contextmanager
+def lite_kernel(browser, lite_url):
     page = browser.new_page(timezone_id=TIMEZONE)
     page.set_default_timeout(TIMEOUT * 1000)
 
@@ -174,3 +175,16 @@ def kernel(browser, lite_url):
 
     page.close()
     assert errors == [], errors
+
+
+@pytest.fixture(scope="session")
+def kernel(browser, lite_url):
+    with lite_kernel(browser, lite_url) as kernel:
+        yield kernel
+
+
+@pytest.fixture
+def own_kernel(browser, lite_url):
+    """A kernel for one test, which ends its R session."""
+    with lite_kernel(browser, lite_url) as kernel:
+        yield kernel

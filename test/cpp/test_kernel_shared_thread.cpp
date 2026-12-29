@@ -424,6 +424,24 @@ void test_failed_delivery(kernel& k)
     check_ok(k.execute("rm(print.xeusr_unprintable)"));
 }
 
+// When R shares the kernel's thread, q() can't end the process: it completes
+// its cell, and the next ones say that the session has ended (#412).
+void test_quit(kernel& k)
+{
+    check_ok(k.execute("q()\n1"));
+    check(k.of_type("execute_result").empty(), "Code run after q()");
+
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto reply = k.execute("1");
+        check(reply["status"] == "error", "Expected an error reply");
+        check(
+            reply["ename"] == "xeusr_session_ended",
+            "Expected the session to have ended"
+        );
+    }
+}
+
 // Evaluates user expressions after a cell that publishes nothing, and
 // returns their results: they publish nothing either.
 nl::json user_expressions(kernel& k, nl::json expressions)
@@ -563,6 +581,8 @@ int main()
 #ifndef _WIN32
         xeus_r::test::run_test("test_unexpected_eof", [&] { test_unexpected_eof(k); });
 #endif
+        // Last: nothing runs after it.
+        xeus_r::test::run_test("test_quit", [&] { test_quit(k); });
     }
     catch (const std::exception& e)
     {

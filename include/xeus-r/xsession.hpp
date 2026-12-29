@@ -32,6 +32,11 @@ namespace xeus_r
         bool dispatch_one();
         void stop();
 
+        // R quits: the kernel ends once it has replied to the request it
+        // is handling. Kernel thread only.
+        void request_end() noexcept;
+        bool end_requested() const noexcept;
+
         void bind_kernel_thread();
 
         bool is_session_thread() const noexcept;
@@ -544,6 +549,10 @@ namespace xeus_r
         std::queue<std::function<void()>> m_kernel_tasks;
 
         bool m_stopping = false;
+
+        // Kernel thread only.
+        bool m_end_requested = false;
+
         bool m_kernel_waiting = false;
 
         bool m_kernel_invocation_active = false;
