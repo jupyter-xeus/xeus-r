@@ -3067,6 +3067,22 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertIn("in a viewer", results[0]["data"]["text/plain"])
         self.assertIn("jupyter.display", results[0]["data"]["text/plain"])
 
+    def test_viewer_image(self):
+        # An image file given to the viewer, as magick does, is shown.
+        reply, messages = self.execute_helper(code="""
+            file <- tempfile(fileext = ".png")
+            png(file, width = 300, height = 300)
+            plot.new()
+            invisible(dev.off())
+            getOption("viewer")(file)
+        """)
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        displays = self.message_contents(messages, "display_data")
+        self.assertEqual(len(displays), 1)
+        png = base64.b64decode(displays[0]["data"]["image/png"])
+        self.assertEqual(png[1:4], b"PNG")
+        self.assertEqual(self.message_contents(messages, "stream"), [])
+
     def test_view_unavailable(self):
         # utils::View() never opens R's data viewer, a window on the
         # kernel's machine: it says what to do instead (#283). The kernel

@@ -66,7 +66,7 @@ a link in the cell's output: the kernel may run on another machine than your
 browser. Files aren't opened, and the output says where they are. The same goes
 for objects that print in the viewer of an IDE, such as gt tables, which the
 `jupyter.display <https://github.com/r-jupyter/jupyter.display>`_ package shows
-in the notebook.
+in the notebook. Images that they give to the viewer, as magick does, are shown.
 
 The ``browser`` and ``viewer`` options do this, and functions that you set in
 your ``.Rprofile`` are kept. If the kernel runs on your computer, on macOS or

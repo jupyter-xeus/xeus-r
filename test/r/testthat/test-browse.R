@@ -61,6 +61,30 @@ test_that("files are not opened: the text says where they are", {
   expect_null(displayed$data)
 })
 
+test_that("the viewer shows image files", {
+  displayed <- local_displayed()
+
+  png <- withr::local_tempfile(fileext = ".PNG")
+  writeBin(as.raw(1:10), png)
+  expect_silent(browse_viewer(png))
+  expect_identical(
+    displayed$data,
+    list(
+      "text/plain" = basename(png),
+      "image/png" = as.raw(1:10)
+    )
+  )
+
+  svg <- withr::local_tempfile(fileext = ".svg", lines = "<svg></svg>")
+  browse_viewer(svg)
+  expect_match(displayed$data[["image/svg+xml"]], "<svg></svg>", fixed = TRUE)
+
+  # A file that isn't there is not shown.
+  displayed$data <- NULL
+  expect_output(browse_viewer("/no/such/file.png"), "/no/such/file.png")
+  expect_null(displayed$data)
+})
+
 test_that("a value that prints in the viewer has a text", {
   withr::local_options(viewer = browse_viewer)
 
