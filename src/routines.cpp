@@ -408,15 +408,14 @@ SEXP xeusr_call_observer(SEXP fn) {
         throw std::invalid_argument("`fn` must be a function");
     }
 
+    const r::suspended_stepping suspended;
+
     Rboolean returned = R_ToplevelExec(
         [](void* data) {
             // Only R's API here: a jump out of Rf_eval() unwinds no C++
             // frame, and R_ToplevelExec() restores the protection stack.
-            //
-            // Not from the global environment: after `s` at the prompt of a
-            // browser() called there, R would step into the function.
             SEXP call = PROTECT(Rf_lang1(static_cast<SEXP>(data)));
-            Rf_eval(call, R_BaseEnv);
+            Rf_eval(call, R_GlobalEnv);
             UNPROTECT(1);
         },
         fn

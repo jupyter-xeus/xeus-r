@@ -4634,6 +4634,67 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             ],
         )
 
+    def test_browser_steps_only_into_user_functions(self):
+        # After s at top level, R steps into the functions called from the
+        # global environment, until c, even in the next cells: not into those
+        # that the kernel calls, nor into active bindings that it reads.
+        self.execute_comm_helper(code="""
+            xeusr_step_f <- function(x) x + 1
+            print.xeusr_step <- function(x, ...) cat("XEUSR_STEP\\n")
+            xeusr_step_x <- structure(1, class = "xeusr_step")
+            xeusr_step_cm <- .xr.api.comm_manager()
+            xeusr_step_cm$register_comm_target(
+                "xeusr_step",
+                function(comm, request) {
+                    xeusr_step_data <<- request$content$data$value
+                }
+            )
+            xeusr_step_stop <- .xr.api.on_browser_prompt(
+                function(frames) xeusr_step_cm$get_comm_info()
+            )
+        """)
+
+        def steps(code, answers):
+            reply, messages, prompts = self.execute_stdin_helper(code, answers)
+            self.assertEqual(reply["content"]["status"], "ok", reply)
+            self.assertEqual(len(prompts), len(answers), prompts)
+            text = "".join(
+                content["text"]
+                for content in self.message_contents(messages, "stream")
+            )
+            return re.findall(r"debugging in: (.*)", text)
+
+        try:
+            # Showing a value.
+            self.assertEqual(steps("browser()\nxeusr_step_x", ["s"]), [])
+
+            # A comm message, then reading the code of the next cell.
+            comm_id = "xeusr-step"
+            self.send_comm_message("comm_open", {
+                "comm_id": comm_id,
+                "target_name": "xeusr_step",
+                "data": {"value": "XEUSR_STEP_DATA"},
+            })
+            self.assertEqual(
+                steps("xeusr_step_f(1)", ["c"]), ["xeusr_step_f(1)"]
+            )
+            self.assertEqual(
+                steps("browser()\nxeusr_step_f(2)", ["s", "s"]),
+                ["xeusr_step_f(2)"],
+            )
+            self.assertEqual(steps("browser()", ["c"]), [])
+            self.execute_comm_helper(
+                code='stopifnot(xeusr_step_data == "XEUSR_STEP_DATA")'
+            )
+        finally:
+            # Still stepping if the test failed.
+            self.execute_stdin_helper("browser()", ["c"])
+            self.execute_comm_helper(code="""
+                xeusr_step_stop()
+                xeusr_step_cm$unregister_comm_target("xeusr_step")
+                rm(list = ls(pattern = "xeusr_step"))
+            """)
+
     def test_browser_prompt_top_level(self):
         self.assert_browser_prompts(
             "browser()", ["c"], ["stopped", "goes on"]
