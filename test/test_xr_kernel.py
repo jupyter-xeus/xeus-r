@@ -3030,6 +3030,43 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         reply, _ = self.execute_helper(code="1 + 1")
         self.assertEqual(reply["content"]["status"], "ok", reply["content"])
 
+    def test_browse_url(self):
+        # Web addresses are links in the cell's output: no browser opens on
+        # the kernel's machine (#413).
+        for code, address, local in (
+            (
+                "browseURL('https://www.r-project.org')",
+                "https://www.r-project.org",
+                False,
+            ),
+            ("help.start()", "http://127.0.0.1:", True),
+        ):
+            with self.subTest(code=code):
+                reply, messages = self.execute_helper(code=code)
+                self.assertEqual(
+                    reply["content"]["status"], "ok", reply["content"]
+                )
+                displays = self.message_contents(messages, "display_data")
+                self.assertEqual(len(displays), 1)
+                data = displays[0]["data"]
+                self.assertIn(f'<a href="{address}', data["text/html"])
+                self.assertTrue(data["text/plain"].startswith(address))
+                self.assertEqual(
+                    "machine that runs the kernel" in data["text/plain"], local
+                )
+
+    def test_viewer(self):
+        # A value that prints in a viewer says so, rather than leaving an
+        # empty output (#415).
+        reply, messages = self.execute_helper(
+            code="htmltools::browsable(htmltools::tags$b('x'))"
+        )
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        results = self.message_contents(messages, "execute_result")
+        self.assertEqual(len(results), 1)
+        self.assertIn("in a viewer", results[0]["data"]["text/plain"])
+        self.assertIn("jupyter.display", results[0]["data"]["text/plain"])
+
     def test_view_unavailable(self):
         # utils::View() never opens R's data viewer, a window on the
         # kernel's machine: it says what to do instead (#283). The kernel

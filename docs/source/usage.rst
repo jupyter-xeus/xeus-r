@@ -58,6 +58,24 @@ the plots of the next cells instead of the notebook, until ``dev.off()``.
 ggplot2 plots are objects, and need none of this: ``p + geom_smooth()`` works in
 any cell.
 
+Web pages
+---------
+
+R code that opens a web page, such as ``browseURL()`` or ``help.start()``, shows
+a link in the cell's output: the kernel may run on another machine than your
+browser. Files aren't opened, and the output says where they are. The same goes
+for objects that print in the viewer of an IDE, such as gt tables, which the
+`jupyter.display <https://github.com/r-jupyter/jupyter.display>`_ package shows
+in the notebook.
+
+The ``browser`` and ``viewer`` options do this, and functions that you set in
+your ``.Rprofile`` are kept. If the kernel runs on your computer, on macOS or
+Linux, this code in a cell opens pages in your browser again:
+
+.. code-block:: r
+
+   options(browser = Sys.getenv("R_BROWSER"))
+
 History
 -------
 

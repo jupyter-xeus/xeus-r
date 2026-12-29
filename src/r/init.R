@@ -139,6 +139,7 @@ init_options <- function() {
   }
 
   init_pager()
+  init_browse()
 
   repos <- getOption('repos')
   if (identical(repos, c(CRAN = '@CRAN@'))) {
