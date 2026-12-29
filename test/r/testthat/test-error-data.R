@@ -87,7 +87,9 @@ test_that("the bundle is the data under its MIME type", {
   bundle <- error_data_bundle(simpleError("boom"), cell = new.env())
   data <- jsonlite::fromJSON(bundle$data, simplifyVector = FALSE)
 
-  expect_named(data, "application/vnd.r-jupyter.error+json")
+  expect_named(data, c("application/vnd.r-jupyter.error+json", "text/plain"))
+  # The error that follows has the text.
+  expect_identical(data[["text/plain"]], "")
   data <- data[[1L]]
   expect_identical(data$version, 1L)
   expect_identical(data$ename, "simpleError")

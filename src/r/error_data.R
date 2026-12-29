@@ -222,6 +222,9 @@ error_data_condition_trace <- function(cnd) {
 # The display_data bundle of an uncaught error, as JSON data and metadata,
 # or NULL when the data is not wanted or cannot be made. Called by the host
 # when the cell ends, before it publishes the error.
+#
+# Its text is empty: the error that follows has it. Without a text, VS Code
+# and Quarto show a notice that they cannot display the data (#407).
 error_data_bundle <- function(cnd, cell = the$cell) {
   if (!inherits(cnd, "error") || !error_data_enabled()) {
     return(NULL)
@@ -229,8 +232,8 @@ error_data_bundle <- function(cnd, cell = the$cell) {
 
   tryCatch(
     {
-      data <- list(error_data(cnd, cell))
-      names(data) <- error_data_mime_type
+      data <- list(error_data(cnd, cell), "")
+      names(data) <- c(error_data_mime_type, "text/plain")
 
       list(
         data = to_json(data, null = "null"),

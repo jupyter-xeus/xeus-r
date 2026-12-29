@@ -4657,7 +4657,12 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 )
 
                 bundle = outputs[0]["content"]["data"]
-                self.assertEqual(list(bundle), [self.ERROR_DATA_MIME_TYPE])
+                self.assertEqual(
+                    set(bundle),
+                    {self.ERROR_DATA_MIME_TYPE, "text/plain"},
+                )
+                # Empty: the error has the text.
+                self.assertEqual(bundle["text/plain"], "")
 
                 data = bundle[self.ERROR_DATA_MIME_TYPE]
                 error = outputs[1]["content"]
