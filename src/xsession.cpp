@@ -114,6 +114,16 @@ void session::stop()
     m_kernel_cv.notify_all();
 }
 
+void session::request_end() noexcept
+{
+    m_end_requested = true;
+}
+
+bool session::end_requested() const noexcept
+{
+    return m_end_requested;
+}
+
 void session::defer_kernel(std::function<void()> task)
 {
     std::lock_guard<std::mutex> lock(m_mutex);

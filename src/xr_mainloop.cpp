@@ -61,6 +61,8 @@ namespace
         bool cell_started = false;
         bool evaluation_in_progress = false;
         bool terminated = false;
+        // R quit, but the process goes on: see quit().
+        bool ended = false;
         bool rendering_in_progress = false;
         bool restore_failure_reported = false;
 
@@ -536,6 +538,61 @@ namespace
             return kernel_thread == nullptr;
         }
 
+        // R is quitting, with q(): R has run .Last() and the exit finalizers,
+        // and the process exits when this returns. Completes the request
+        // that quits, and ends the kernel once it has sent the reply.
+        //
+        // When R shares the kernel thread (WebAssembly), nothing can exit
+        // nor restart the kernel: it stays, and refuses to run more code.
+        void quit()
+        {
+            // The kernel ends for another reason, or R quits outside of an
+            // execution request.
+            if (terminated || !pending)
+            {
+                return;
+            }
+
+            if (cell_started)
+            {
+                try
+                {
+                    // The cell's last plot.
+                    r::cell_end();
+                }
+                catch (...)
+                {
+                    // R quits anyway.
+                }
+            }
+
+            REprintf("The R session has ended: its objects are gone.\n");
+
+            r::execution_outcome outcome{r::execution_status::completed};
+            outcome.quit = true;
+
+            pending->completion.set_value(std::move(outcome));
+            pending.reset();
+
+            if (shares_kernel_thread())
+            {
+                ended = true;
+                return;
+            }
+
+#ifdef _WIN32
+            xeus_r::windows::stop_interrupt_watcher();
+#endif
+
+            // Until the kernel thread has ended.
+            while (session.dispatch_one())
+            {
+            }
+
+            kernel_thread->join();
+            terminated = true;
+        }
+
         void shutdown()
         {
             if (terminated)
@@ -572,6 +629,36 @@ namespace
 
     // Accessed exclusively from the R thread.
     native_console_state* native_console = nullptr;
+
+    // Runs when R exits.
+    void on_exit(SEXP)
+    {
+        try
+        {
+            native_console->quit();
+        }
+        catch (const std::exception& e)
+        {
+            std::cerr << "Native REPL: " << e.what() << std::endl;
+        }
+
+        if (native_console->ended)
+        {
+            xeus_r::r::repl_step_leave();
+        }
+    }
+
+    // R runs exit finalizers from the last registered to the first: register
+    // this one early, so that the output of the others belongs to the cell.
+    void register_exit_finalizer()
+    {
+        r::safe_execute([]() {
+            cpp11::sexp key = cpp11::safe[R_NewEnv](R_EmptyEnv, FALSE, 0);
+
+            cpp11::safe[R_PreserveObject](key.data());
+            cpp11::safe[R_RegisterCFinalizerEx](key.data(), on_exit, TRUE);
+        });
+    }
 
     int return_input(
         const char* code,
@@ -735,6 +822,8 @@ void xeus_r::r::run_native_mainloop(
     state.nested_read_console =
         r::console::set_reader(native_read_console);
 
+    register_exit_finalizer();
+
     run_Rmainloop();
 
     // The native R mainloop owns process termination.
@@ -765,6 +854,7 @@ void xeus_r::r::start_stepping_repl(session& session)
         r::console::set_reader(native_read_console);
 
     r::repl_step_initialize();
+    register_exit_finalizer();
 
 }
 
@@ -785,6 +875,21 @@ xeus_r::r::execution_outcome xeus_r::r::execute_native(
                 throw std::logic_error(
                     "Native mainloop is not active"
                 );
+            }
+
+            if (native_console->ended)
+            {
+                completion.set_value(execution_outcome{
+                    execution_status::evaluation_error,
+                    execution_error{
+                        "xeusr_session_ended",
+                        "The R session has ended. Restart the kernel to "
+                        "start a new one.",
+                        {}
+                    }
+                });
+
+                return;
             }
 
             if (native_console->pending)

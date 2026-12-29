@@ -23,6 +23,15 @@ everyday values. Values of these classes are shown richly wherever they are in
 the cell, and the others as ``print()`` shows them. ``print(x)`` always writes
 text.
 
+Quitting R
+----------
+
+``q()`` ends the R session as it does in R: it runs ``.Last()``, the cell
+completes, and the cells that follow don't run. Jupyter then starts a new,
+empty session, and JupyterLab says that the kernel appears to have died. In
+JupyterLite, where nothing starts a new session, restart the kernel from the
+Kernel menu.
+
 Plots
 -----
 

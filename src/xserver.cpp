@@ -7,6 +7,8 @@
 * The full license is in the file LICENSE, distributed with this software.  *
 ****************************************************************************/
 
+#include <chrono>
+#include <thread>
 #include <utility>
 
 #include "xeus-r/xserver.hpp"
@@ -56,6 +58,17 @@ namespace xeus_r
             // All request handlers have returned.
             // Native objects can now be safely destroyed.
             m_session.drain_kernel();
+
+            // The requests that wait get no reply: R is gone.
+            if (m_session.end_requested())
+            {
+                // xeus-zmq's publisher thread drops the messages it has not
+                // sent when it stops, usually the idle status of the last
+                // request, and doesn't say when it has sent them.
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+                set_request_stop(true);
+            }
         }
 
         stop_channels();

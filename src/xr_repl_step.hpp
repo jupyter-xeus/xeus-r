@@ -43,6 +43,11 @@ namespace xeus_r::r
     // the caller across this call when it is reached through R code.
     repl_step_status repl_step();
 
+    // Leaves the current step, which returns toplevel_jump, without
+    // unwinding R's contexts: only for an R session that ends, and that
+    // must not exit the process.
+    [[noreturn]] void repl_step_leave();
+
     // Ends the R session as run_Rmainloop() does at the end of console
     // input (end_Rmainloop()): runs .Last, the exit finalizers, and
     // exits the process. R code run there can jump to top level: as with

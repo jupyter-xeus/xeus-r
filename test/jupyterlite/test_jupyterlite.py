@@ -211,3 +211,20 @@ def test_earlier_values(kernel):
     [result] = of_type(messages, "execute_result")
     assert result["data"]["text/plain"] == "[1] 42"
     assert_idle(kernel, messages)
+
+
+def test_quit(own_kernel):
+    # Nothing restarts the kernel here: the cell completes, and the next ones
+    # say what to do (#412).
+    reply, messages = own_kernel.execute('cat("before\\n"); q(); cat("after\\n")')
+
+    assert reply["status"] == "ok", reply
+    assert stream_text(messages, "stdout") == "before\n"
+    assert "The R session has ended" in stream_text(messages, "stderr")
+
+    for _ in range(2):
+        reply, messages = own_kernel.execute("1")
+
+        assert reply["ename"] == "xeusr_session_ended", reply
+        assert "Restart the kernel" in reply["evalue"]
+        assert of_type(messages, "status")[-1]["execution_state"] == "idle"
