@@ -18,12 +18,12 @@ plot_option_defaults <- list(
 # The plot options in effect now, without their jupyter.plot_ prefix.
 #
 # Warns about the repr.plot.* options that are used (plot_option()), all in
-# one warning.
+# one warning, unless jupyter.plot_repr_options is TRUE.
 plot_options <- function() {
   names <- names(plot_option_defaults)
   deprecated <- Filter(plot_option_is_repr, names)
 
-  if (length(deprecated)) {
+  if (length(deprecated) && !isTRUE(getOption("jupyter.plot_repr_options"))) {
     # Plots are often rendered as the cell ends, after R has printed its
     # deferred warnings: print this one at once, in the cell's output.
     rlang::local_options(warn = 1)
@@ -40,6 +40,9 @@ plot_options <- function() {
 # Notebooks written for IRkernel, and for earlier versions of xeus-r, set
 # repr's repr.plot.* options instead. Their value is used as long as the
 # jupyter.plot_* option keeps its default value.
+#
+# The jupyter.plot_repr_options option says what to do with them: TRUE uses them
+# without a warning, FALSE ignores them. Unset, they are used with a warning.
 plot_option <- function(name) {
   if (plot_option_is_repr(name)) {
     getOption(plot_option_repr_name(name))
@@ -49,11 +52,18 @@ plot_option <- function(name) {
 }
 
 # TRUE if plot option `name` takes its value from repr's option.
+#
+# repr sets its options to its defaults when it is loaded, by skimr for example:
+# they are the kernel's too, so an option that has its default is ignored.
 plot_option_is_repr <- function(name) {
-  default <- plot_option_defaults[[name]]
+  if (isFALSE(getOption("jupyter.plot_repr_options"))) {
+    return(FALSE)
+  }
 
-  !is.null(getOption(plot_option_repr_name(name))) &&
-    identical(getOption(name, default), default)
+  default <- plot_option_defaults[[name]]
+  repr <- getOption(plot_option_repr_name(name), default)
+
+  !identical(repr, default) && identical(getOption(name, default), default)
 }
 
 # Warns that the options `old` are deprecated in favour of `new`, as
