@@ -498,7 +498,7 @@ namespace
                 //
                 // No nontrivially destructible automatic objects
                 // may remain live across this call.
-                auto result = repl.evaluate_next();
+                const auto result = repl.evaluate_next();
 
                 evaluation_in_progress = false;
 
@@ -509,31 +509,24 @@ namespace
                     pending->silent
                 );
 
-                switch (delivery)
+                if (delivery == r::result_delivery::display_data ||
+                    delivery == r::result_delivery::execute_result)
                 {
-                    case r::result_delivery::invisible:
-                        result.visible = false;
-                        break;
-
-                    case r::result_delivery::native_print:
-                        result.visible = true;
-                        break;
-
-                    case r::result_delivery::display_data:
-                    case r::result_delivery::execute_result:
-                        pending_render = result.value;
-                        pending_display =
-                            delivery == r::result_delivery::display_data;
-                        result.visible = false;
-                        break;
+                    pending_render = result.value;
+                    pending_display =
+                        delivery == r::result_delivery::display_data;
                 }
 
                 // Expression evaluation completed successfully.
                 // Native result delivery starts a new diagnostic scope.
                 r::conditions_reset();
 
-                return r::safe_execute([this, result]() {
-                    return driver.deliver(result);
+                return r::safe_execute([this, result, delivery]() {
+                    return driver.deliver(
+                        result,
+                        delivery == r::result_delivery::native_print,
+                        delivery != r::result_delivery::invisible
+                    );
                 });
             }
         }

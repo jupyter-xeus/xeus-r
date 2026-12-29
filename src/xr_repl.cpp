@@ -222,7 +222,8 @@ repl::evaluation_result repl::result() const
 
     return {
         VECTOR_ELT(m_result_slot->data(), 0),
-        m_result_visible
+        m_result_visible,
+        VECTOR_ELT(m_expressions->data(), m_index - 1)
     };
 }
 

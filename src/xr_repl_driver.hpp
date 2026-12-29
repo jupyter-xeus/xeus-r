@@ -31,7 +31,14 @@ namespace xeus_r::r
         void initialize();
         void shutdown();
 
-        const char* deliver(repl::evaluation_result result);
+        // Hands a value back to R's REPL, which prints it when `print` is
+        // true. `shown` says whether the user sees the value, printed by R
+        // or shown by the kernel: it is what task callbacks receive.
+        const char* deliver(
+            const repl::evaluation_result& result,
+            bool print,
+            bool shown
+        );
 
         iteration_status check_completion();
 
@@ -53,13 +60,11 @@ namespace xeus_r::r
         bool consume_nested_console() noexcept;
 
     private:
+        const char* start_delivery();
+
         std::optional<cpp11::sexp> m_state;
 
         SEXP m_value_symbol = R_NilValue;
-        SEXP m_completed_symbol = R_NilValue;
-
-        std::optional<cpp11::sexp> m_false;
-        std::optional<cpp11::sexp> m_true;
 
         enum class delivery_state
         {
@@ -70,7 +75,10 @@ namespace xeus_r::r
 
         delivery_state m_delivery_state = delivery_state::idle;
 
-        const char* m_deferred_code = nullptr;
+        // The expression that hands the value back, and what it stands for.
+        const char* m_code = nullptr;
+        SEXP m_expression = nullptr;
+        bool m_shown = false;
 
         bool m_nested_console_returned = false;
         const void* m_outer_context = nullptr;

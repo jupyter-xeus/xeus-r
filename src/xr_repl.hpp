@@ -54,6 +54,8 @@ namespace xeus_r::r
         {
             SEXP value;
             bool visible;
+            // The cell's expression, protected until clear().
+            SEXP expression;
         };
 
         evaluation_result evaluate_next();

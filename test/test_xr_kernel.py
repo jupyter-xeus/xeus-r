@@ -5722,6 +5722,42 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         self.assertIn("[1] TRUE", self.stream_text(messages, "stdout"))
         self.assert_show_error_messages("TRUE")
 
+    def test_task_callbacks_browser(self):
+        # A callback receives what is typed at a browser() prompt as it is,
+        # including while R prints a value (#305).
+        self.assert_execute_ok("""
+            seen <- character()
+            print.xeusr_browse <- function(x, ...) browser()
+            invisible(addTaskCallback(function(expr, value, ok, visible) {
+              seen <<- c(seen, paste(deparse(expr)[1], visible))
+              TRUE
+            }, name = "browse"))
+            seen <- character()
+        """)
+
+        try:
+            reply, _, _ = self.execute_stdin_helper(
+                "structure(1, class = 'xeusr_browse')\n2",
+                ["10 + 1", "c"],
+            )
+            self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+            messages = self.assert_execute_ok("writeLines(seen)")
+            self.assertEqual(
+                self.stream_text(messages, "stdout").splitlines(),
+                [
+                    "seen <- character() FALSE",
+                    "10 + 1 TRUE",
+                    'structure(1, class = "xeusr_browse") TRUE',
+                    "2 TRUE",
+                ],
+            )
+        finally:
+            self.execute_helper(
+                code="invisible(removeTaskCallback('browse'))\n"
+                "rm(print.xeusr_browse, seen)"
+            )
+
     def test_native_error_presentation_recover(self):
 
         try:
@@ -6288,6 +6324,192 @@ class RuntimeTests(unittest.TestCase):
         finally:
             kc.stop_channels()
             km.shutdown_kernel(now=True)
+
+
+class TaskCallbackTests(unittest.TestCase):
+    """Task callbacks receive the expressions of the cells, and whether
+    their value is shown, as in R's console (#305)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.directory.cleanup)
+
+        # `seen` has a line for each call of a callback made by record().
+        profile = os.path.join(cls.directory.name, "profile.R")
+        with open(profile, "w") as file:
+            file.write("""
+                seen <- character()
+                record <- function(name) {
+                  force(name)
+                  function(expr, value, ok, visible) {
+                    line <- paste0(
+                      name, ": ", paste(deparse(expr), collapse = ""),
+                      " = ", paste(format(value), collapse = " "),
+                      " ", ok, " ", visible
+                    )
+                    seen <<- c(seen, line)
+                    TRUE
+                  }
+                }
+                addTaskCallback(record("profile"), name = "profile")
+            """)
+
+        library = install_hera(
+            cls.directory.name,
+            version="1.0.0",
+            namespace=(
+                "export(mime_bundle)\n"
+                "S3method(mime_bundle, default)\n"
+                "S3method(mime_bundle, rich)\n"
+            ),
+            code="""
+                mime_bundle <- function(x, ...) UseMethod("mime_bundle")
+                mime_bundle.default <- function(x, ...) NULL
+                mime_bundle.rich <- function(x, ...) {
+                  list(data = list("text/plain" = "rich"), metadata = list())
+                }
+            """,
+        )
+
+        cls.km, cls.kc = start_new_kernel(
+            kernel_name="xr",
+            env=dict(os.environ, R_LIBS=library, R_PROFILE_USER=profile),
+        )
+        cls.addClassCleanup(cls.km.shutdown_kernel, now=True)
+        cls.addClassCleanup(cls.kc.stop_channels)
+
+    def run_cell(self, code, status="ok", **kwargs):
+        text = []
+
+        def hook(msg):
+            if msg["msg_type"] == "stream":
+                text.append(msg["content"]["text"])
+
+        reply = self.kc.execute_interactive(
+            code, timeout=30, output_hook=hook, **kwargs
+        )
+        self.assertEqual(reply["content"]["status"], status, reply["content"])
+        return "".join(text)
+
+    def seen(self, code, **kwargs):
+        """What the callbacks receive for the expressions of a cell."""
+        self.run_cell("seen <- character()", silent=True)
+        # Forget the callbacks of the line above.
+        self.run_cell("seen <- character()\n" + code, **kwargs)
+        lines = self.run_cell("writeLines(seen)").splitlines()
+
+        self.assertEqual(lines[0], "profile: seen <- character() =  TRUE FALSE")
+        return lines[1:]
+
+    def test_arguments(self):
+        # Also covers a callback registered before the kernel's first cell.
+        self.assertEqual(
+            self.seen("1 + 2\nx <- 3\nx\n'a'\ninvisible(4)\n{ 5; 6 }"),
+            [
+                "profile: 1 + 2 = 3 TRUE TRUE",
+                "profile: x <- 3 = 3 TRUE FALSE",
+                "profile: x = 3 TRUE TRUE",
+                'profile: "a" = a TRUE TRUE',
+                "profile: invisible(4) = 4 TRUE FALSE",
+                "profile: {    5    6} = 6 TRUE TRUE",
+            ],
+        )
+
+    def test_rich_values(self):
+        value = 'structure("v", class = "rich")'
+        line = f"profile: {value} = v TRUE TRUE"
+
+        self.assertEqual(self.seen(f"{value}\n{value}"), [line, line])
+
+    def test_silent(self):
+        # The value is not shown.
+        self.assertEqual(
+            self.seen("1 + 2", silent=True), ["profile: 1 + 2 = 3 TRUE FALSE"]
+        )
+
+    def test_errors(self):
+        # As in R, callbacks don't run for an expression that fails, or
+        # whose value can't be printed.
+        self.run_cell("print.unprintable <- function(x, ...) stop('no')")
+
+        self.assertEqual(
+            self.seen("1\nstop('no')\n2", status="error"),
+            ["profile: 1 = 1 TRUE TRUE"],
+        )
+        self.assertEqual(
+            self.seen("structure(1, class = 'unprintable')\n2", status="error"),
+            [],
+        )
+        self.assertEqual(self.seen("3"), ["profile: 3 = 3 TRUE TRUE"])
+
+    def test_register_and_remove(self):
+        self.assertEqual(
+            self.seen(
+                "invisible(addTaskCallback(record('new'), name = 'new'))\n"
+                "1\n"
+                "invisible(removeTaskCallback('new'))\n"
+                "2"
+            )[1:],
+            [
+                "new: invisible(addTaskCallback(record(\"new\"), name = \"new\"))"
+                " = 3 TRUE FALSE",
+                "profile: 1 = 1 TRUE TRUE",
+                "new: 1 = 1 TRUE TRUE",
+                "profile: invisible(removeTaskCallback(\"new\")) = TRUE TRUE FALSE",
+                "profile: 2 = 2 TRUE TRUE",
+            ],
+        )
+
+    def test_callbacks_that_change_the_callbacks(self):
+        # The first one registers another, which R runs at once, and
+        # removes itself; the other ends by returning FALSE.
+        lines = self.seen(
+            """
+            invisible(addTaskCallback(function(...) {
+              addTaskCallback(function(...) {
+                record("second")(...)
+                FALSE
+              })
+              record("first")(...)
+              removeTaskCallback("first")
+              TRUE
+            }, name = "first"))
+            1
+            """
+        )
+
+        self.assertEqual(
+            [line.split(":")[0] for line in lines],
+            ["profile", "first", "second", "profile"],
+        )
+        self.assertIn("addTaskCallback(function(...)", lines[2])
+        self.assertEqual(lines[3], "profile: 1 = 1 TRUE TRUE")
+        self.assertEqual(
+            self.run_cell("writeLines(getTaskCallbackNames())"),
+            "xeus_r_repl_completion\nprofile\n",
+        )
+
+    def test_failing_callback(self):
+        # R removes a callback that fails.
+        self.assertEqual(
+            self.seen("invisible(addTaskCallback(function(...) stop('no')))\n1")[-1],
+            "profile: 1 = 1 TRUE TRUE",
+        )
+        self.assertEqual(
+            self.run_cell("cat(length(getTaskCallbackNames()))"), "2"
+        )
+
+    def test_task_callback_manager(self):
+        self.assertEqual(
+            self.seen(
+                "manager <- taskCallbackManager()\n"
+                "invisible(manager$add(record('managed')))\n"
+                "1\n"
+                "invisible(removeTaskCallback('R-taskCallbackManager'))"
+            )[-2],
+            "managed: 1 = 1 TRUE TRUE",
+        )
 
 
 class StartupProfileTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
