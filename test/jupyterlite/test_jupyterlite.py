@@ -34,6 +34,19 @@ def assert_idle(kernel, messages):
     assert of_type(messages, "execute_result")[0]["data"]["text/plain"] == "[1] 42"
 
 
+def test_timezone(kernel):
+    # R knows the browser's time zone, and doesn't warn about it (#410).
+    # First: R would only warn once, the first time that it formats a time.
+    reply, messages = kernel.execute("""
+        writeLines(c(format(as.POSIXct(0), "%H:%M %Z"), Sys.timezone()))
+    """)
+
+    assert reply["status"] == "ok", reply
+    assert stream_text(messages, "stdout") == "09:00 JST\nAsia/Tokyo\n"
+    assert stream_text(messages, "stderr") == ""
+    assert_idle(kernel, messages)
+
+
 def test_result(kernel):
     reply, messages = kernel.execute("1 + 1")
 

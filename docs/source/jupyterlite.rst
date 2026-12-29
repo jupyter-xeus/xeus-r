@@ -26,6 +26,9 @@ The package list depends on the deployment. For example, the demo
 includes ``dplyr`` and ``htmltools`` through its WebAssembly build
 environment, but does not install ``plotly``.
 
+Times are in the time zone of your browser. To use another one, set it with
+``Sys.setenv(TZ = "UTC")``, for example.
+
 Build your own site
 -------------------
 

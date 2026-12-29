@@ -63,6 +63,9 @@
 #include "xr_console.hpp"
 #include "xr_windows.hpp"
 #include "xr_task_callbacks.hpp"
+#ifdef __EMSCRIPTEN__
+#include "xr_timezone_wasm.hpp"
+#endif
 
 namespace xeus_r {
 
@@ -379,6 +382,8 @@ interpreter::interpreter(int argc, char* argv[], session& session)
     // The remaining flags are --vanilla without --no-site-file and
     // --no-init-file, so that Rprofile.site and .Rprofile are still read.
 #ifdef __EMSCRIPTEN__
+    set_browser_timezone();
+
     const char* argvNew[] = {"--no-readline", "--no-save", "--no-restore", "--no-environ"};
     Rf_initEmbeddedR(sizeof(argvNew) / sizeof(argvNew[0]), const_cast<char**>(argvNew));
 #elif defined(_WIN32)
