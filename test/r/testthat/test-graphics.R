@@ -247,6 +247,35 @@ test_that("plots ignore repr.plot.* options that have repr's defaults", {
   expect_identical(opts$height, 7)
 })
 
+test_that("jupyter.plot_repr_options = TRUE uses repr.plot.* without a warning", {
+  withr::local_options(
+    jupyter.plot_width = NULL,
+    jupyter.plot_height = 4,
+    jupyter.plot_repr_options = TRUE,
+    repr.plot.width = 3,
+    repr.plot.height = 9,
+    lifecycle_verbosity = "warning"
+  )
+
+  expect_no_warning(opts <- plot_options())
+  expect_identical(opts$width, 3)
+  # The kernel's own options still come first.
+  expect_identical(opts$height, 4)
+})
+
+test_that("jupyter.plot_repr_options = FALSE ignores repr.plot.* options", {
+  withr::local_options(
+    jupyter.plot_width = NULL,
+    jupyter.plot_repr_options = FALSE,
+    repr.plot.width = 3,
+    lifecycle_verbosity = "warning"
+  )
+
+  expect_no_warning(width <- plot_options()$width)
+  expect_identical(width, 7)
+  expect_identical(graphics_device_size()$width, 7)
+})
+
 test_that("a plot that cannot be rendered is an error naming the plot size", {
   withr::local_options(
     jupyter.plot_width = 2,

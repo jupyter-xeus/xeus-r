@@ -2955,6 +2955,32 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             self.assertIn(f"`repr.plot.{name}`", stderr)
             self.assertIn(f"`jupyter.plot_{name}`", stderr)
 
+    def test_graphics_repr_plot_options_choice(self):
+        # jupyter.plot_repr_options uses repr's plot options, or ignores
+        # them, without a warning.
+        for choice, width in (("TRUE", 100), ("FALSE", 175)):
+            with self.subTest(choice=choice):
+                reply, messages = self.execute_helper(code=f"""
+                    .xr.api.cell_options(
+                        jupyter.plot_repr_options = {choice},
+                        repr.plot.width = 4,
+                        jupyter.plot_res = 50,
+                        lifecycle_verbosity = "warning"
+                    )
+                    plot(1:3)
+                """)
+
+                self.assertEqual(
+                    reply["content"]["status"], "ok", reply["content"]
+                )
+                displays = self.message_contents(messages, "display_data")
+                self.assertEqual(len(displays), 1)
+                self.assertEqual(
+                    displays[0]["metadata"]["image/png"],
+                    {"width": width, "height": 175},
+                )
+                self.assertEqual(self.message_contents(messages, "stream"), [])
+
     def test_graphics_repr_plot_defaults(self):
         # Loading repr sets its plot options to their defaults: a plot
         # doesn't warn about options that the user didn't set (#414).
