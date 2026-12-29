@@ -165,7 +165,10 @@ set(XEUS_R_SRC
 )
 
 if(EMSCRIPTEN)
-    list(APPEND XEUS_R_SRC src/xinterpreter_wasm.cpp)
+    list(APPEND XEUS_R_SRC
+        src/xinterpreter_wasm.cpp
+        src/xr_timezone_wasm.cpp
+    )
 endif()
 
 # The kernel's R runtime: src/r/*.R, embedded in the kernel, which sources

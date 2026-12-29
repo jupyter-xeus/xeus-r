@@ -153,9 +153,14 @@ class LiteKernel:
         return result["reply"], result["messages"]
 
 
+# The time zone of the browser: with no daylight saving time, and neither UTC
+# nor the time zone of a machine that is likely to run the tests.
+TIMEZONE = "Asia/Tokyo"
+
+
 @pytest.fixture(scope="session")
 def kernel(browser, lite_url):
-    page = browser.new_page()
+    page = browser.new_page(timezone_id=TIMEZONE)
     page.set_default_timeout(TIMEOUT * 1000)
 
     errors = []
