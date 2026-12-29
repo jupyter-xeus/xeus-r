@@ -4533,6 +4533,226 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
         reply, _ = self.execute_helper(code="1 + 1")
         self.assertEqual(reply["content"]["status"], "ok", reply["content"])
 
+    # Handlers of browser prompts, registered by packages.
+
+    BROWSER_HANDLER = """
+        xeusr_bp_seen <- character()
+        xeusr_bp_stop <- .xr.api.on_browser_prompt(function(frames) {
+            calls <- vapply(frames, function(x) deparse(x$call)[[1]], "")
+            text <- if (is.null(frames)) {
+                "goes on"
+            } else {
+                paste(c("stopped", calls), collapse = " < ")
+            }
+            xeusr_bp_seen <<- c(xeusr_bp_seen, text)
+        })
+    """
+
+    def assert_browser_prompts(self, code, answers, expected):
+        self.execute_comm_helper(code=self.BROWSER_HANDLER)
+
+        try:
+            reply, messages, _ = self.execute_stdin_helper(code, answers)
+            self.flush_channels()
+            _, seen = self.execute_helper(
+                code='cat(xeusr_bp_seen, sep = "\\n")'
+            )
+            text = "".join(
+                content["text"]
+                for content in self.message_contents(seen, "stream")
+            )
+            self.assertEqual(text.splitlines(), expected)
+
+            return reply, messages
+        finally:
+            self.execute_comm_helper(
+                code="xeusr_bp_stop(); rm(xeusr_bp_seen, xeusr_bp_stop)"
+            )
+
+    def test_browser_prompt_steps(self):
+        reply, _ = self.assert_browser_prompts(
+            """
+            local({
+                g <- function(x, unused) {
+                    browser()
+                    x <- x + 1
+                    x
+                }
+                assign("xeusr_bp_f", function(y) {
+                    out <- g(y, stop("evaluated"))
+                    out
+                }, globalenv())
+            })
+            xeusr_bp_f(1)
+            """,
+            # An expression, then a step, then the rest.
+            ["x", "n", "c"],
+            [
+                'stopped < g(y, stop("evaluated")) < xeusr_bp_f(1)',
+                'stopped < g(y, stop("evaluated")) < xeusr_bp_f(1)',
+                'stopped < g(y, stop("evaluated")) < xeusr_bp_f(1)',
+                "goes on",
+            ],
+        )
+
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+
+    def test_browser_prompt_goes_on(self):
+        # Q leaves at once. n after the last expression too, but the kernel
+        # knows it only at the end of the top-level expression.
+        for answers in (["Q"], ["n", "n"]):
+            with self.subTest(answers=answers):
+                self.assert_browser_prompts(
+                    """
+                    xeusr_bp_f <- function() {
+                        browser()
+                        1
+                    }
+                    xeusr_bp_f()
+                    """,
+                    answers,
+                    ["stopped < xeusr_bp_f()"] * len(answers) + ["goes on"],
+                )
+
+    def test_browser_prompt_steps_into_functions(self):
+        # s steps into the user's functions, not into the handlers.
+        self.assert_browser_prompts(
+            """
+            xeusr_bp_g <- function(x) x
+            xeusr_bp_f <- function() {
+                browser()
+                xeusr_bp_g(1)
+            }
+            xeusr_bp_f()
+            """,
+            ["s", "s", "c"],
+            [
+                "stopped < xeusr_bp_f()",
+                "stopped < xeusr_bp_f()",
+                "stopped < xeusr_bp_g(1) < xeusr_bp_f()",
+                "goes on",
+            ],
+        )
+
+    def test_browser_prompt_top_level(self):
+        self.assert_browser_prompts(
+            "browser()", ["c"], ["stopped", "goes on"]
+        )
+
+    def test_browser_prompt_recover(self):
+        # The frames start at the one that is selected.
+        self.assert_browser_prompts(
+            """
+            options(error = recover)
+            xeusr_bp_g <- function(x) stop("XEUSR_BP")
+            xeusr_bp_f <- function() xeusr_bp_g(1)
+            xeusr_bp_f()
+            """,
+            ["2", "x", "c", "1", "c", "0"],
+            [
+                "stopped < xeusr_bp_g(1) < xeusr_bp_f()",
+                "stopped < xeusr_bp_g(1) < xeusr_bp_f()",
+                "goes on",
+                "stopped < xeusr_bp_f()",
+                "goes on",
+            ],
+        )
+        self.execute_comm_helper(code="options(error = NULL)")
+
+    def test_browser_prompt_print_method(self):
+        # Without the kernel's own frames, which show the value.
+        self.assert_browser_prompts(
+            """
+            print.xeusr_bp <- function(x, ...) {
+                browser()
+                cat("printed")
+            }
+            structure(1, class = "xeusr_bp")
+            """,
+            ["c"],
+            ["stopped < print.xeusr_bp(x)", "goes on"],
+        )
+        self.execute_comm_helper(code="rm(print.xeusr_bp)")
+
+    def test_browser_prompt_reaches_the_frontend(self):
+        # What a handler publishes arrives while R waits for the answer.
+        self.execute_comm_helper(code="""
+            xeusr_bp_stop <- .xr.api.on_browser_prompt(function(frames) {
+                cat("XEUSR_BP_PRINTED\\n")
+                .xr.api.display_data(
+                    list("text/plain" = paste("frames:", length(frames)))
+                )
+            })
+        """)
+        self.flush_channels()
+        msg_id = self.kc.execute(
+            "(function() { browser(); 1 })()", allow_stdin=True
+        )
+
+        try:
+            self.kc.get_stdin_msg(timeout=15)
+
+            text = ""
+            while True:
+                msg = self.kc.get_iopub_msg(timeout=15)
+                if msg["msg_type"] == "stream":
+                    text += msg["content"]["text"]
+                if msg["msg_type"] == "display_data":
+                    break
+
+            self.assertIn("XEUSR_BP_PRINTED", text)
+            self.assertEqual(
+                msg["content"]["data"]["text/plain"], "frames: 1"
+            )
+            self.assertEqual(msg["parent_header"]["msg_id"], msg_id)
+            self.kc.input("c")
+        finally:
+            self._recover_stdin_request(msg_id)
+            self.execute_comm_helper(
+                code="xeusr_bp_stop(); rm(xeusr_bp_stop)"
+            )
+
+    def test_browser_prompt_handler_only_observes(self):
+        # Whatever a handler does, R stops, and goes on, as usual.
+        for body in (
+            'stop("XEUSR_BP")',
+            'readline("XEUSR_BP")',
+            "browser()",
+            'invokeRestart("abort")',
+        ):
+            with self.subTest(body=body):
+                self.execute_comm_helper(code=f"""
+                    xeusr_bp_stop <- .xr.api.on_browser_prompt(
+                        function(frames) {body}
+                    )
+                """)
+
+                try:
+                    reply, messages, prompts = self.execute_stdin_helper(
+                        "(function() { browser(); 42L })()", ["c"]
+                    )
+                finally:
+                    self.execute_comm_helper(
+                        code="xeusr_bp_stop(); rm(xeusr_bp_stop)"
+                    )
+
+                self.assertEqual(prompts, ["Browse[1]> "])
+                self.assertEqual(reply["content"]["status"], "ok")
+                results = self.message_contents(messages, "execute_result")
+                self.assertEqual(results[0]["data"]["text/plain"], "[1] 42")
+
+    def test_browser_prompt_without_stdin(self):
+        # browser() doesn't stop.
+        self.execute_comm_helper(code=self.BROWSER_HANDLER)
+
+        try:
+            self.execute_without_stdin("(function() { browser(); 1 })()")
+            self.assert_text_result("length(xeusr_bp_seen)", "[1] 0")
+        finally:
+            self.execute_comm_helper(
+                code="xeusr_bp_stop(); rm(xeusr_bp_seen, xeusr_bp_stop)"
+            )
+
     def test_input_without_stdin_readline(self):
         self.assert_input_unavailable('readline("> ")')
 

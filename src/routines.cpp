@@ -412,8 +412,11 @@ SEXP xeusr_call_observer(SEXP fn) {
         [](void* data) {
             // Only R's API here: a jump out of Rf_eval() unwinds no C++
             // frame, and R_ToplevelExec() restores the protection stack.
+            //
+            // Not from the global environment: after `s` at the prompt of a
+            // browser() called there, R would step into the function.
             SEXP call = PROTECT(Rf_lang1(static_cast<SEXP>(data)));
-            Rf_eval(call, R_GlobalEnv);
+            Rf_eval(call, R_BaseEnv);
             UNPROTECT(1);
         },
         fn

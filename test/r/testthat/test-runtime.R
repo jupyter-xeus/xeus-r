@@ -58,7 +58,8 @@ test_that("the API lists only capabilities it provides", {
       "uncaught_error",
       "error_data",
       "log",
-      "parent_header"
+      "parent_header",
+      "browser_prompt"
     )
   )
   expect_false(exists(".xr.api.update_display_data"))
