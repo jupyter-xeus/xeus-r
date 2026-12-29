@@ -58,10 +58,17 @@ test_that("the API lists only capabilities it provides", {
       "uncaught_error",
       "error_data",
       "log",
-      "parent_header"
+      "parent_header",
+      "display_id"
     )
   )
-  expect_false(exists(".xr.api.update_display_data"))
+})
+
+test_that("a display id is a single, non-empty string", {
+  for (id in list(NULL, 1, "", NA_character_, c("a", "b"))) {
+    expect_error(.xr.api.display_data_with_id(id), "single, non-empty string")
+    expect_error(.xr.api.update_display_data(id), "single, non-empty string")
+  }
 })
 
 test_that("the API describes the kernel as a named list", {
