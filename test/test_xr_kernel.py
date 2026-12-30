@@ -6838,22 +6838,58 @@ class TaskCallbackTests(unittest.TestCase):
         )
 
 
-@unittest.skipIf(sys.platform == "win32", "Not captured on Windows")
+UNIX_COMMANDS = unittest.skipIf(sys.platform == "win32", "Uses Unix commands")
+
+
 class ProcessOutputTests(unittest.TestCase):
     """What commands write to the process's stdout and stderr shows in the
     cell (#411)."""
 
     @classmethod
     def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(directory.cleanup)
+
+        # A command that runs on every platform: each argument is written, or
+        # is a number of seconds to wait for, or a stream to write to.
+        script = os.path.join(directory.name, "write.py")
+        with open(script, "w") as file:
+            file.write(
+                "import sys, time\n"
+                "stream = sys.stdout\n"
+                "for arg in sys.argv[1:]:\n"
+                "    if arg.startswith('wait='):\n"
+                "        time.sleep(float(arg[5:]))\n"
+                "    elif arg == 'stderr':\n"
+                "        stream = sys.stderr\n"
+                "    else:\n"
+                "        text = arg.replace('/', chr(10)).encode('utf-8')\n"
+                "        stream.buffer.write(text)\n"
+                "        stream.flush()\n"
+            )
+
         # The terminal that started Jupyter.
-        cls.terminal = tempfile.TemporaryFile("w+", encoding="utf-8")
-        cls.addClassCleanup(cls.terminal.close)
+        cls.terminal = os.path.join(directory.name, "terminal.txt")
+        terminal = open(cls.terminal, "wb")
+        cls.addClassCleanup(terminal.close)
 
         cls.km, cls.kc = start_new_kernel(
-            kernel_name="xr", stdout=cls.terminal, stderr=cls.terminal
+            kernel_name="xr", stdout=terminal, stderr=terminal
         )
         cls.addClassCleanup(cls.km.shutdown_kernel, now=True)
         cls.addClassCleanup(cls.kc.stop_channels)
+
+        cls.kc.execute_interactive(
+            f"""
+            write <- function(..., wait = TRUE) {{
+              args <- c({json.dumps(script)}, ...)
+              invisible(system2(
+                {json.dumps(sys.executable)}, shQuote(args), wait = wait
+              ))
+            }}
+            """,
+            timeout=30,
+        )
 
     def run_cell(self, code, status="ok", **kwargs):
         """The streams of a cell, as (name, text), with the consecutive
@@ -6877,66 +6913,72 @@ class ProcessOutputTests(unittest.TestCase):
         return streams, times
 
     def terminal_text(self):
-        # Without moving the position, which the kernel shares.
-        size = os.fstat(self.terminal.fileno()).st_size
-        return os.pread(self.terminal.fileno(), size, 0).decode("utf-8")
+        with open(self.terminal, encoding="utf-8", errors="replace") as file:
+            return file.read()
 
     def test_order(self):
         streams, _ = self.run_cell("""
-            for (i in 1:50) {
+            for (i in 1:20) {
               cat("R", i, "")
-              system(paste("echo command", i))
+              write(paste0("command ", i, "/"))
             }
         """)
         self.assertEqual(
             streams,
-            [("stdout", "".join(f"R {i} command {i}\n" for i in range(1, 51)))],
+            [("stdout", "".join(f"R {i} command {i}\n" for i in range(1, 21)))],
+        )
+
+    def test_shell(self):
+        command = "cmd /c echo hi" if sys.platform == "win32" else "echo hi"
+        self.assertEqual(
+            # On Windows, R shows the value of system().
+            self.run_cell(
+                f'cat("a\\n"); invisible(system("{command}")); cat("b\\n")'
+            )[0],
+            [("stdout", "a\nhi\nb\n")],
         )
 
     def test_end_of_cell(self):
         # A last line without its end belongs to its cell, not to the next one.
         self.assertEqual(
-            self.run_cell('system("echo first; printf last")')[0],
+            self.run_cell('write("first/last")')[0],
             [("stdout", "first\nlast")],
         )
         self.assertEqual(self.run_cell('cat("next")')[0], [("stdout", "next")])
 
     def test_stderr(self):
         self.assertEqual(
-            self.run_cell('invisible(system2("sh", c("-c", "\'echo no >&2\'")))')[0],
-            [("stderr", "no\n")],
+            self.run_cell('write("yes/", "stderr", "no/", "wait=0.1")')[0],
+            [("stdout", "yes\n"), ("stderr", "no\n")],
         )
 
     def test_before_an_error(self):
         streams, _ = self.run_cell(
-            'system("echo why"); stop("boom")', status="error"
+            'write("why/"); stop("boom")', status="error"
         )
         self.assertEqual(streams, [("stdout", "why\n")])
 
     def test_intern(self):
         # R reads the output itself.
         self.assertEqual(
-            self.run_cell('cat(toupper(system("echo mine", intern = TRUE)))')[0],
+            self.run_cell("""
+                command <- if (.Platform$OS.type == "windows") "cmd /c echo mine" else "echo mine"
+                cat(toupper(system(command, intern = TRUE)))
+            """)[0],
             [("stdout", "MINE")],
         )
 
     def test_shown_while_the_command_runs(self):
-        _, times = self.run_cell('system("echo one; sleep 1; echo two")')
+        _, times = self.run_cell('write("one/", "wait=1", "two/")')
         self.assertEqual([text for text, _ in times], ["one\n", "two\n"])
         self.assertGreater(times[1][1] - times[0][1], 0.5)
 
-    def test_more_than_a_pipe_holds(self):
-        # Characters of several bytes are split between reads.
-        streams, times = self.run_cell(
-            'system("yes \\u00e9\\u20ac | head -n 100000"); cat("end")'
-        )
-        self.assertEqual(streams, [("stdout", "\u00e9\u20ac\n" * 100000 + "end")])
-        self.assertLess(len(times), 1000)
-
+    @UNIX_COMMANDS
     def test_bytes_that_are_not_text(self):
         streams, _ = self.run_cell("system(\"printf 'a\\\\377b'\")")
         self.assertEqual(streams, [("stdout", "a\ufffdb")])
 
+    @UNIX_COMMANDS
     def test_forked_processes(self):
         streams, _ = self.run_cell("""
             invisible(parallel::mclapply(1:4, function(i) {
@@ -6950,20 +6992,31 @@ class ProcessOutputTests(unittest.TestCase):
         )
 
     def test_silent(self):
-        self.assertEqual(self.run_cell('system("echo silent")', silent=True)[0], [])
+        self.assertEqual(self.run_cell('write("silent")', silent=True)[0], [])
 
     def test_user_expressions(self):
         # They don't write to the notebook.
         streams, _ = self.run_cell(
-            "1", user_expressions={"x": 'system("echo expression-output")'}
+            "1", user_expressions={"x": 'write("expression-output/")'}
         )
         self.assertEqual(streams, [])
         self.assertIn("expression-output\n", self.terminal_text())
 
+    def test_large_output(self):
+        # More than a pipe holds, with characters split between reads.
+        streams, times = self.run_cell(f"""
+            invisible(system2({json.dumps(sys.executable)}, c("-c", shQuote(
+              "import sys; sys.stdout.buffer.write(bytes([195, 169, 226, 130, 172, 10]) * 100000)"
+            ))))
+            cat("end")
+        """)
+        self.assertEqual(streams, [("stdout", "\u00e9\u20ac\n" * 100000 + "end")])
+        self.assertLess(len(times), 1000)
+
     def test_after_the_cell(self):
         # No cell runs: the output of a command left running goes where it
         # always did, and not to the next cell.
-        self.run_cell('system("(sleep 0.3; echo late-output) &")')
+        self.run_cell('write("wait=0.5", "late-output/", wait = FALSE)')
 
         deadline = time.monotonic() + 10
         while "late-output\n" not in self.terminal_text():

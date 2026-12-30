@@ -80,7 +80,7 @@ R's console writes arrive on the R thread in small pieces: `print(1)` writes `[1
 
 ## The output of the process
 
-On Unix, the process's stdout and stderr are pipes, which the kernel reads to show what commands and compiled code write (`src/xr_process_output.cpp`). A third thread reads them while R is busy. The R thread reads them too, before it queues a task for the kernel thread and before a kernel invocation ends, so that what was written before is published before. A mutex lets one of them read and publish at a time.
+On native builds, the process's stdout and stderr are pipes, which the kernel reads to show what commands and compiled code write (`src/xr_process_output.cpp`). A third thread reads them while R is busy. The R thread reads them too, before it queues a task for the kernel thread and before a kernel invocation ends, so that what was written before is published before. A mutex lets one of them read and publish at a time.
 
 This thread never calls R, nor the kernel: it queues the output with `session::try_post_kernel()`, which refuses it when no kernel invocation is active. The output then goes to the terminal.
 

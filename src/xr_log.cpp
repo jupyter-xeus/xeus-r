@@ -18,6 +18,10 @@
 #define XEUS_R_LOG_POSIX 1
 #endif
 
+#ifdef _WIN32
+#include <io.h>
+#endif
+
 namespace xeus_r::log
 {
     namespace
@@ -187,6 +191,17 @@ namespace xeus_r::log
             return ::close(fd) == 0 && written;
         }
 #else
+#ifdef _WIN32
+        bool write_stderr(const std::string& line)
+        {
+            // Not the notebook, where the process's stderr is shown.
+            const int fd = process_output::terminal_stderr();
+            const auto size = static_cast<unsigned>(line.size());
+
+            return fd >= 0 && _write(fd, line.data(), size) ==
+                static_cast<int>(size);
+        }
+#else
         bool write_stderr(const std::string& line)
         {
             return
@@ -194,6 +209,7 @@ namespace xeus_r::log
                     line.size() &&
                 std::fflush(stderr) == 0;
         }
+#endif
 
         bool append_file(const char* path, const std::string& line)
         {
