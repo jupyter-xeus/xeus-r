@@ -709,7 +709,8 @@ error_data_parse_spans <- function(text) {
 
 # The spans of a text with cli's classes: one, but for cli's links with a
 # text, "[text](target)", shown as cli does without hyperlinks: the text, and
-# the target after it. Code to run is its text alone, as in cli.
+# the target after it. Code to run is its text alone, as in cli, and the span
+# has the code to run as `code`, for frontends that can run it.
 error_data_span <- function(text, classes = character()) {
   span <- function(text, classes) {
     if (length(classes)) {
@@ -725,7 +726,7 @@ error_data_span <- function(text, classes = character()) {
 
     if (length(link)) {
       if (identical(class, "run")) {
-        return(list(span(link[[2L]], classes)))
+        return(list(c(span(link[[2L]], classes), code = link[[3L]])))
       }
 
       target <- switch(

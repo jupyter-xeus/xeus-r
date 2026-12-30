@@ -238,7 +238,11 @@ test_that("links are shown as cli does without hyperlinks", {
 
   expect_identical(
     spans("{.run [prefer(a::f)](pkg::prefer(a::f))}"),
-    list(list(text = "prefer(a::f)", classes = I("run")))
+    list(list(
+      text = "prefer(a::f)",
+      classes = I("run"),
+      code = "pkg::prefer(a::f)"
+    ))
   )
   expect_identical(
     spans("{.run pkg::f()}"),
@@ -260,6 +264,25 @@ test_that("links are shown as cli does without hyperlinks", {
     spans("{.vignette [intro](cli::pluralization)}")[[2L]],
     list(text = "vignette(cli::pluralization)", classes = I("vignette"))
   )
+})
+
+test_that("the code to run of a link is in the published data", {
+  f <- function() {
+    cli::cli_abort(c(
+      "No project.",
+      i = "{.run [Create one](pkg::create('a'))}."
+    ))
+  }
+  data <- jsonlite::fromJSON(
+    to_json(error_data_of(f()), null = "null"),
+    simplifyVector = FALSE
+  )
+  spans <- data$conditions[[1L]]$bullets[[1L]]$text
+  expect_identical(
+    spans[[1L]],
+    list(text = "Create one", classes = list("run"), code = "pkg::create('a')")
+  )
+  expect_identical(spans[[2L]], list(text = "."))
 })
 
 test_that("errors of functions without a name have no call", {
