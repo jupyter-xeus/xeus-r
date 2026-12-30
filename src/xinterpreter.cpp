@@ -897,7 +897,7 @@ nl::json interpreter::complete_request_impl(
 
             cpp11::list result(
                 r::invoke_runtime_fn(
-                    "complete",
+                    "code_request_complete",
                     code_,
                     cursor_pos_
                 )
@@ -909,7 +909,8 @@ nl::json interpreter::complete_request_impl(
             return xeus::create_complete_reply(
                 nl::json(matches),
                 cursor.at(0),
-                cursor.at(1)
+                cursor.at(1),
+                nl::json::parse(cpp11::as_cpp<std::string>(result.at(2)))
             );
         });
 
@@ -926,19 +927,21 @@ nl::json interpreter::complete_request_impl(
 nl::json interpreter::inspect_request_impl(
     const std::string& code,
     int cursor_pos,
-    int /*detail_level*/
+    int detail_level
 )
 {
     try {
         return invoke_r([&]() {
             cpp11::strings code_(cpp11::as_sexp(code));
             cpp11::integers cursor_pos_(cpp11::as_sexp(cursor_pos));
+            cpp11::integers detail_level_(cpp11::as_sexp(detail_level));
 
             cpp11::list result(
                 r::invoke_runtime_fn(
-                    "inspect",
+                    "code_request_inspect",
                     code_,
-                    cursor_pos_
+                    cursor_pos_,
+                    detail_level_
                 )
             );
 
@@ -951,8 +954,11 @@ nl::json interpreter::inspect_request_impl(
             auto data = nl::json::parse(
                 cpp11::as_cpp<std::string>(result.at(1))
             );
+            auto metadata = nl::json::parse(
+                cpp11::as_cpp<std::string>(result.at(2))
+            );
 
-            return xeus::create_inspect_reply(found, data);
+            return xeus::create_inspect_reply(found, data, metadata);
         });
 
     } catch (const std::exception& e) {

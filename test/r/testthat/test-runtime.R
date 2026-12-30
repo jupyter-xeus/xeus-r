@@ -60,7 +60,9 @@ test_that("the API lists only capabilities it provides", {
       "log",
       "parent_header",
       "browser_prompt",
-      "display_id"
+      "display_id",
+      "complete_request",
+      "inspect_request"
     )
   )
 })

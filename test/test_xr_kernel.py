@@ -165,8 +165,8 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
     # code_page_something = "?cat"
     code_clear_output = ".xr.api.clear_output()"
     code_generate_error = "stop('ouch')"
-    # Inspection finds nothing until it is redesigned (#289): see
-    # test_inspect_finds_nothing.
+    # Without a package that answers, inspection finds nothing: see
+    # test_inspect_finds_nothing and test_code_request_handlers.
     
     complete_code_samples = ["fun()", "1 + 2", "a %>% b", "a |> b()", "a |> b(c = 1)"]
     incomplete_code_samples = ["fun(", "1 + "]
@@ -900,6 +900,80 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
 
         self.assertEqual(content["status"], "ok")
         self.assertEqual(content["matches"], [])
+
+    def code_request(self, send, code, **kwargs):
+        """Sends a complete_request or an inspect_request: its content."""
+        self.flush_channels()
+        msg_id = send(code, cursor_pos=len(code), **kwargs)
+
+        while True:
+            reply = self.kc.get_shell_msg(timeout=30)
+
+            if reply["parent_header"].get("msg_id") == msg_id:
+                break
+
+        # The request publishes nothing: only its two status messages.
+        messages = [
+            msg["msg_type"]
+            for msg in self.read_until_barrier()
+            if msg["parent_header"].get("msg_id") == msg_id
+        ]
+        self.assertEqual(messages, ["status", "status"])
+        validate_message(reply)
+        self.assertEqual(reply["content"]["status"], "ok")
+
+        return reply["content"]
+
+    def test_code_request_handlers(self):
+        self.flush_channels()
+        self.execute_helper(
+            code="""
+                xeusr_cr_stop <- list(
+                  .xr.api.on_complete_request(function(code, cursor_pos) {
+                    print("printed")
+                    if (code == "jump") invokeRestart("abort")
+                    if (code == "é😀x") list(
+                      matches = c("été", "x"),
+                      cursor_start = cursor_pos - 1L,
+                      cursor_end = cursor_pos,
+                      metadata = list("_jupyter_types_experimental" = list(
+                        list(text = "x", type = "variable")
+                      ))
+                    )
+                  }),
+                  .xr.api.on_inspect_request(
+                    function(code, cursor_pos, detail_level) {
+                      message("message")
+                      list(data = list("text/plain" = paste(code, detail_level)))
+                    }
+                  )
+                )
+            """
+        )
+
+        try:
+            content = self.code_request(self.kc.complete, "é😀x")
+            self.assertEqual(content["matches"], ["été", "x"])
+            self.assertEqual(content["cursor_start"], 2)
+            self.assertEqual(content["cursor_end"], 3)
+            self.assertEqual(
+                content["metadata"]["_jupyter_types_experimental"],
+                [{"text": "x", "type": "variable"}],
+            )
+
+            # Left to R's own completions, and after a jump too.
+            content = self.code_request(self.kc.complete, "rnor")
+            self.assertIn("rnorm", content["matches"])
+            self.code_request(self.kc.complete, "jump")
+
+            content = self.code_request(self.kc.inspect, "x", detail_level=1)
+            self.assertTrue(content["found"])
+            self.assertEqual(content["data"], {"text/plain": "x 1"})
+        finally:
+            self.flush_channels()
+            self.execute_helper(code="for (f in xeusr_cr_stop) f()")
+
+        self.assertFalse(self.code_request(self.kc.inspect, "x")["found"])
 
     def test_execution_error_recovery(self):
         self.flush_channels()
