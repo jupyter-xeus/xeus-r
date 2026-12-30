@@ -87,6 +87,7 @@ namespace xeus_r::r
         auto* self = context->self;
 
         self->m_evaluating = false;
+        self->m_suspended_stepping.reset();
 
         R_Srcref = context->previous_srcref;
         R_Visible = context->previous_visible;
@@ -113,6 +114,9 @@ namespace xeus_r::r
             PROTECT(R_Srcref),
             R_Visible
         };
+
+        // evaluation_cleanup() resumes it: a jump skips destructors.
+        m_suspended_stepping.emplace();
 
         R_UnwindProtect(
             evaluate_call,

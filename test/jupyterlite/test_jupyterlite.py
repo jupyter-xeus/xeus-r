@@ -143,6 +143,37 @@ def test_browser(kernel):
     assert_idle(kernel, messages)
 
 
+def test_browser_prompt_handlers(kernel):
+    # What they publish comes before the input request.
+    reply, messages = kernel.execute(
+        """
+        xeusr_stop <- .xr.api.on_browser_prompt(function(frames) {
+            text <- if (is.null(frames)) "goes on" else ls(frames[[1]]$env)
+            .xr.api.display_data(list("text/plain" = text))
+        })
+        xeusr_browsed <- function() {
+            x <- 1
+            browser()
+            x
+        }
+        xeusr_browsed()
+        xeusr_stop()
+        """,
+        allow_stdin=True,
+        answers=["c"],
+    )
+
+    assert reply["status"] == "ok", reply
+    seen = [
+        message["content"].get("prompt")
+        or message["content"]["data"]["text/plain"]
+        for message in messages
+        if message["msg_type"] in ("input_request", "display_data")
+    ]
+    assert seen[:3] == ["x", "Browse[1]> ", "goes on"], messages
+    assert_idle(kernel, messages)
+
+
 def test_input_without_stdin(kernel):
     # As when nbclient runs the notebook: input fails at once (#41).
     reply, messages = kernel.execute('readline("Name? ")', allow_stdin=False)

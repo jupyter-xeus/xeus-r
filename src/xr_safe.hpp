@@ -16,6 +16,8 @@
 
 #include <cpp11/protect.hpp>
 
+#include "xr_stepping.hpp"
+
 namespace xeus_r {
 namespace r {
 
@@ -40,6 +42,8 @@ void safe_execute_void(F&& f)
     };
 
     context ctx{&f, nullptr};
+
+    const suspended_stepping suspended;
 
     Rboolean success = R_ToplevelExec(
         [](void* data) {

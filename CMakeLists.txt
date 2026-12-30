@@ -154,6 +154,7 @@ set(XEUS_R_SRC
     src/xr_repl_step.cpp
     src/xr_render.cpp
     src/xr_cell.cpp
+    src/xr_browser_prompt.cpp
     src/xr_conditions.cpp
     src/xr_repl_native.cpp
     src/xr_native_eval.cpp

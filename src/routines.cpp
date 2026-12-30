@@ -412,6 +412,8 @@ SEXP xeusr_call_observer(SEXP fn) {
         throw std::invalid_argument("`fn` must be a function");
     }
 
+    const r::suspended_stepping suspended;
+
     Rboolean returned = R_ToplevelExec(
         [](void* data) {
             // Only R's API here: a jump out of Rf_eval() unwinds no C++
