@@ -32,7 +32,9 @@ api_capabilities <- c(
   "log",
   "parent_header",
   "browser_prompt",
-  "display_id"
+  "display_id",
+  "complete_request",
+  "inspect_request"
 )
 
 api <- list(
@@ -171,6 +173,32 @@ api <- list(
   # a function without arguments that stops it.
   on_browser_prompt = function(handler) {
     on_browser_prompt(handler)
+  },
+
+  # The complete_request capability. Calls handler(code, cursor_pos) when the
+  # frontend asks how to complete code: a string, with the cursor after its
+  # first cursor_pos characters. It returns a list with the content of
+  # Jupyter's complete_reply: matches, a character vector; cursor_start and
+  # cursor_end, the positions of the code that a match replaces; and
+  # optionally metadata, a named list. Or NULL, to leave the request to the
+  # handlers registered before it, the last one being asked first, and then to
+  # the kernel, which gives R's own completions. What the handler prints is
+  # dropped, and its warnings and messages are muffled. An error or a jump in
+  # it, or a value that isn't one of these, is logged, and counts as NULL
+  # (code_requests.R). Returns, invisibly, a function without arguments that
+  # stops it.
+  on_complete_request = function(handler) {
+    on_complete_request(handler)
+  },
+
+  # The inspect_request capability. Calls handler(code, cursor_pos,
+  # detail_level) when the frontend asks what is at the cursor, to show it to
+  # the user: detail_level is 0, or 1 for more details. It returns a list with
+  # data, a MIME bundle, and optionally its metadata, both named lists, or
+  # NULL. Otherwise as on_complete_request(): in the end, the kernel finds
+  # nothing.
+  on_inspect_request = function(handler) {
+    on_inspect_request(handler)
   }
 )
 

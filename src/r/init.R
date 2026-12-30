@@ -56,6 +56,7 @@ runtime_init <- function() {
   the$comm_manager <- CommManagerClass$new()
   conditions_init()
   browser_prompt_init()
+  code_requests_init()
   error_data_init()
   frontend_init()
 
