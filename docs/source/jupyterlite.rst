@@ -29,6 +29,29 @@ environment, but does not install ``plotly``.
 Times are in the time zone of your browser. To use another one, set it with
 ``Sys.setenv(TZ = "UTC")``, for example.
 
+Install a package for the session
+---------------------------------
+
+``install.packages()`` doesn't work in the browser. If a package is not in
+the deployment, but `emscripten-forge
+<https://prefix.dev/channels/emscripten-forge/6x>`_ has it, or conda-forge for
+a package without compiled code, install it for the session from a cell, under
+its conda name:
+
+.. code-block:: text
+
+   %mamba install r-readr
+
+``library(readr)`` then works, until the kernel restarts. The kernel suggests
+this command when a cell fails because a package is missing. To have the
+package each time, add it to the site's environment, as below.
+
+On a site built with ``--XeusAddon.prefix``, as the demo is, ``%mamba install``
+removes the packages that the new one doesn't need, because the site doesn't
+record which ones were requested. Name those that you use as well, for example
+``%mamba install r-readr r-dplyr``. Sites built from an ``environment.yml``
+keep their packages.
+
 Build your own site
 -------------------
 

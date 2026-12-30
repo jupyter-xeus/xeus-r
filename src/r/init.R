@@ -65,6 +65,8 @@ runtime_init <- function() {
   api_attach()
 
   if (R.version$platform == "wasm32-unknown-emscripten") {
+    on_uncaught_error(missing_package_handler)
+
     ###################################################
     # download.file
     ###################################################

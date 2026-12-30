@@ -5289,6 +5289,15 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 rm(xeusr_ch_show, xeusr_ch_f, xeusr_ch_handlers)
             """)
 
+    def test_missing_package(self):
+        # The advice for JupyterLite is only for WebAssembly (#301).
+        self.flush_channels()
+        reply, messages = self.execute_helper(code="library(xeusrNoSuchPackage)")
+        self.assertEqual(reply["content"]["ename"], "packageNotFoundError")
+        self.assertEqual(
+            [m["msg_type"] for m in messages if m["msg_type"] == "display_data"], []
+        )
+
     def test_uncaught_error_handlers_only_observe(self):
         self.execute_comm_helper(code="""
             xeusr_uo_stops <- list(
