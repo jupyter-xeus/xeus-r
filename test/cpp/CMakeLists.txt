@@ -125,7 +125,11 @@ if(NOT EMSCRIPTEN)
     set_tests_properties(session PROPERTIES TIMEOUT 10)
 
     # The kernel's log, which does not use R.
-    add_executable(test_log test_log.cpp ${PROJECT_SOURCE_DIR}/src/xr_log.cpp)
+    add_executable(test_log
+        test_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_log.cpp
+        ${PROJECT_SOURCE_DIR}/src/xr_process_output.cpp
+    )
     target_include_directories(test_log PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(test_log PRIVATE Threads::Threads)
     target_compile_features(test_log PRIVATE cxx_std_17)

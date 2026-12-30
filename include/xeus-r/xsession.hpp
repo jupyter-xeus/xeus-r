@@ -43,6 +43,16 @@ namespace xeus_r
         bool is_kernel_thread() const;
 
         void defer_kernel(std::function<void()> task);
+
+        // `flush`, which must not throw, is called on the R thread before a
+        // task is queued for the kernel thread, and before a kernel
+        // invocation ends: it publishes, with try_post_kernel(), output that
+        // came before. Set before the kernel thread starts.
+        void set_output_flush(std::function<void()> flush);
+
+        // Queues a task for the kernel thread, from any thread. Returns false
+        // if no kernel invocation is active.
+        bool try_post_kernel(std::function<void()> task);
         void drain_kernel();
 
         template <class T>
@@ -66,6 +76,7 @@ namespace xeus_r
 
                 void finish() noexcept
                 {
+                    owner.flush_output();
                     promise.reset();
                     owner.finish_deferred_invocation();
                 }
@@ -350,6 +361,7 @@ namespace xeus_r
                     }
 
                     (*task)();
+                    flush_output();
 
                     {
                         std::lock_guard<std::mutex> lock(m_mutex);
@@ -392,6 +404,8 @@ namespace xeus_r
                     "session::post_kernel() called from the wrong thread"
                 );
             }
+
+            flush_output();
 
             {
                 std::lock_guard<std::mutex> lock(m_mutex);
@@ -483,6 +497,14 @@ namespace xeus_r
 
     private:
 
+        void flush_output() noexcept
+        {
+            if (m_output_flush)
+            {
+                m_output_flush();
+            }
+        }
+
         void check_running();
         void finish_kernel_wait();
         void finish_deferred_invocation() noexcept;
@@ -558,6 +580,8 @@ namespace xeus_r
         bool m_kernel_invocation_active = false;
 
         std::uint64_t m_kernel_tasks_posted = 0;
+
+        std::function<void()> m_output_flush;
 
         std::queue<std::function<void()>> m_deferred_kernel_tasks;
     };

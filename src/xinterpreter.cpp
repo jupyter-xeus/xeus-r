@@ -63,6 +63,7 @@
 #include "xr_console.hpp"
 #include "xr_windows.hpp"
 #include "xr_task_callbacks.hpp"
+#include "xr_process_output.hpp"
 #ifdef __EMSCRIPTEN__
 #include "xr_timezone_wasm.hpp"
 #endif
@@ -481,6 +482,9 @@ void interpreter::write_console(
     int otype
 )
 {
+    // Also when this only adds to a batch.
+    process_output::flush();
+
     if (auto batch = last_stream_batch;
         batch &&
         batch->otype == otype &&
@@ -542,6 +546,38 @@ void interpreter::write_console(
     }
 
     last_stream_batch = std::move(batch);
+}
+
+void interpreter::capture_process_output()
+{
+    m_session.set_output_flush(process_output::flush);
+
+    // Until the process ends, which is after the interpreter does. The tasks
+    // only run while the kernel handles a request.
+    process_output::capture([this, &session = m_session](
+        const std::string& text,
+        int otype
+    ) {
+        try {
+            // Any byte can come here, and a message can only have UTF-8.
+            auto valid = nl::json::parse(nl::json(text).dump(
+                -1, ' ', false, nl::json::error_handler_t::replace
+            )).get<std::string>();
+
+            return session.try_post_kernel(
+                [this, otype, valid = std::move(valid)]() {
+                    if (!is_silent_execution()) {
+                        publish_stream(
+                            otype == 1 ? "stderr" : "stdout",
+                            valid
+                        );
+                    }
+                }
+            );
+        } catch (...) {
+            return false;
+        }
+    });
 }
 
 std::string interpreter::read_console(
@@ -759,6 +795,7 @@ nl::json interpreter::evaluate_user_expressions(const nl::json& expressions)
     try {
         const auto evaluated = invoke_r([&]() {
             const r::detached_console_scope detached;
+            const process_output::detached_scope output_detached;
 
             cpp11::writable::strings codes_(codes.size());
 

@@ -1,5 +1,7 @@
 #include "xr_log.hpp"
 
+#include "xr_process_output.hpp"
+
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -117,9 +119,12 @@ namespace xeus_r::log
                 return false;
             }
 
+            // Not the notebook, where the process's stderr is shown.
+            const int fd = process_output::terminal_stderr();
+
 #ifdef F_SETNOSIGPIPE
             // Each time: stderr can have been redirected since.
-            if (fcntl(STDERR_FILENO, F_SETNOSIGPIPE, 1) != 0)
+            if (fcntl(fd, F_SETNOSIGPIPE, 1) != 0)
             {
                 return false;
             }
@@ -135,7 +140,7 @@ namespace xeus_r::log
             }
 #endif
 
-            const bool written = write_all(STDERR_FILENO, line);
+            const bool written = write_all(fd, line);
 
             if (!written && errno == EPIPE)
             {
