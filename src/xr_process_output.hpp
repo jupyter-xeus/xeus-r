@@ -18,7 +18,7 @@
 // and what xeus writes to C++ streams, such as the log of each message. In a
 // notebook, that log would grow with each message that shows it.
 //
-// On Unix only. On Windows and WebAssembly, these functions do nothing.
+// On WebAssembly, these functions do nothing.
 namespace xeus_r::process_output
 {
     // Publishes text, for stdout (0) or stderr (1). Returns false if there is
@@ -26,7 +26,8 @@ namespace xeus_r::process_output
     // both threads, never at the same time. Must not throw.
     using publisher = std::function<bool(const std::string& text, int otype)>;
 
-    // On the R thread. Does nothing if the file descriptors are not open.
+    // On the R thread. On Unix, does nothing if the file descriptors are not
+    // open.
     void capture(publisher publish);
 
     // Publishes what was written so far. On the R thread: does nothing on
@@ -47,7 +48,8 @@ namespace xeus_r::process_output
         bool m_previous;
     };
 
-    // The file descriptor of the terminal's stderr, captured or not.
+    // The file descriptor of the terminal's stderr, captured or not. On
+    // Windows, -1 if there is none.
     int terminal_stderr() noexcept;
 }
 
