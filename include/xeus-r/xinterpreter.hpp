@@ -43,6 +43,10 @@ namespace xeus_r
         std::stringstream capture_stream;
 
         void write_console(std::string output, int otype);
+
+        // Shows what is written to the process's stdout and stderr in the
+        // cell that is running (src/xr_process_output.hpp).
+        void capture_process_output();
         std::string read_console(const std::string& prompt);
 
         session& get_session() noexcept

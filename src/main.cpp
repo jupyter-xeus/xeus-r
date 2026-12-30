@@ -245,6 +245,8 @@ int main(int argc, char* argv[]) try
         argc, argv, session
     );
 
+    interpreter->capture_process_output();
+
     std::exception_ptr kernel_error;
 
     std::thread kernel_thread([&]() {

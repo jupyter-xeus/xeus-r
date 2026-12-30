@@ -95,6 +95,22 @@ Linux, this code in a cell opens pages in your browser again:
 
    options(browser = Sys.getenv("R_BROWSER"))
 
+Commands
+--------
+
+On Linux and macOS, what a command writes shows in the cell that runs it, while
+it runs, with ``system()`` or ``system2()`` for example. So does what compiled
+code writes to the standard output and error of the process, with ``printf()``
+for example.
+
+A command left running, as with ``system("command &")``, writes to the cell
+that is running at that time, or to the terminal of the Jupyter server when
+there is none. When the kernel ends, such a command can end too, the next time
+that it writes.
+
+On Windows, the output of commands doesn't show in the notebook. Get it as a
+value instead, with ``system(command, intern = TRUE)``.
+
 History
 -------
 

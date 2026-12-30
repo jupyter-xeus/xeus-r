@@ -131,6 +131,29 @@ void session::defer_kernel(std::function<void()> task)
     m_deferred_kernel_tasks.emplace(std::move(task));
 }
 
+void session::set_output_flush(std::function<void()> flush)
+{
+    m_output_flush = std::move(flush);
+}
+
+bool session::try_post_kernel(std::function<void()> task)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+
+        if (!m_kernel_waiting || !m_kernel_invocation_active)
+        {
+            return false;
+        }
+
+        m_kernel_tasks.emplace(std::move(task));
+        ++m_kernel_tasks_posted;
+    }
+
+    m_kernel_cv.notify_one();
+    return true;
+}
+
 void session::drain_kernel()
 {
     if (!is_kernel_thread()) {

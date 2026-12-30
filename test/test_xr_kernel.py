@@ -16,6 +16,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import jupyter_kernel_test
 from jupyter_kernel_test.msgspec_v5 import validate_message
@@ -6835,6 +6836,149 @@ class TaskCallbackTests(unittest.TestCase):
             )[-2],
             "managed: 1 = 1 TRUE TRUE",
         )
+
+
+@unittest.skipIf(sys.platform == "win32", "Not captured on Windows")
+class ProcessOutputTests(unittest.TestCase):
+    """What commands write to the process's stdout and stderr shows in the
+    cell (#411)."""
+
+    @classmethod
+    def setUpClass(cls):
+        # The terminal that started Jupyter.
+        cls.terminal = tempfile.TemporaryFile("w+", encoding="utf-8")
+        cls.addClassCleanup(cls.terminal.close)
+
+        cls.km, cls.kc = start_new_kernel(
+            kernel_name="xr", stdout=cls.terminal, stderr=cls.terminal
+        )
+        cls.addClassCleanup(cls.km.shutdown_kernel, now=True)
+        cls.addClassCleanup(cls.kc.stop_channels)
+
+    def run_cell(self, code, status="ok", **kwargs):
+        """The streams of a cell, as (name, text), with the consecutive
+        messages of a stream together, and the time of each message."""
+        streams = []
+        times = []
+
+        def on_message(msg):
+            if msg["msg_type"] == "stream":
+                name, text = msg["content"]["name"], msg["content"]["text"]
+                times.append((text, time.monotonic()))
+                if streams and streams[-1][0] == name:
+                    text = streams.pop()[1] + text
+                streams.append((name, text))
+
+        # Only the messages whose parent is this cell.
+        reply = self.kc.execute_interactive(
+            code, timeout=30, output_hook=on_message, **kwargs
+        )
+        self.assertEqual(reply["content"]["status"], status, reply["content"])
+        return streams, times
+
+    def terminal_text(self):
+        # Without moving the position, which the kernel shares.
+        size = os.fstat(self.terminal.fileno()).st_size
+        return os.pread(self.terminal.fileno(), size, 0).decode("utf-8")
+
+    def test_order(self):
+        streams, _ = self.run_cell("""
+            for (i in 1:50) {
+              cat("R", i, "")
+              system(paste("echo command", i))
+            }
+        """)
+        self.assertEqual(
+            streams,
+            [("stdout", "".join(f"R {i} command {i}\n" for i in range(1, 51)))],
+        )
+
+    def test_end_of_cell(self):
+        # A last line without its end belongs to its cell, not to the next one.
+        self.assertEqual(
+            self.run_cell('system("echo first; printf last")')[0],
+            [("stdout", "first\nlast")],
+        )
+        self.assertEqual(self.run_cell('cat("next")')[0], [("stdout", "next")])
+
+    def test_stderr(self):
+        self.assertEqual(
+            self.run_cell('invisible(system2("sh", c("-c", "\'echo no >&2\'")))')[0],
+            [("stderr", "no\n")],
+        )
+
+    def test_before_an_error(self):
+        streams, _ = self.run_cell(
+            'system("echo why"); stop("boom")', status="error"
+        )
+        self.assertEqual(streams, [("stdout", "why\n")])
+
+    def test_intern(self):
+        # R reads the output itself.
+        self.assertEqual(
+            self.run_cell('cat(toupper(system("echo mine", intern = TRUE)))')[0],
+            [("stdout", "MINE")],
+        )
+
+    def test_shown_while_the_command_runs(self):
+        _, times = self.run_cell('system("echo one; sleep 1; echo two")')
+        self.assertEqual([text for text, _ in times], ["one\n", "two\n"])
+        self.assertGreater(times[1][1] - times[0][1], 0.5)
+
+    def test_more_than_a_pipe_holds(self):
+        # Characters of several bytes are split between reads.
+        streams, times = self.run_cell(
+            'system("yes \\u00e9\\u20ac | head -n 100000"); cat("end")'
+        )
+        self.assertEqual(streams, [("stdout", "\u00e9\u20ac\n" * 100000 + "end")])
+        self.assertLess(len(times), 1000)
+
+    def test_bytes_that_are_not_text(self):
+        streams, _ = self.run_cell("system(\"printf 'a\\\\377b'\")")
+        self.assertEqual(streams, [("stdout", "a\ufffdb")])
+
+    def test_forked_processes(self):
+        streams, _ = self.run_cell("""
+            invisible(parallel::mclapply(1:4, function(i) {
+              system(paste("echo child", i))
+            }, mc.cores = 4))
+        """)
+        [(name, text)] = streams
+        self.assertEqual(name, "stdout")
+        self.assertEqual(
+            sorted(text.splitlines()), [f"child {i}" for i in range(1, 5)]
+        )
+
+    def test_silent(self):
+        self.assertEqual(self.run_cell('system("echo silent")', silent=True)[0], [])
+
+    def test_user_expressions(self):
+        # They don't write to the notebook.
+        streams, _ = self.run_cell(
+            "1", user_expressions={"x": 'system("echo expression-output")'}
+        )
+        self.assertEqual(streams, [])
+        self.assertIn("expression-output\n", self.terminal_text())
+
+    def test_after_the_cell(self):
+        # No cell runs: the output of a command left running goes where it
+        # always did, and not to the next cell.
+        self.run_cell('system("(sleep 0.3; echo late-output) &")')
+
+        deadline = time.monotonic() + 10
+        while "late-output\n" not in self.terminal_text():
+            self.assertLess(time.monotonic(), deadline, self.terminal_text())
+            time.sleep(0.05)
+
+        self.assertEqual(self.run_cell('cat("next")')[0], [("stdout", "next")])
+
+    def test_kernel_messages(self):
+        # The kernel's log isn't output of the cell.
+        streams, _ = self.run_cell(
+            '.xr.api.log("error", "for-the-terminal"); cat("shown")'
+        )
+        self.assertEqual(streams, [("stdout", "shown")])
+        self.assertIn("for-the-terminal", self.terminal_text())
 
 
 class QuitTests(unittest.TestCase):

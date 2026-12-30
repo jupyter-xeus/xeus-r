@@ -163,6 +163,7 @@ set(XEUS_R_SRC
     src/xr_task_callbacks.cpp
     src/xr_mainloop.cpp
     src/xr_log.cpp
+    src/xr_process_output.cpp
 )
 
 if(EMSCRIPTEN)
