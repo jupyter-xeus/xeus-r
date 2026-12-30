@@ -107,6 +107,41 @@ def test_error(kernel):
     assert_idle(kernel, messages)
 
 
+def test_missing_package(kernel):
+    # What to do about it shows above R's error, which doesn't change (#301).
+    for code in ["library(xeusrNoSuchPackage)", "xeusrNoSuchPackage::f()"]:
+        reply, messages = kernel.execute(code)
+
+        assert reply["status"] == "error", reply
+        assert reply["ename"] == "packageNotFoundError"
+        shown = [
+            msg for msg in messages if msg["msg_type"] in ("display_data", "error")
+        ]
+        assert [msg["msg_type"] for msg in shown] == ["display_data", "error"]
+        hint = shown[0]["content"]["data"]["text/plain"]
+        assert "%mamba install r-xeusrnosuchpackage" in hint
+        assert_idle(kernel, messages)
+
+
+def test_handled_missing_package(kernel):
+    # Code that deals with a missing package shows no hint.
+    reply, messages = kernel.execute("""
+        requireNamespace("xeusrNoSuchPackage", quietly = TRUE)
+        suppressWarnings(require(xeusrNoSuchPackage, quietly = TRUE))
+        tryCatch(library(xeusrNoSuchPackage), error = function(e) "handled")
+    """)
+
+    assert reply["status"] == "ok", reply
+    shown = [
+        content["data"]["text/plain"]
+        for msg_type in ("display_data", "execute_result")
+        for content in of_type(messages, msg_type)
+    ]
+    assert not any("mamba" in text for text in shown), shown
+    assert shown[-1] == '[1] "handled"'
+    assert_idle(kernel, messages)
+
+
 def test_readline(kernel):
     reply, messages = kernel.execute(
         'readline("Name? ")', allow_stdin=True, answers=["lite"]
