@@ -7106,10 +7106,12 @@ class QuitTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("last\nfinalizer\n", self.streams(messages, "stdout"))
         self.assertNotIn("not run", self.streams(messages, "stdout"))
-        self.assertEqual(
-            self.streams(messages, "stderr"),
-            "The R session has ended: its objects are gone.\n",
+        # Some versions of cairo make fontconfig write this for the first plot
+        # of a process, and what libraries write shows in the cell.
+        stderr = self.streams(messages, "stderr").replace(
+            "Fontconfig warning: using without calling FcInit()\n", ""
         )
+        self.assertEqual(stderr, "The R session has ended: its objects are gone.\n")
         self.assertEqual([kind for kind, _ in messages].count("display_data"), 1)
 
     def test_quit_status(self):
