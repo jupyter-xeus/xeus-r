@@ -64,6 +64,10 @@ fi
 step "Installing xeus-r" "Installed xeus-r" \
     cmake --install "$build_dir"
 
+if [[ "$platform" == "wasm" ]]; then
+    python dev/record-specs.py "$XEUS_R_WASM_HOST_PREFIX"
+fi
+
 if [[ "$platform" == "native" && -n "$fingerprints" ]]; then
     mkdir -p "$(dirname "$(build_record)")"
     printf '%s\n' "$fingerprints" >"$(build_record)"

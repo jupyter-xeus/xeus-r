@@ -9,6 +9,8 @@ import json
 import math
 from pathlib import Path
 
+from conftest import site_directory
+
 DEMO_NOTEBOOK = Path(__file__).parents[2] / "notebooks" / "xeus-r.ipynb"
 
 
@@ -121,6 +123,15 @@ def test_missing_package(kernel):
         hint = shown[0]["content"]["data"]["text/plain"]
         assert "%mamba install r-xeusrnosuchpackage" in hint
         assert_idle(kernel, messages)
+
+
+def test_requested_packages():
+    # %mamba install removes the packages that the site doesn't say it needs.
+    # Installing one here would depend on the network.
+    [meta] = site_directory().glob("xeus/*/empack_env_meta.json")
+    specs = json.loads(meta.read_text(encoding="utf-8"))["specs"]
+
+    assert {"r-dplyr", "r-ggplot2", "r-htmltools"} <= set(specs), specs
 
 
 def test_handled_missing_package(kernel):

@@ -46,11 +46,11 @@ its conda name:
 this command when a cell fails because a package is missing. To have the
 package each time, add it to the site's environment, as below.
 
-On a site built with ``--XeusAddon.prefix``, as the demo is, ``%mamba install``
-removes the packages that the new one doesn't need, because the site doesn't
-record which ones were requested. Name those that you use as well, for example
-``%mamba install r-readr r-dplyr``. Sites built from an ``environment.yml``
-keep their packages.
+The packages of the site stay, if it records which ones were requested. Sites
+built from an ``environment.yml`` do, and so does the demo. A site built with
+``--XeusAddon.prefix`` from an environment that Pixi created doesn't, and
+``%mamba install`` then removes the packages that the new one doesn't need. Name
+those that you use as well, for example ``%mamba install r-readr r-dplyr``.
 
 Build your own site
 -------------------
