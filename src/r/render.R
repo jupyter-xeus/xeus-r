@@ -33,7 +33,7 @@ render_value <- function(obj) {
 
 # Publishes what render_value() returned, as a display_data message.
 display_rendered <- function(data, metadata) {
-  invisible(kernel_call("xeusr_display_data", data, metadata))
+  invisible(kernel_call("xeusr_display_data", data, metadata, "{}"))
 }
 
 text_bundle <- function(obj) {

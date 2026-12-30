@@ -302,10 +302,11 @@ SEXP xeusr_exchange_parent_header(SEXP js_header)
     return to_r_json(previous);
 }
 
-SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
+SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata, SEXP js_transient)
 {
     auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
     auto metadata = nl::json::parse(cpp11::as_cpp<std::string>(js_metadata));
+    auto transient = nl::json::parse(cpp11::as_cpp<std::string>(js_transient));
 
     auto* interpreter = get_interpreter();
 
@@ -313,7 +314,8 @@ SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
         [
             interpreter,
             data = std::move(data),
-            metadata = std::move(metadata)
+            metadata = std::move(metadata),
+            transient = std::move(transient)
         ]() mutable {
             if (interpreter->is_silent_execution()) {
                 return;
@@ -322,7 +324,7 @@ SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
             interpreter->display_data(
                 std::move(data),
                 std::move(metadata),
-                nl::json::object()
+                std::move(transient)
             );
         }
     );
@@ -330,10 +332,11 @@ SEXP xeusr_display_data(SEXP js_data, SEXP js_metadata)
     return R_NilValue;
 }
 
-SEXP xeusr_update_display_data(SEXP js_data, SEXP js_metadata)
+SEXP xeusr_update_display_data(SEXP js_data, SEXP js_metadata, SEXP js_transient)
 {
     auto data = nl::json::parse(cpp11::as_cpp<std::string>(js_data));
     auto metadata = nl::json::parse(cpp11::as_cpp<std::string>(js_metadata));
+    auto transient = nl::json::parse(cpp11::as_cpp<std::string>(js_transient));
 
     auto* interpreter = get_interpreter();
 
@@ -341,7 +344,8 @@ SEXP xeusr_update_display_data(SEXP js_data, SEXP js_metadata)
         [
             interpreter,
             data = std::move(data),
-            metadata = std::move(metadata)
+            metadata = std::move(metadata),
+            transient = std::move(transient)
         ]() mutable {
             if (interpreter->is_silent_execution()) {
                 return;
@@ -350,7 +354,7 @@ SEXP xeusr_update_display_data(SEXP js_data, SEXP js_metadata)
             interpreter->update_display_data(
                 std::move(data),
                 std::move(metadata),
-                nl::json::object()
+                std::move(transient)
             );
         }
     );

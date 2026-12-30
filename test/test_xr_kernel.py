@@ -667,10 +667,10 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             cat("silent stdout")
             message("silent stderr")
             .xr.runtime$kernel_call(
-                "xeusr_display_data", '{"text/plain":"silent display"}', "{}"
+                "xeusr_display_data", '{"text/plain":"silent display"}', "{}", "{}"
             )
             .xr.runtime$kernel_call(
-                "xeusr_update_display_data", '{"text/plain":"silent update"}', "{}"
+                "xeusr_update_display_data", '{"text/plain":"silent update"}', "{}", "{}"
             )
             .xr.runtime$kernel_call("xeusr_clear_output", FALSE)
             42L
@@ -1022,7 +1022,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 data <- paste0('{"text/plain":"', text, '"}')
 
                 .xr.runtime$kernel_call(
-                    "xeusr_display_data", data, "{}"
+                    "xeusr_display_data", data, "{}", "{}"
                 )
             })
         """)
@@ -1055,7 +1055,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 )
 
                 .xr.runtime$kernel_call(
-                    "xeusr_display_data", data, "{}"
+                    "xeusr_display_data", data, "{}", "{}"
                 )
             })
         """)
@@ -1373,6 +1373,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 .xr.runtime$kernel_call(
                     "xeusr_display_data",
                     '{"text/plain":"XEUSR_INTERRUPT_READY"}',
+                    "{}",
                     "{}"
                 )
 
@@ -2245,6 +2246,7 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
                 .xr.runtime$kernel_call(
                     "xeusr_display_data",
                     "invalid JSON",
+                    "{}",
                     "{}"
                 ),
                 error = identity
@@ -3353,6 +3355,39 @@ class KernelTests(BarrierFlushMixin, jupyter_kernel_test.KernelTests):
             plot(3:1)
         """)
         self.assertEqual(kinds, ["text", "plot without title", "error"])
+
+    def display_messages(self, code, **kwargs):
+        self.flush_channels()
+        reply, messages = self.execute_helper(code=code, **kwargs)
+        self.assertEqual(reply["content"]["status"], "ok", reply["content"])
+        return [
+            (msg["msg_type"], msg["content"]["data"], msg["content"]["transient"])
+            for msg in messages
+            if msg["msg_type"] in ("display_data", "update_display_data")
+        ]
+
+    def test_display_id(self):
+        # An output shown under an id is updated from any cell (#384).
+        transient = {"display_id": "caf\u00e9"}
+
+        self.assertEqual(
+            self.display_messages("""
+                .xr.api.display_data(list("text/plain" = "without"))
+                .xr.api.display_data_with_id("caf\\u00e9", list("text/plain" = "one"))
+                .xr.api.update_display_data("caf\\u00e9", list("text/plain" = "two"))
+            """),
+            [
+                ("display_data", {"text/plain": "without"}, {}),
+                ("display_data", {"text/plain": "one"}, transient),
+                ("update_display_data", {"text/plain": "two"}, transient),
+            ],
+        )
+        self.assertEqual(
+            self.display_messages("""
+                .xr.api.update_display_data("caf\\u00e9", list("text/plain" = "three"))
+            """),
+            [("update_display_data", {"text/plain": "three"}, transient)],
+        )
 
     def test_graphics_animation(self):
         # Each frame is shown before the next one clears it, and the last

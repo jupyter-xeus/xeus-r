@@ -15,9 +15,6 @@
 # capability, with new functions, and the old one stays for older versions
 # of hera, until a release removes it and says so. Adding a capability is
 # not a breaking change.
-#
-# Updating a display needs display ids, which neither display function
-# takes yet: the API has no update_display capability until they do.
 
 # .xr.api.info() describes the kernel: its xeus-r version, and the
 # capabilities it provides. It is a named list whose elements are only ever
@@ -34,7 +31,8 @@ api_capabilities <- c(
   "error_data",
   "log",
   "parent_header",
-  "browser_prompt"
+  "browser_prompt",
+  "display_id"
 )
 
 api <- list(
@@ -44,6 +42,19 @@ api <- list(
 
   display_data = function(data = NULL, metadata = NULL) {
     display_data(data, metadata)
+  },
+
+  # The display_id capability: display_data() under id, a string, and
+  # update_display_data(), which replaces what was shown under id, in any
+  # cell and as many times as it was. An id lasts as long as the notebook is
+  # open. The frontend ignores an update with an id that it doesn't know, and
+  # the kernel is not told.
+  display_data_with_id = function(id, data = NULL, metadata = NULL) {
+    display_data_with_id(id, data, metadata)
+  },
+
+  update_display_data = function(id, data = NULL, metadata = NULL) {
+    update_display_data(id, data, metadata)
   },
 
   clear_output = function(wait = FALSE) {
